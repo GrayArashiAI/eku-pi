@@ -69,6 +69,9 @@ Shared primitives live in `src/components/ui/`.
   - Under the bar stands the `DetailFrame`'s title at 15px with its description, then the sections, each under a hairline. A `Frame` has no box in the sheet, only its rows and tables do.
   - A form in it stays open once saved, and its button says 「已保存」.
 - `Facts` and `Fact`: what is known about one thing, a line each, the label on the left in graphite and the value on the right.
+- The app's mark is her face looking out of a box (`src/assets/`): the browser's tab, 40px at the top of the rail, 96px on the login page. The whole icon, with the name on the box, is only for sizes where the name can be read, as in the README.
+- `Wordmark`: the name beside or under the mark, 20px high in the rail and 30px on the login page. It is drawn in coloured pixels after pi's own logo and icons, one colour a stroke and never the same one side by side, all of it on one grid. The π is as tall as the E. These four colours belong to the name alone and colour nothing else.
+- The foot of the rail has the signed-in name, then the link to the repository and the way out as icons.
 - `Avatar` (`src/components/Avatar.tsx`): a round picture right before the name of a person or a bot, 16px in a line of text, 20px in a table, 24px beside a message, 28px in the list of users and beside a page's title, 32px beside two lines or a sheet's title. Without a picture it shows the first letter on grey, as groups always do, since QQ gives bots no picture of them. Only beside her own messages does it stand without a name.
 - `TableBox`: the table container for a table that is not a Frame's body.
 - 服务与密钥 opens a table row in place for its models.

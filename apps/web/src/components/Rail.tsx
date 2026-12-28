@@ -1,7 +1,11 @@
 import { LogOut, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
+import mark from '../assets/favicon.png';
 import { findPage, isSection, NAV, type NavKey } from '../nav.js';
 import { Avatar } from './Avatar.js';
+import { Wordmark } from './Wordmark.js';
+
+const REPOSITORY = 'https://github.com/GrayArashiAI/eku-pi';
 
 /** The sections the owner closed on this device, separated by commas. */
 const CLOSED_KEY = 'eku-pi:nav-closed';
@@ -15,6 +19,9 @@ const ROW =
 const ACTIVE = 'bg-[var(--color-veil-hover)] text-[var(--color-ink)]';
 const IDLE =
   'text-[var(--color-graphite)] hover:bg-[var(--color-veil)] hover:text-[var(--color-ink)]';
+
+const FOOT_ACTION =
+  'p-1.5 rounded-[var(--radius-control)] text-[var(--color-graphite)] hover:text-[var(--color-ink)] hover:bg-[var(--color-veil)]';
 
 function PageLink({
   page,
@@ -81,15 +88,17 @@ export function Rail({
 
   return (
     <div className="flex flex-col h-full pt-4 pb-3">
-      <div className="shrink-0 flex items-center justify-between h-8 px-5">
-        <div className="flex items-center gap-2">
-          <span className="w-4 h-4 rounded-[4px] bg-[var(--color-contrast)] text-[var(--color-ink-inverse)] flex items-center justify-center text-[11px] leading-none font-medium select-none">
-            π
-          </span>
-          <span className="text-[13px] font-medium text-[var(--color-ink)]">Eku π</span>
-          {version && (
-            <span className="text-[12px] tabular-nums text-[var(--color-graphite)]">{version}</span>
-          )}
+      <div className="shrink-0 flex items-center justify-between h-10 px-5">
+        <div className="flex items-center gap-2.5">
+          <img src={mark} alt="" width={40} height={40} draggable={false} />
+          <div className="space-y-1">
+            <Wordmark className="block h-5 w-auto" />
+            {version && (
+              <div className="text-[12px] leading-[14px] tabular-nums text-[var(--color-graphite)]">
+                {version}
+              </div>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -176,17 +185,36 @@ export function Rail({
         <span className="flex-1 min-w-0 truncate text-[13px] text-[var(--color-graphite)]">
           {userName}
         </span>
-        {onLogout && (
-          <button
-            type="button"
-            onClick={onLogout}
-            aria-label="退出登录"
-            title="退出登录"
-            className="p-1.5 -mr-1.5 rounded-[var(--radius-control)] text-[var(--color-graphite)] hover:text-[var(--color-ink)] hover:bg-[var(--color-veil)] cursor-pointer"
+        <div className="shrink-0 -mr-1.5 flex items-center">
+          <a
+            href={REPOSITORY}
+            target="_blank"
+            rel="noreferrer"
+            title="GitHub"
+            className={FOOT_ACTION}
           >
-            <LogOut className="w-4 h-4" strokeWidth={1.5} />
-          </button>
-        )}
+            <svg
+              viewBox="0 0 16 16"
+              className="w-4 h-4"
+              fill="currentColor"
+              role="img"
+              aria-label="GitHub"
+            >
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+            </svg>
+          </a>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="退出登录"
+              title="退出登录"
+              className={`${FOOT_ACTION} cursor-pointer`}
+            >
+              <LogOut className="w-4 h-4" strokeWidth={1.5} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

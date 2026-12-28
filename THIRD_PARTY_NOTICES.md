@@ -32,6 +32,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### GitHub 图标
+
+网页后台里的 GitHub 图标来自 [Octicons](https://github.com/primer/octicons)（MIT，Copyright (c) GitHub Inc.），是 GitHub 的商标，这里只用来链接到仓库。
+
 ## 网页后台的构建结果
 
 构建网页后台时，打包进去的库和字体的许可全文会写进 `apps/web/dist/third-party-licenses.md`，其中包括 Inter 和 Geist Mono 字体（SIL Open Font License 1.1）、Lucide 图标（ISC，部分图标来自 Feather，MIT）、React、TanStack Query 和 Zod（MIT）。

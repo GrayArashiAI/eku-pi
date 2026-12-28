@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/images/logo.svg" width="88" alt="">
+<img src="./docs/images/logo.webp" width="160" alt="Eku π 的图标：艾可从写着「Eku π 艾可派」的点心盒里探出头">
 
 # Eku π
 
@@ -93,7 +93,7 @@ docker compose up -d
 grep ^LOCAL_ADMIN_PASSWORD= .env
 ```
 
-然后在这台主机上打开 `http://localhost:3000`。主机在远处时，先在自己的电脑上运行 `ssh -L 3000:127.0.0.1:3000 <用户>@<主机>`，再打开同一个地址。登录后，「运行总览」会列出还没做完的配置。
+然后在这台主机上打开 `http://localhost:3000`。主机在远处时，先在自己的电脑上运行 `ssh -L 3000:127.0.0.1:3000 <用户>@<主机>`，再打开同一个地址。登录密码是 `.env` 里的 `LOCAL_ADMIN_PASSWORD`。登录后，「运行总览」会列出还没做完的配置。
 
 `.env` 里的 `EKU_MASTER_KEY` 用来加密保存的密钥，请另外备份一份。每一步的说明、HTTPS、单点登录和常见问题都在[部署文档](./docs/deploy.md)里。
 
@@ -140,4 +140,4 @@ grep ^LOCAL_ADMIN_PASSWORD= .env
 
 B 站功能通过 yt-dlp 实现，X 的推文通过 FxTwitter 的公开接口读取。本项目与哔哩哔哩、腾讯、X 均无关联。请只使用自己的账号，并遵守各平台的服务条款。
 
-代码使用 [MIT](./LICENSE) 协议，第三方内容的许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。截图里的图片、头像和表情包归各自的作者所有，不在 MIT 协议的范围内。
+代码使用 [MIT](./LICENSE) 协议，第三方内容的许可见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。图标，以及截图里的图片、头像和表情包，归各自的作者所有，不在 MIT 协议的范围内。

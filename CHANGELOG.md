@@ -4,6 +4,11 @@
 
 更新前先停止容器并备份，方法见[运行维护](./docs/operations.md)。数据库在启动时自动升级，升级后的数据库不能给旧版本使用。
 
+## 未发布
+
+- 换了新图标，README、浏览器标签页、登录页和侧栏都用它。登录页和侧栏的名称改成彩色像素字，登录页改成居中的样式。
+- 侧栏底部可以打开 GitHub 仓库。
+
 ## 0.1.1（2026-12-28）
 
 - 提供构建好的镜像（`ghcr.io/grayarashiai/eku-pi` 和 `eku-pi-sandbox`），支持 x86_64 和 ARM64，部署时不用再下载源码。`compose.yaml` 默认使用这些镜像；想继续自己构建时，在 `.env` 里加上 `COMPOSE_FILE=compose.yaml:compose.build.yaml`。
