@@ -205,9 +205,9 @@ function unreadable(err: unknown, logger: Logger): HttpError {
   return new HttpError(400, '压缩包无法读取，可能不是 zip 文件，或者已经损坏');
 }
 
-async function openZip(bytes: Buffer, logger: Logger): Promise<yauzl.ZipFile> {
+async function openZip(file: string, logger: Logger): Promise<yauzl.ZipFile> {
   try {
-    return await yauzl.fromBufferPromise(bytes, {
+    return await yauzl.openPromise(file, {
       lazyEntries: true,
       autoClose: false,
       validateEntrySizes: true,
@@ -339,7 +339,7 @@ async function readManifest(
 
 /**
  * One picture entry, checked against its name and stored with its analysis. The caller keeps the
- * returned pin and drops the bytes, so memory holds the zip and one picture at a time.
+ * returned pin and drops the bytes, so memory holds one picture at a time.
  */
 async function preparePicture(
   analyzer: StickerPackImportDeps['analyzer'],
@@ -372,9 +372,9 @@ async function preparePicture(
  */
 export async function importStickerPack(
   deps: StickerPackImportDeps,
-  bytes: Buffer,
+  file: string,
 ): Promise<{ id: string; stickerCount: number }> {
-  const zip = await openZip(bytes, deps.logger);
+  const zip = await openZip(file, deps.logger);
   try {
     const dir = await readDirectory(zip, deps.settings.get().importExport, deps.logger);
     const manifest = await readManifest(zip, dir, deps.logger);

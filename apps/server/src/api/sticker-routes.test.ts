@@ -32,7 +32,7 @@ describe('stickers and media', () => {
     const upload = await h.json<{ id: string; contentId: string }>(
       `/api/sticker-packs/${pack.body.id}/stickers`,
       'POST',
-      { shortCode: 'happy-01', description: '开心', fileBase64: png.toString('base64') },
+      { shortCode: 'happy-01', description: '开心', uploadId: await h.uploadFile('sticker', png) },
     );
     expect(upload.status).toBe(201);
     const { contentId } = upload.body;
@@ -70,14 +70,14 @@ describe('stickers and media', () => {
     const notImage = await h.request(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
       shortCode: 'text',
       description: '不是图',
-      fileBase64: Buffer.from('plain text, not a picture').toString('base64'),
+      uploadId: await h.uploadFile('sticker', Buffer.from('plain text, not a picture')),
     });
     expect(notImage.status).toBe(400);
     const both = await h.request(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
       shortCode: 'both',
       description: '两个都给',
       contentId,
-      fileBase64: png.toString('base64'),
+      uploadId: await h.uploadFile('sticker', png),
     });
     expect(both.status).toBe(400);
     const noPack = await h.request('/api/sticker-packs/spk_missing/stickers', 'POST', {
@@ -125,7 +125,7 @@ describe('stickers and media', () => {
       name: '动图',
       description: '测试用',
     });
-    const upload = (shortCode: string, body: { fileBase64: string } | { contentId: string }) =>
+    const upload = (shortCode: string, body: { uploadId: string } | { contentId: string }) =>
       h.json<StickerUploadResponse & { error: string }>(
         `/api/sticker-packs/${pack.body.id}/stickers`,
         'POST',
@@ -141,7 +141,7 @@ describe('stickers and media', () => {
         .get();
 
     const webp = await animatedWebp(noiseFrames(4));
-    const uploaded = await upload('wave', { fileBase64: webp.toString('base64') });
+    const uploaded = await upload('wave', { uploadId: await h.uploadFile('sticker', webp) });
     expect(uploaded.status).toBe(201);
     const webpId = crypto.createHash('md5').update(webp).digest('hex');
     const gifId = uploaded.body.contentId;
@@ -167,7 +167,7 @@ describe('stickers and media', () => {
     expect(link(gifId, 'frame_sheet')).toBeDefined();
 
     const still = await upload('still', {
-      fileBase64: (await noiseImage(3, { width: 40, height: 30 })).toString('base64'),
+      uploadId: await h.uploadFile('sticker', await noiseImage(3, { width: 40, height: 30 })),
     });
     expect(still.status).toBe(201);
     expect(still.body.convertedFromWebp).toBe(false);
@@ -186,7 +186,7 @@ describe('stickers and media', () => {
       {
         shortCode: 'one',
         description: '一帧',
-        fileBase64: (await oneFrameAnimatedWebp({ seed: 31 })).toString('base64'),
+        uploadId: await h.uploadFile('sticker', await oneFrameAnimatedWebp({ seed: 31 })),
       },
     );
     expect(uploaded.status).toBe(201);
@@ -253,11 +253,11 @@ describe('stickers and media', () => {
       name: '大图',
       description: '测试用',
     });
-    const upload = (shortCode: string, bytes: Buffer) =>
+    const upload = async (shortCode: string, bytes: Buffer) =>
       h.json<{ error: string }>(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
         shortCode,
         description: '太大',
-        fileBase64: bytes.toString('base64'),
+        uploadId: await h.uploadFile('sticker', bytes),
       });
 
     // 4 frames of 1100×1000 decode to 17.6 MB, over the 16 MiB budget.
@@ -304,11 +304,11 @@ describe('stickers and media', () => {
       name: '大动图',
       description: '测试用',
     });
-    const upload = (shortCode: string, bytes: Buffer) =>
+    const upload = async (shortCode: string, bytes: Buffer) =>
       h.json<StickerUploadResponse>(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
         shortCode,
         description: '大',
-        fileBase64: bytes.toString('base64'),
+        uploadId: await h.uploadFile('sticker', bytes),
       });
 
     const gif = await animatedGif({ ...noiseFrames(4), width: 480, height: 480 });
@@ -378,11 +378,11 @@ describe('stickers and media', () => {
       name: '降上限',
       description: '测试用',
     });
-    const upload = (shortCode: string, bytes: Buffer) =>
+    const upload = async (shortCode: string, bytes: Buffer) =>
       h.json<StickerUploadResponse>(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
         shortCode,
         description: '大',
-        fileBase64: bytes.toString('base64'),
+        uploadId: await h.uploadFile('sticker', bytes),
       });
     const listed = async () => {
       const list = await h.json<{
@@ -450,7 +450,7 @@ describe('stickers and media', () => {
     const res = await h.json<StickerUploadResponse>(
       `/api/sticker-packs/${pack.body.id}/stickers`,
       'POST',
-      { shortCode: 'big', description: '大', fileBase64: gif.toString('base64') },
+      { shortCode: 'big', description: '大', uploadId: await h.uploadFile('sticker', gif) },
     );
     expect(res.status).toBe(201);
     expect(res.body.send).toEqual({
@@ -487,7 +487,7 @@ describe('sticker pack and sticker editing', () => {
       {
         shortCode: 'wave-01',
         description: '挥手',
-        fileBase64: img.toString('base64'),
+        uploadId: await h.uploadFile('sticker', img),
       },
     );
     expect(stk.status).toBe(201);
@@ -563,7 +563,7 @@ describe('sticker pack and sticker editing', () => {
         await h.json<{ id: string }>(`/api/sticker-packs/${packId}/stickers`, 'POST', {
           shortCode,
           description: `${shortCode} 的说明`,
-          fileBase64: (await pngBytes(seed)).toString('base64'),
+          uploadId: await h.uploadFile('sticker', await pngBytes(seed)),
         })
       ).body.id;
     const move = (id: string, body: { packId: string; shortCode?: string }) =>
@@ -610,15 +610,15 @@ describe('sticker pack and sticker editing', () => {
 
   it('keeps sticker codes unique across the packs one persona uses', async () => {
     const h = await loggedIn();
-    const file = (await pngBytes()).toString('base64');
+    const file = await pngBytes();
     const pack = async (name: string) =>
       (await h.json<{ id: string }>('/api/sticker-packs', 'POST', { name, description: '测试用' }))
         .body.id;
-    const upload = (packId: string, shortCode: string) =>
+    const upload = async (packId: string, shortCode: string) =>
       h.json<{ id: string; error?: string }>(`/api/sticker-packs/${packId}/stickers`, 'POST', {
         shortCode,
         description: '打招呼',
-        fileBase64: file,
+        uploadId: await h.uploadFile('sticker', file),
       });
     const a = await pack('甲');
     const b = await pack('乙');
@@ -666,7 +666,7 @@ describe('sticker pack and sticker editing', () => {
     const sticker = await h.request(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
       shortCode: ' hi',
       description: '打招呼',
-      fileBase64: (await pngBytes()).toString('base64'),
+      uploadId: await h.uploadFile('sticker', await pngBytes()),
     });
     expect(sticker.status).toBe(400);
   });

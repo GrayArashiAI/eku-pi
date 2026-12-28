@@ -265,14 +265,18 @@ export function StickerPacksPage() {
             )}
           </div>
 
-          {/* Below lg these forms stand under the list, and an edit opens over the page. */}
-          {(edit === null || !pane.isBeside) && (
-            <div className="min-w-0 space-y-6">
-              {pack && <AddStickerForm pack={pack} packs={packs} />}
-              <NewPackForm onCreated={openPack} />
-              <ImportPackForm onImported={openPack} />
-            </div>
-          )}
+          {/* Below lg these forms stand under the list, and an edit opens over the page. Beside it
+              they only step back, since one of them may have an upload under way. */}
+          <div className={`min-w-0 space-y-6 ${edit !== null && pane.isBeside ? 'hidden' : ''}`}>
+            {pack && <AddStickerForm pack={pack} packs={packs} />}
+            <NewPackForm onCreated={openPack} />
+            <ImportPackForm
+              onImported={(id) => {
+                // An import may end long after it began, and an edit begun meanwhile stays open.
+                if (edit === null) openPack(id);
+              }}
+            />
+          </div>
           {edit !== null && (
             <DetailPane pane={pane} pager={pager} className="lg:sticky lg:top-6">
               {edit}

@@ -77,6 +77,7 @@ import { OpenaiTranscribeTransport } from './providers/transcribe/openai.js';
 import type { TranscribeTransport } from './providers/transcribe/types.js';
 import { AppSettingsService } from './settings/app-settings.js';
 import { SkillLibrary } from './skills/library.js';
+import { UploadStore } from './uploads/upload-store.js';
 import { createProcessRunner, type ProcessRunner } from './util/child-process.js';
 import { type Clock, RealClock, type TimerHandle } from './util/clock.js';
 import { errorText } from './util/error-text.js';
@@ -143,6 +144,8 @@ export interface CoreServices {
   describer: MediaDescriptionService;
   media: QueuedMediaIngestService;
   sendPrep: SendPreparer;
+  /** Files the pages send, until a request makes something of them. */
+  uploads: UploadStore;
   keyPool: KeyPool;
   /** Requests to addresses on the open internet. */
   fetcher: SafeFetcher;
@@ -173,8 +176,8 @@ export interface CoreServices {
   startAutoAccounts(): Promise<void>;
   /**
    * Stops the daily sweep and the wakeup timer, then turns before adapters, adapters
-   * before sessions, then the card resolver, describing, transcodes, downloads, and last the
-   * media analysis, file work and cache sweeps they started.
+   * before sessions, then work on uploaded files, the card resolver, describing, transcodes,
+   * downloads, and last the media analysis, file work and cache sweeps they started.
    */
   stop(): Promise<void>;
 }
@@ -510,6 +513,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
   // Its timer starts with the adapters, after the gateway has taken up what fired before.
   const wakeups = new WakeupService({ handle, settings, clock, logger });
 
+  const uploads = new UploadStore({ dir: config.uploadsDir, clock, logger });
   const skills = new SkillLibrary({
     handle,
     dir: config.skillsDir,
@@ -702,6 +706,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     await Promise.allSettled(running.map((a) => a.stop({ preserveStatus: true })));
     for (const a of running) gw.unregisterAdapter(a.accountId);
     await sessionManager.disposeAll();
+    await uploads.stop();
     await cards.stop();
     await forwardedMedia.stop();
     await describer.stop();
@@ -773,6 +778,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     describer,
     media,
     sendPrep,
+    uploads,
     keyPool,
     fetcher,
     sessdata,

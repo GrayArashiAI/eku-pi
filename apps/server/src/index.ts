@@ -51,6 +51,7 @@ async function main() {
     wakeups: services.wakeups,
     skills: services.skills,
     sendPrep: services.sendPrep,
+    uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,
     catalog: services.catalog,
     logger,

@@ -173,7 +173,11 @@ async function seedLibrary(opts: Parameters<typeof serve>[1] = {}) {
   const upload = await h.json<StickerUploadResponse>(
     `/api/sticker-packs/${pack.body.id}/stickers`,
     'POST',
-    { shortCode: 'wave', description: '挥手打招呼', fileBase64: stickerBytes.toString('base64') },
+    {
+      shortCode: 'wave',
+      description: '挥手打招呼',
+      uploadId: await h.uploadFile('sticker', stickerBytes),
+    },
   );
   expect(upload.status).toBe(201);
   const sticker = upload.body.contentId;
@@ -785,7 +789,11 @@ describe('media library describing again', () => {
       const res = await h.json<StickerUploadResponse>(
         `/api/sticker-packs/${packId}/stickers`,
         'POST',
-        { shortCode, description: `${shortCode} 的说明`, fileBase64: bytes.toString('base64') },
+        {
+          shortCode,
+          description: `${shortCode} 的说明`,
+          uploadId: await h.uploadFile('sticker', bytes),
+        },
       );
       expect(res.status).toBe(201);
       return res.body;

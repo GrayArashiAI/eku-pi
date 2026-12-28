@@ -1,7 +1,8 @@
 import { DEFAULT_PERSONA_CAPABILITIES } from '@eku-pi/shared';
 import { eq } from 'drizzle-orm';
-import type { Context, Env, Hono } from 'hono';
+import type { Hono } from 'hono';
 import type { Logger } from 'pino';
+import { z } from 'zod';
 import type { DatabaseHandle } from '../db/database.js';
 import { insertPersona, personaConfigColumns } from '../db/new-persona.js';
 import { personas } from '../db/schema.js';
@@ -10,20 +11,22 @@ import type { MediaFiles } from '../media/media-files.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import { exportPersona, jsonFileText, parsePersonaFile } from '../transfer/persona.js';
 import { exportStickerPack, importStickerPack } from '../transfer/sticker-pack.js';
+import type { UploadStore } from '../uploads/upload-store.js';
 import type { Clock } from '../util/clock.js';
 import { HttpError } from '../util/http-error.js';
+import { readJson, readSizedBody } from './http.js';
 
 export interface TransferRouteDeps {
   handle: DatabaseHandle;
   settings: AppSettingsService;
   mediaFiles: MediaFiles;
   mediaAnalyzer: Pick<MediaAnalyzer, 'prepareUpload' | 'uploadProbeError'>;
+  uploads: UploadStore;
   logger: Logger;
   clock: Clock;
 }
 
-/** Digits only: no sign, no spaces, no leading zero. */
-const CONTENT_LENGTH = /^(0|[1-9][0-9]{0,15})$/;
+const importStickerPackSchema = z.strictObject({ uploadId: z.string() });
 
 /**
  * A download named `{name}{ext}`, with `fallback` for clients that read only the ASCII name.
@@ -37,31 +40,6 @@ function attachment(fallback: string, name: string, ext: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-/**
- * The raw body, refused by its declared length before any of it is read: Content-Length is
- * required and at most `maxBytes`, and the body must have exactly that many bytes.
- */
-async function readSizedBody(c: Context, maxBytes: number): Promise<Buffer> {
-  const header = c.req.header('content-length');
-  if (header === undefined) throw new HttpError(411, '请求缺少 Content-Length');
-  if (!CONTENT_LENGTH.test(header)) throw new HttpError(400, 'Content-Length 无效');
-  const declared = Number(header);
-  if (declared > maxBytes) throw new HttpError(413, `文件超过 ${maxBytes} 字节`);
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  const body = c.req.raw.body;
-  if (body !== null) {
-    for await (const chunk of body) {
-      received += chunk.byteLength;
-      // Leaving the loop cancels the rest of the body.
-      if (received > declared) break;
-      chunks.push(chunk);
-    }
-  }
-  if (received !== declared) throw new HttpError(400, '收到的字节数和 Content-Length 不一致');
-  return Buffer.concat(chunks, received);
-}
-
 function parseJsonBody(bytes: Buffer): unknown {
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
@@ -71,7 +49,7 @@ function parseJsonBody(bytes: Buffer): unknown {
 }
 
 /** The 导出/导入 buttons of the persona and sticker-pack pages. */
-export function registerTransferRoutes<E extends Env>(app: Hono<E>, deps: TransferRouteDeps): void {
+export function registerTransferRoutes(app: Hono, deps: TransferRouteDeps): void {
   app.get('/api/personas/:id/export', (c) => {
     const row = deps.handle.db
       .select()
@@ -127,18 +105,20 @@ export function registerTransferRoutes<E extends Env>(app: Hono<E>, deps: Transf
   });
 
   app.post('/api/sticker-packs/import', async (c) => {
-    const bytes = await readSizedBody(c, deps.settings.get().importExport.maxZipBytes);
-    const imported = await importStickerPack(
-      {
-        handle: deps.handle,
-        files: deps.mediaFiles,
-        analyzer: deps.mediaAnalyzer,
-        settings: deps.settings,
-        logger: deps.logger,
-        clock: deps.clock,
-      },
-      bytes,
+    const { uploadId } = importStickerPackSchema.parse(await readJson(c));
+    const imported = await deps.uploads.use(uploadId, 'sticker_pack', 'import', (file) =>
+      importStickerPack(
+        {
+          handle: deps.handle,
+          files: deps.mediaFiles,
+          analyzer: deps.mediaAnalyzer,
+          settings: deps.settings,
+          logger: deps.logger,
+          clock: deps.clock,
+        },
+        file,
+      ),
     );
-    return c.json(imported, 201);
+    return imported === null ? c.json({ pending: true }, 202) : c.json(imported, 201);
   });
 }

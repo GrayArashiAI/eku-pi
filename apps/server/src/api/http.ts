@@ -10,6 +10,34 @@ export async function readJson(c: Context): Promise<unknown> {
   }
 }
 
+/** Digits only: no sign, no spaces, no leading zero. */
+const CONTENT_LENGTH = /^(0|[1-9][0-9]{0,15})$/;
+
+/**
+ * The raw body, refused by its declared length before any of it is read: Content-Length is
+ * required and at most `maxBytes`, and the body must have exactly that many bytes.
+ */
+export async function readSizedBody(c: Context, maxBytes: number): Promise<Buffer> {
+  const header = c.req.header('content-length');
+  if (header === undefined) throw new HttpError(411, '请求缺少 Content-Length');
+  if (!CONTENT_LENGTH.test(header)) throw new HttpError(400, 'Content-Length 无效');
+  const declared = Number(header);
+  if (declared > maxBytes) throw new HttpError(413, `文件超过 ${maxBytes} 字节`);
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  const body = c.req.raw.body;
+  if (body !== null) {
+    for await (const chunk of body) {
+      received += chunk.byteLength;
+      // Leaving the loop cancels the rest of the body.
+      if (received > declared) break;
+      chunks.push(chunk);
+    }
+  }
+  if (received !== declared) throw new HttpError(400, '收到的字节数和 Content-Length 不一致');
+  return Buffer.concat(chunks, received);
+}
+
 /**
  * Refuses state-changing requests that another website's page makes. SameSite=Lax alone lets a
  * page on another port or a sibling subdomain send the session cookie, and dev_bypass has no

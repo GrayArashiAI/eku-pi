@@ -12,6 +12,7 @@ import type { VideoTool } from '../media/video-tool.js';
 import type { HopClient, HostResolver } from '../net/safe-fetch.js';
 import type { DecisionClient } from '../providers/decision/types.js';
 import { type CoreServices, type CoreServicesOptions, createCoreServices } from '../services.js';
+import type { UploadPurpose } from '../uploads/upload-store.js';
 import type { ProcessRunner } from '../util/child-process.js';
 import type { FetchLike } from '../util/fetch.js';
 import { VirtualClock } from '../util/virtual-clock.js';
@@ -94,6 +95,8 @@ export interface ServerHarness {
     method?: string,
     body?: unknown,
   ): Promise<{ status: number; body: T }>;
+  /** Sends a file in pieces, as the pages do, and gives the upload's id. */
+  uploadFile(purpose: UploadPurpose, bytes: Buffer): Promise<string>;
   /** Stops the services in shutdown order and closes the database. */
   close(): Promise<void>;
 }
@@ -174,6 +177,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     wakeups: services.wakeups,
     skills: services.skills,
     sendPrep: services.sendPrep,
+    uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,
     catalog: services.catalog,
     logger,
@@ -197,6 +201,29 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
 
+  let files = 0;
+  const uploadFile = async (purpose: UploadPurpose, bytes: Buffer): Promise<string> => {
+    files += 1;
+    const opened = await request('/api/uploads', 'POST', {
+      purpose,
+      name: `file-${files}`,
+      size: bytes.length,
+      lastModified: 0,
+    });
+    if (opened.status !== 200) throw new Error(`upload refused: ${await opened.text()}`);
+    const { id, chunkBytes } = (await opened.json()) as { id: string; chunkBytes: number };
+    for (let index = 0; index * chunkBytes < bytes.length; index += 1) {
+      const chunk = bytes.subarray(index * chunkBytes, (index + 1) * chunkBytes);
+      const res = await app.request(`/api/uploads/${id}/chunks/${index}`, {
+        method: 'PUT',
+        headers: { cookie, 'content-length': String(chunk.length) },
+        body: new Uint8Array(chunk),
+      });
+      if (res.status !== 204) throw new Error(`chunk refused: ${await res.text()}`);
+    }
+    return id;
+  };
+
   let closed = false;
   return {
     config,
@@ -211,6 +238,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
       cookie = res.headers.get('set-cookie')?.split(';')[0] ?? '';
     },
     request,
+    uploadFile,
     async json<T>(url: string, method = 'GET', body?: unknown) {
       const res = await request(url, method, body);
       return { status: res.status, body: (await res.json()) as T };

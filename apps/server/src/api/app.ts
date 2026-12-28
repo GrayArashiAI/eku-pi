@@ -31,6 +31,7 @@ import type { SkillLibrary } from '../skills/library.js';
 import { LiveTranscript } from '../transcript/live.js';
 import { MessageSearch } from '../transcript/message-search.js';
 import { TranscriptReader } from '../transcript/transcript.js';
+import type { UploadStore } from '../uploads/upload-store.js';
 import { type Clock, RealClock } from '../util/clock.js';
 import { HttpError } from '../util/http-error.js';
 import type { WakeupService } from '../wakeup/service.js';
@@ -55,6 +56,7 @@ import { registerStaticApp } from './static-app.js';
 import { registerStickerRoutes } from './sticker-routes.js';
 import { registerTranscriptRoutes } from './transcript-routes.js';
 import { registerTransferRoutes } from './transfer-routes.js';
+import { registerUploadRoutes } from './upload-routes.js';
 import { registerWakeupRoutes } from './wakeup-routes.js';
 
 export interface ServerAppDeps {
@@ -79,6 +81,7 @@ export interface ServerAppDeps {
   wakeups: WakeupService;
   skills: SkillLibrary;
   sendPrep: SendPreparer;
+  uploads: UploadStore;
   sandboxHealth: SandboxHealth;
   catalog: ProviderCatalog;
   logger: Logger;
@@ -184,6 +187,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
     settings: deps.settings,
   });
   registerAvatarRoutes(app, deps);
+  registerUploadRoutes(app, deps);
   registerTransferRoutes(app, deps);
   registerSkillRoutes(app, deps);
   registerAccountRoutes(app, deps);

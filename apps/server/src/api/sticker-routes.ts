@@ -1,3 +1,4 @@
+import fsp from 'node:fs/promises';
 import {
   createStickerPackSchema,
   type StickerUploadResponse,
@@ -19,8 +20,9 @@ import { isAnimatedWebp, readFileHead, WEBP_ANIMATION_HEAD_BYTES } from '../medi
 import type { MediaStore } from '../media/types.js';
 import type { EntitySessionManager } from '../pi/session-manager.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
+import type { UploadStore } from '../uploads/upload-store.js';
 import type { Clock } from '../util/clock.js';
-import { requireNoSurroundingSpace } from '../util/http-error.js';
+import { HttpError, requireNoSurroundingSpace } from '../util/http-error.js';
 import { readJson } from './http.js';
 import {
   requirePictureNotInPack,
@@ -38,10 +40,10 @@ const createStickerBodySchema = z
     shortCode: z.string().min(1).max(64),
     description: z.string().min(1).max(1000),
     contentId: z.string().min(1).optional(),
-    fileBase64: z.base64().min(1).optional(),
+    uploadId: z.string().min(1).optional(),
   })
-  .refine((b) => (b.contentId === undefined) !== (b.fileBase64 === undefined), {
-    message: '需要提供 contentId 或 fileBase64 中的一个',
+  .refine((b) => (b.contentId === undefined) !== (b.uploadId === undefined), {
+    message: '需要提供 contentId 或 uploadId 中的一个',
   });
 
 interface StickerRouteDeps {
@@ -53,6 +55,7 @@ interface StickerRouteDeps {
   mediaFiles: MediaFiles;
   mediaAnalyzer: MediaAnalyzer;
   sendPrep: SendPreparer;
+  uploads: UploadStore;
   clock: Clock;
 }
 
@@ -145,6 +148,72 @@ export function registerStickerRoutes(app: Hono, deps: StickerRouteDeps): void {
     if (variant !== null) return { sendBytes: variant.byteSize, sendable: true };
     const unknown = compressedOnSend(own) && !deps.sendPrep.compressionFailed(contentId);
     return { sendBytes: null, sendable: unknown ? null : false };
+  };
+
+  /** A new sticker with the picture that `take` gives, which stays pinned until its row exists. */
+  const addSticker = async (
+    packId: string,
+    fields: { shortCode: string; description: string },
+    take: () => Promise<StickerPicture>,
+  ): Promise<StickerUploadResponse> => {
+    requireStickerCodeFree(deps.handle, packId, fields.shortCode);
+    const picture = await take();
+    if (!picture.ok) throw new HttpError(400, picture.error);
+    let id: string;
+    try {
+      const { contentId } = picture;
+      // Built now, so the new sticker is described and shown from its frames at once.
+      await deps.mediaFiles.animationRenditions(contentId, { create: true });
+      requirePictureNotInPack(deps.handle, packId, contentId);
+      const now = clock.now();
+      id = newId('stk');
+      deps.handle.db
+        .insert(stickers)
+        .values({
+          id,
+          packId,
+          contentId,
+          shortCode: fields.shortCode,
+          description: fields.description,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    } finally {
+      picture.release();
+    }
+    deps.sessionManager.invalidate({ kind: 'stickerPack', packId });
+
+    // A sticker that cannot be sent is kept: it still recognises the same picture in chats.
+    const prepared = await deps.sendPrep.prepare(picture.contentId);
+    let send: StickerUploadResponse['send'];
+    if (prepared.ok) {
+      prepared.release();
+      send = { ok: true, bytes: prepared.file.byteSize, compressed: prepared.file.compressed };
+    } else if (prepared.reason === 'unavailable') {
+      throw new Error(`Sticker ${id} lost its file ${picture.contentId} during the upload`);
+    } else if (prepared.reason === 'webp_unconvertible') {
+      // Both paths above store an animated WebP as its GIF or refuse it.
+      throw new Error(`Sticker ${id} uses the animated WebP ${picture.contentId}`);
+    } else {
+      // The cache never removes a sticker's picture.
+      const own = deps.mediaFiles.locate(picture.contentId, 'original');
+      if (own === null) {
+        throw new Error(`Sticker ${id} lost its file ${picture.contentId} during the upload`);
+      }
+      send = {
+        ok: false,
+        reason: prepared.reason,
+        bytes: own.byteSize,
+        animated: compressedOnSend(own),
+      };
+    }
+    return {
+      id,
+      contentId: picture.contentId,
+      convertedFromWebp: picture.convertedFromWebp,
+      send,
+    };
   };
 
   app.get('/api/sticker-packs', (c) => {
@@ -277,73 +346,18 @@ export function registerStickerRoutes(app: Hono, deps: StickerRouteDeps): void {
       .where(eq(stickerPacks.id, packId))
       .get();
     if (!pack) return c.json({ error: '表情包不存在' }, 404);
-    const body = createStickerBodySchema.parse(await readJson(c));
-    requireNoSurroundingSpace(body.shortCode, '表情编号');
-    requireNoSurroundingSpace(body.description, '表情说明');
-    requireStickerCodeFree(deps.handle, packId, body.shortCode);
-
-    // The picture stays pinned until the sticker row exists; from then on the cache keeps it.
-    const picture =
-      body.fileBase64 !== undefined
-        ? await storeUploadedPicture(Buffer.from(body.fileBase64, 'base64'))
-        : await adoptStoredPicture(body.contentId ?? '');
-    if (!picture.ok) return c.json({ error: picture.error }, 400);
-    let id: string;
-    try {
-      const { contentId } = picture;
-      // Built now, so the new sticker is described and shown from its frames at once.
-      await deps.mediaFiles.animationRenditions(contentId, { create: true });
-      requirePictureNotInPack(deps.handle, packId, contentId);
-      const now = clock.now();
-      id = newId('stk');
-      deps.handle.db
-        .insert(stickers)
-        .values({
-          id,
-          packId,
-          contentId,
-          shortCode: body.shortCode,
-          description: body.description,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-    } finally {
-      picture.release();
+    const { contentId, uploadId, ...fields } = createStickerBodySchema.parse(await readJson(c));
+    requireNoSurroundingSpace(fields.shortCode, '表情编号');
+    requireNoSurroundingSpace(fields.description, '表情说明');
+    if (uploadId === undefined) {
+      const added = await addSticker(packId, fields, () => adoptStoredPicture(contentId ?? ''));
+      return c.json(added, 201);
     }
-    deps.sessionManager.invalidate({ kind: 'stickerPack', packId });
-
-    // A sticker that cannot be sent is kept: it still recognises the same picture in chats.
-    const prepared = await deps.sendPrep.prepare(picture.contentId);
-    let send: StickerUploadResponse['send'];
-    if (prepared.ok) {
-      prepared.release();
-      send = { ok: true, bytes: prepared.file.byteSize, compressed: prepared.file.compressed };
-    } else if (prepared.reason === 'unavailable') {
-      throw new Error(`Sticker ${id} lost its file ${picture.contentId} during the upload`);
-    } else if (prepared.reason === 'webp_unconvertible') {
-      // Both paths above store an animated WebP as its GIF or refuse it.
-      throw new Error(`Sticker ${id} uses the animated WebP ${picture.contentId}`);
-    } else {
-      // The cache never removes a sticker's picture.
-      const own = deps.mediaFiles.locate(picture.contentId, 'original');
-      if (own === null) {
-        throw new Error(`Sticker ${id} lost its file ${picture.contentId} during the upload`);
-      }
-      send = {
-        ok: false,
-        reason: prepared.reason,
-        bytes: own.byteSize,
-        animated: compressedOnSend(own),
-      };
-    }
-    const response: StickerUploadResponse = {
-      id,
-      contentId: picture.contentId,
-      convertedFromWebp: picture.convertedFromWebp,
-      send,
-    };
-    return c.json(response, 201);
+    const key = JSON.stringify([packId, fields.shortCode, fields.description]);
+    const added = await deps.uploads.use(uploadId, 'sticker', key, (file) =>
+      addSticker(packId, fields, async () => storeUploadedPicture(await fsp.readFile(file))),
+    );
+    return added === null ? c.json({ pending: true }, 202) : c.json(added, 201);
   });
 
   app.patch('/api/stickers/:id', async (c) => {

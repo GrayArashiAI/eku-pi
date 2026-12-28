@@ -66,6 +66,8 @@ export interface AppConfig {
   mediaDir: string;
   /** The skills added from GitHub. */
   skillsDir: string;
+  /** Files on their way in; emptied at every start. */
+  uploadsDir: string;
   webDistDir: string;
   /** Video transcoding; a bare name is looked up on PATH. */
   ffmpegPath: string;
@@ -245,7 +247,7 @@ export function configWarnings(config: AppConfig): string[] {
 
 function dataPaths(
   dataDirSetting: string,
-): Pick<AppConfig, 'dataDir' | 'dbPath' | 'sessionsDir' | 'mediaDir' | 'skillsDir'> {
+): Pick<AppConfig, 'dataDir' | 'dbPath' | 'sessionsDir' | 'mediaDir' | 'skillsDir' | 'uploadsDir'> {
   const dataDir = path.resolve(dataDirSetting);
   return {
     dataDir,
@@ -253,6 +255,7 @@ function dataPaths(
     sessionsDir: path.join(dataDir, 'sessions'),
     mediaDir: path.join(dataDir, 'media'),
     skillsDir: path.join(dataDir, 'skills'),
+    uploadsDir: path.join(dataDir, 'uploads'),
   };
 }
 

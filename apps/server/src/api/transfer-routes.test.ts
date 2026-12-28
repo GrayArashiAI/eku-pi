@@ -268,6 +268,11 @@ function packZip(
   ]);
 }
 
+async function importPack(h: ServerHarness, zip: Buffer): Promise<Response> {
+  const uploadId = await h.uploadFile('sticker_pack', zip);
+  return h.request('/api/sticker-packs/import', 'POST', { uploadId });
+}
+
 function packCount(h: ServerHarness): number {
   return h.handle.db.select().from(stickerPacks).all().length;
 }
@@ -276,7 +281,7 @@ async function uploadSticker(
   h: ServerHarness,
   packId: string,
   shortCode: string,
-  body: { fileBase64: string } | { contentId: string },
+  body: { uploadId: string } | { contentId: string },
   extra: { description?: string } = {},
 ): Promise<string> {
   const res = await h.json<StickerUploadResponse>(`/api/sticker-packs/${packId}/stickers`, 'POST', {
@@ -454,7 +459,7 @@ describe('persona export and import', () => {
 
 describe('sticker-pack export and import', () => {
   it('exports a deterministic zip, and an export of the import is byte-identical', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const pack = await h.json<{ id: string }>('/api/sticker-packs', 'POST', {
       name: '常用 (A)',
       description: '日常聊天用',
@@ -463,7 +468,7 @@ describe('sticker-pack export and import', () => {
     const still = await noiseImage(1, { width: 32, height: 24 });
     const gif = await animatedGif(noiseFrames(4));
     const stillId = await uploadSticker(h, packId, 'happy', {
-      fileBase64: still.toString('base64'),
+      uploadId: await h.uploadFile('sticker', still),
     });
     // Two stickers share one picture, which only an import can bring about.
     h.handle.db
@@ -478,7 +483,9 @@ describe('sticker-pack export and import', () => {
         updatedAt: 0,
       })
       .run();
-    const gifId = await uploadSticker(h, packId, 'wave', { fileBase64: gif.toString('base64') });
+    const gifId = await uploadSticker(h, packId, 'wave', {
+      uploadId: await h.uploadFile('sticker', gif),
+    });
 
     const res = await h.request(`/api/sticker-packs/${packId}/export`);
     expect(res.status).toBe(200);
@@ -536,9 +543,7 @@ describe('sticker-pack export and import', () => {
       expect((await inTimeZone(zone, exportAgain)).equals(zip)).toBe(true);
     }
 
-    const imported = await upload('/api/sticker-packs/import', zip, {
-      'content-type': 'application/zip',
-    });
+    const imported = await importPack(h, zip);
     expect(imported.status).toBe(201);
     const body = (await imported.json()) as { id: string; stickerCount: number };
     expect(body.stickerCount).toBe(3);
@@ -573,7 +578,7 @@ describe('sticker-pack export and import', () => {
     });
     const png = await noiseImage(2, { width: 32, height: 24 });
     const contentId = await uploadSticker(h, pack.body.id, 'gone', {
-      fileBase64: png.toString('base64'),
+      uploadId: await h.uploadFile('sticker', png),
     });
     const file = objectPath(h, contentId, 'png');
     const exportOf = () => h.request(`/api/sticker-packs/${pack.body.id}/export`);
@@ -591,13 +596,13 @@ describe('sticker-pack export and import', () => {
   });
 
   it('refuses to export a sticker whose picture its import would refuse', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const pack = await h.json<{ id: string }>('/api/sticker-packs', 'POST', {
       name: '大图',
       description: '测试用',
     });
     const huge = await solidPng(3200, 3200, [10, 20, 30]);
-    await uploadSticker(h, pack.body.id, 'big', { fileBase64: huge.toString('base64') });
+    await uploadSticker(h, pack.body.id, 'big', { uploadId: await h.uploadFile('sticker', huge) });
     const exportOf = (packId: string) => h.request(`/api/sticker-packs/${packId}/export`);
     const exported = await exportOf(pack.body.id);
     expect(exported.status).toBe(200);
@@ -609,7 +614,7 @@ describe('sticker-pack export and import', () => {
       ...settings,
       media: { ...settings.media, stillMaxMegapixels: 10 },
     });
-    expect((await upload('/api/sticker-packs/import', zip)).status).toBe(400);
+    expect((await importPack(h, zip)).status).toBe(400);
     expect(await errorOf(await exportOf(pack.body.id))).toEqual({
       status: 409,
       error: '表情 big 的图片超过像素上限，导入时会被拒绝，无法导出',
@@ -640,13 +645,12 @@ describe('sticker-pack export and import', () => {
   });
 
   it('refuses archives and manifests that break a rule, writing nothing', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const a = await noiseImage(11, { width: 32, height: 24 });
     const b = await noiseImage(12, { width: 32, height: 24 });
     const one: ManifestSticker[] = [{ shortCode: 'a', picture: a, ext: 'png' }];
     const fileA = fileOf(a, 'png');
-    const importZip = async (zip: Buffer) =>
-      errorOf(await upload('/api/sticker-packs/import', zip));
+    const importZip = async (zip: Buffer) => errorOf(await importPack(h, zip));
     const refused = (error: string) => ({ status: 400, error });
 
     expect(await importZip(await packZip(one, [{ name: 'notes.txt', data: 'hi' }]))).toEqual(
@@ -710,8 +714,8 @@ describe('sticker-pack export and import', () => {
     ).toEqual(refused('文件不是 Eku π 表情包导出文件，或版本不受支持'));
     expect(
       (
-        await upload(
-          '/api/sticker-packs/import',
+        await importPack(
+          h,
           await zipOf([
             { name: 'pack.json', data: JSON.stringify(manifestOf(one, { extra: true })) },
             { name: fileA, data: a, compress: false },
@@ -825,11 +829,14 @@ describe('sticker-pack export and import', () => {
     const maxZip = settings.importExport.maxZipBytes;
     expect(
       await errorOf(
-        await upload('/api/sticker-packs/import', await packZip(one), {
-          'content-length': String(maxZip + 1),
+        await h.request('/api/uploads', 'POST', {
+          purpose: 'sticker_pack',
+          name: 'pack.zip',
+          size: maxZip + 1,
+          lastModified: 0,
         }),
       ),
-    ).toEqual({ status: 413, error: `文件超过 ${maxZip} 字节` });
+    ).toEqual({ status: 413, error: `文件不能超过 ${maxZip / 1_000_000} MB` });
 
     expect(packCount(h)).toBe(0);
     expect(h.handle.db.select().from(stickers).all()).toEqual([]);
@@ -837,7 +844,7 @@ describe('sticker-pack export and import', () => {
   });
 
   it('refuses a high-ratio archive from its records, before inflating any entry', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const settings = h.services.settings.get();
     h.services.settings.override({
       ...settings,
@@ -853,7 +860,7 @@ describe('sticker-pack export and import', () => {
     ]);
     expect(zip.length).toBeLessThan(10_000);
     const opened = vi.spyOn(yauzl.ZipFile.prototype, 'openReadStream');
-    expect(await errorOf(await upload('/api/sticker-packs/import', zip))).toEqual({
+    expect(await errorOf(await importPack(h, zip))).toEqual({
       status: 400,
       error: '压缩包解压后超过 1000000 字节',
     });
@@ -861,7 +868,7 @@ describe('sticker-pack export and import', () => {
   });
 
   it('refuses a picture over the pixel limit with the upload text', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const settings = h.services.settings.get();
     h.services.settings.override({
       ...settings,
@@ -869,7 +876,7 @@ describe('sticker-pack export and import', () => {
     });
     const huge = await solidPng(3200, 3200, [10, 20, 30]);
     const zip = await packZip([{ shortCode: 'big', picture: huge, ext: 'png' }]);
-    expect(await errorOf(await upload('/api/sticker-packs/import', zip))).toEqual({
+    expect(await errorOf(await importPack(h, zip))).toEqual({
       status: 400,
       error: `${fileOf(huge, 'png')}：图片太大，超过像素上限`,
     });
@@ -877,7 +884,7 @@ describe('sticker-pack export and import', () => {
   });
 
   it('inflates and stores one picture at a time, builds renditions and releases every pin', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const a = await noiseImage(21, { width: 32, height: 24 });
     const gif = await animatedGif(noiseFrames(4, 30));
     const events: string[] = [];
@@ -903,7 +910,7 @@ describe('sticker-pack export and import', () => {
       { shortCode: 'a', picture: a, ext: 'png' },
       { shortCode: 'wave', picture: gif, ext: 'gif' },
     ]);
-    const res = await upload('/api/sticker-packs/import', zip);
+    const res = await importPack(h, zip);
     expect(res.status).toBe(201);
     expect(events).toEqual([
       'open pack.json',
@@ -937,19 +944,19 @@ describe('sticker-pack export and import', () => {
       { shortCode: 'b', picture: b, ext: 'png' },
       { shortCode: 'c', picture: a, ext: 'jpg' },
     ]);
-    expect((await upload('/api/sticker-packs/import', failing)).status).toBe(400);
+    expect((await importPack(h, failing)).status).toBe(400);
     expect(h.services.mediaStore.pinnedIds()).toEqual([]);
   });
 
   it('deletes the pictures it stored when the rows fail', async () => {
-    const { h, upload } = await serve();
+    const { h } = await serve();
     const pack = await h.json<{ id: string }>('/api/sticker-packs', 'POST', {
       name: '已有',
       description: '测试用',
     });
     const known = await noiseImage(31, { width: 32, height: 24 });
     const knownId = await uploadSticker(h, pack.body.id, 'known', {
-      fileBase64: known.toString('base64'),
+      uploadId: await h.uploadFile('sticker', known),
     });
     const a = await noiseImage(32, { width: 32, height: 24 });
     const b = await noiseImage(33, { width: 32, height: 24 });
@@ -961,7 +968,7 @@ describe('sticker-pack export and import', () => {
     h.handle.sqlite.exec(
       "CREATE TRIGGER refuse_pack BEFORE INSERT ON sticker_packs BEGIN SELECT RAISE(ABORT, 'pack refused by the test'); END",
     );
-    const res = await upload('/api/sticker-packs/import', zip);
+    const res = await importPack(h, zip);
     expect(res.status).toBe(500);
     h.handle.sqlite.exec('DROP TRIGGER refuse_pack');
 

@@ -98,14 +98,13 @@ ssh -L 3000:127.0.0.1:3000 <用户>@<主机>
    用 nginx 时，在 HTTPS 的 `server` 里写：
 
    ```nginx
-   client_max_body_size 100m;
    location / {
        proxy_pass http://127.0.0.1:3000;
        proxy_set_header Host $http_host;
    }
    ```
 
-   nginx 默认只允许上传 1 MB，导入表情包时不够用，所以要调大。
+   后台上传文件时会分成小块，每块不到 1 MB，不用调大代理的请求大小上限。
 3. 重新运行启动命令，让新的 `.env` 生效。`docker compose restart` 不会重新读取 `.env`。
 
 程序不会自己发送 HSTS 头，需要时在代理里添加。

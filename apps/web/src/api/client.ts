@@ -77,11 +77,15 @@ export function formatIssues(issues: readonly ApiIssue[]): string {
 }
 
 /** The ApiError a failed response stands for, worded from its JSON body when it has one. */
-async function responseError(res: Response): Promise<ApiError> {
-  let message = `请求失败 (${res.status})`;
+export function readError(status: number, body: string): ApiError {
+  // The server says itself what is too large; a proxy in front of it answers with a page.
+  let message =
+    status === 413
+      ? '请求太大，被反向代理拒绝了 (413)，请调大它的请求大小上限'
+      : `请求失败 (${status})`;
   let issues: ApiIssue[] = [];
   try {
-    const data: unknown = await res.json();
+    const data: unknown = JSON.parse(body);
     if (isRecord(data)) {
       if (typeof data.error === 'string') message = data.error;
       issues = parseIssues(data.issues);
@@ -90,10 +94,18 @@ async function responseError(res: Response): Promise<ApiError> {
     // A non-JSON error body (proxy page, empty body) keeps the status message.
   }
   if (issues.length > 0) message = `${message}：${formatIssues(issues)}`;
-  return new ApiError(res.status, message, issues);
+  return new ApiError(status, message, issues);
 }
 
-export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
+async function responseError(res: Response): Promise<ApiError> {
+  return readError(res.status, await res.text().catch(() => ''));
+}
+
+/** The status and the JSON body of an answer, for a caller that tells successes apart. */
+export async function apiSend(
+  url: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: unknown }> {
   const res = await fetch(url, {
     credentials: 'include',
     ...init,
@@ -105,8 +117,11 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) throw await responseError(res);
 
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  return { status: res.status, body: res.status === 204 ? undefined : await res.json() };
+}
+
+export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await apiSend(url, init)).body as T;
 }
 
 /**

@@ -78,11 +78,13 @@ export function FilePicker({
   file,
   accept,
   placeholder = '选择图片',
+  disabled,
   onChange,
 }: {
   file: File | null;
   accept?: string;
   placeholder?: string;
+  disabled?: boolean;
   onChange: (file: File | null) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -92,6 +94,7 @@ export function FilePicker({
         ref={inputRef}
         type="file"
         accept={accept}
+        disabled={disabled}
         className="sr-only"
         onChange={(e) => {
           onChange(e.target.files?.[0] ?? null);
@@ -100,8 +103,9 @@ export function FilePicker({
       />
       <button
         type="button"
+        disabled={disabled}
         onClick={() => inputRef.current?.click()}
-        className="h-7 pointer-coarse:h-9 w-full inline-flex items-center gap-2 rounded-[var(--radius-control)] bg-[var(--color-paper)] px-2 text-[13px] text-left shadow-control hover:bg-[#f7f7f7] transition-colors cursor-pointer"
+        className="h-7 pointer-coarse:h-9 w-full inline-flex items-center gap-2 rounded-[var(--radius-control)] bg-[var(--color-paper)] px-2 text-[13px] text-left shadow-control hover:enabled:bg-[#f7f7f7] transition-colors cursor-pointer disabled:cursor-default"
       >
         <Upload
           className="w-3.5 h-3.5 text-[var(--color-graphite)] shrink-0"

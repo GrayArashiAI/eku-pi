@@ -318,7 +318,7 @@ describe('runtime invalidation from routes', () => {
         await h.request(`/api/sticker-packs/${pack.body.id}/stickers`, 'POST', {
           shortCode: 'happy-01',
           description: '开心',
-          fileBase64: (await pngBytes()).toString('base64'),
+          uploadId: await h.uploadFile('sticker', await pngBytes()),
         })
       ).status,
     ).toBe(201);

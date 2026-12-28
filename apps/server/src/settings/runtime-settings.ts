@@ -263,11 +263,11 @@ export const FIXED_SETTINGS = {
   },
   importExport: {
     maxJsonBytes: 1_000_000,
-    maxZipBytes: 100_000_000,
+    maxZipBytes: 300_000_000,
     maxZipEntries: 1000,
     maxStickerBytes: 20_000_000,
     /** Declared uncompressed size of a whole sticker-pack archive. */
-    maxUnpackedBytes: 200_000_000,
+    maxUnpackedBytes: 300_000_000,
   },
 };
 

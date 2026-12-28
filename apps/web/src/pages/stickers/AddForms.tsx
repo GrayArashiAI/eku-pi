@@ -8,20 +8,8 @@ import { Button } from '../../components/ui/button.js';
 import { Field, FilePicker, Input, Textarea } from '../../components/ui/input.js';
 import { Frame } from '../../components/ui/page.js';
 import { InlineBanner } from '../../components/ui/status.js';
+import { UploadStatus, useUpload } from '../../components/upload.js';
 import { type Notice, nextShortCode, uploadNotices } from './sticker-view.js';
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      const comma = result.indexOf(',');
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
 
 /** The chosen picture before it is uploaded, to look at while describing it. */
 function ChosenPicture({ file }: { file: File }) {
@@ -53,18 +41,19 @@ export function AddStickerForm({
   const shortCode = typed?.packId === pack.id ? typed.code : nextShortCode(pack, packs);
   const [notices, setNotices] = useState<Notice[]>([]);
 
+  const { uploading, upload } = useUpload();
+
   const addMut = useMutation({
-    mutationFn: async (input: { packId: string; file: File }) =>
-      apiFetch<StickerUploadResponse>(`/api/sticker-packs/${input.packId}/stickers`, {
-        method: 'POST',
-        body: JSON.stringify({
-          shortCode: shortCode.trim(),
-          description: description.trim(),
-          fileBase64: await fileToBase64(input.file),
-        }),
+    mutationFn: (input: { packId: string; file: File }) =>
+      upload<StickerUploadResponse>({
+        file: input.file,
+        purpose: 'sticker',
+        url: `/api/sticker-packs/${input.packId}/stickers`,
+        fields: { shortCode: shortCode.trim(), description: description.trim() },
       }),
     onMutate: () => setNotices([]),
     onSuccess: async (res) => {
+      if (res === null) return;
       setNotices(uploadNotices(res));
       setFile(null);
       setDescription('');
@@ -87,6 +76,7 @@ export function AddStickerForm({
             file={file}
             accept="image/gif,image/png,image/jpeg,image/webp"
             placeholder="选择图片"
+            disabled={addMut.isPending}
             onChange={setFile}
           />
         </Field>
@@ -111,6 +101,7 @@ export function AddStickerForm({
             required
           />
         </Field>
+        {uploading && <UploadStatus state={uploading} working="已传完，正在处理" />}
         {addMut.isError && <InlineBanner tone="destructive" title={addMut.error.message} />}
         {notices.map((n) => (
           <InlineBanner key={n.title} tone={n.tone} title={n.title} />
@@ -212,14 +203,16 @@ export function NewPackForm({ onCreated }: { onCreated: (packId: string) => void
 export function ImportPackForm({ onImported }: { onImported: (packId: string) => void }) {
   const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  const { uploading, upload } = useUpload();
   const importMut = useMutation({
     mutationFn: (zip: File) =>
-      apiFetch<{ id: string; stickerCount: number }>('/api/sticker-packs/import', {
-        method: 'POST',
-        headers: { 'content-type': 'application/zip' },
-        body: zip,
+      upload<{ id: string; stickerCount: number }>({
+        file: zip,
+        purpose: 'sticker_pack',
+        url: '/api/sticker-packs/import',
       }),
     onSuccess: async (res) => {
+      if (res === null) return;
       setFile(null);
       await qc.invalidateQueries({ queryKey: ['sticker-packs'] });
       onImported(res.id);
@@ -238,10 +231,12 @@ export function ImportPackForm({ onImported }: { onImported: (packId: string) =>
           file={file}
           accept=".zip,application/zip"
           placeholder="选择 .zip 文件"
+          disabled={importMut.isPending}
           onChange={setFile}
         />
+        {uploading && <UploadStatus state={uploading} working="已传完，正在导入" />}
         {importMut.isError && <InlineBanner tone="destructive" title={importMut.error.message} />}
-        {importMut.isSuccess && file === null && (
+        {importMut.data && file === null && (
           <InlineBanner
             tone="success"
             title={`已导入 ${importMut.data.stickerCount} 个表情，在「启用」里打开后角色才能发。`}
