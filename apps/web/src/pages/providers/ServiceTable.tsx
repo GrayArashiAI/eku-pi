@@ -11,6 +11,7 @@ import { Switch } from '../../components/ui/toggle.js';
 export function addressOf(prov: ProviderRow): string {
   if (prov.baseUrl) return prov.baseUrl;
   if (prov.kind === 'google') return 'Google 官方接口';
+  if (prov.kind === 'typesafe') return 'TypeSafe 官方接口';
   return searchServiceOf(prov.kind)?.baseUrl ?? '没有填写接口地址';
 }
 

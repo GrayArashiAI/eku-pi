@@ -88,6 +88,7 @@ Docker 部署时，这些变量已经由镜像和 Compose 文件设置好，不�
 | `SILICONFLOW_API_KEY` | SiliconFlow   |
 | `XAI_API_KEY`         | xAI           |
 | `GROQ_API_KEY`        | Groq          |
+| `TYPESAFE_API_KEY`    | TypeSafe      |
 | `TAVILY_API_KEY`      | Tavily        |
 | `EXA_API_KEY`         | Exa           |
 | `FIRECRAWL_API_KEY`   | Firecrawl     |

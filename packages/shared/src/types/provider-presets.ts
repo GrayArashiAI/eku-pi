@@ -109,6 +109,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     envVarName: 'GROQ_API_KEY',
   },
   {
+    id: 'typesafe',
+    label: 'TypeSafe',
+    kind: 'typesafe',
+    baseUrl: null,
+    envVarName: 'TYPESAFE_API_KEY',
+  },
+  {
     id: 'tavily',
     label: SEARCH_SERVICES.tavily.label,
     kind: 'tavily',

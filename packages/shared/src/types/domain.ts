@@ -1,6 +1,7 @@
 import type { MemoryCategory } from './memory.js';
 
-export type ProviderKind = 'google' | 'openai_compat' | 'tavily' | 'exa' | 'firecrawl' | 'searxng';
+export type ProviderKind =
+  'google' | 'openai_compat' | 'typesafe' | 'tavily' | 'exa' | 'firecrawl' | 'searxng';
 export type SecretSource = 'inline' | 'env' | 'none';
 export type ModelCategory = 'llm' | 'decision' | 'transcribe' | 'search' | 'other';
 export type VisionMode = 'disabled' | 'on_demand' | 'auto_current_turn';

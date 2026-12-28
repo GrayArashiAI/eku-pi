@@ -20,7 +20,11 @@ const isSearch = (p: ProviderPreset) => searchServiceOf(p.kind) !== null;
 
 /** Everything that can be added, models first. */
 export const SERVICE_CHOICES: ReadonlyArray<{ value: string; label: string; hint?: string }> = [
-  ...PROVIDER_PRESETS.filter((p) => !isSearch(p)).map((p) => ({ value: p.id, label: p.label })),
+  ...PROVIDER_PRESETS.filter((p) => !isSearch(p)).map((p) => ({
+    value: p.id,
+    label: p.label,
+    ...(p.kind === 'typesafe' ? { hint: '发言判断' } : {}),
+  })),
   // Without a preset: the owner names it and enters its address.
   { value: 'other', label: '其他 OpenAI 兼容服务' },
   ...PROVIDER_PRESETS.filter(isSearch).map((p) => ({ value: p.id, label: p.label, hint: '搜索' })),

@@ -61,6 +61,10 @@ export function modelFitsRole(role: ModelRole, kind: ProviderKind, model: RoleMo
     case 'media_describe':
       return kind === 'google' && model.category === 'llm' && model.visionMode !== 'disabled';
     case 'decision':
+      return (
+        (kind === 'google' || kind === 'openai_compat' || kind === 'typesafe') &&
+        model.category === role
+      );
     case 'transcribe':
       return (kind === 'google' || kind === 'openai_compat') && model.category === role;
     case 'web_search':

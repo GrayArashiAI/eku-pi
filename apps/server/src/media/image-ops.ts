@@ -135,6 +135,26 @@ function fitLongSide(longSide: number): ResizeOptions {
 }
 
 /**
+ * A view of a stored picture with both sides from `min` to `max` pixels: itself when it has them,
+ * otherwise a JPEG scaled to fit, on white where it is too narrow for that.
+ */
+export async function fitSides(view: Buffer, min: number, max: number): Promise<Buffer> {
+  return run(async () => {
+    const { width, height } = await sharp(view).metadata();
+    const short = Math.min(width, height);
+    const long = Math.max(width, height);
+    if (short >= min && long <= max) return view;
+    const scale = Math.min(max / long, Math.max(1, min / short));
+    const side = (length: number) => Math.max(min, Math.round(length * scale));
+    return sharp(view)
+      .resize({ width: side(width), height: side(height), fit: 'contain', background: WHITE })
+      .flatten({ background: WHITE })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+  }, toPixelLimit);
+}
+
+/**
  * Reads the header only, opened without `animated`: the first page's size is checked against
  * stillMaxPixels, while pages, delays and loop cover the whole file.
  */

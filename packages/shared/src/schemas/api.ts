@@ -37,6 +37,7 @@ import type {
 export const providerKindSchema = z.enum([
   'google',
   'openai_compat',
+  'typesafe',
   'tavily',
   'exa',
   'firecrawl',

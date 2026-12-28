@@ -132,6 +132,43 @@ describe('discoverProviderModels for an OpenAI-compatible service', () => {
   });
 });
 
+describe('discoverProviderModels for TypeSafe', () => {
+  const discoverTypesafe = (reply: Response) => {
+    const requests: Array<{ url: string; key: string | null }> = [];
+    const models = discoverProviderModels({
+      kind: 'typesafe',
+      apiKey: 'sk-test',
+      fetchImpl: async (url, init) => {
+        requests.push({ url: String(url), key: new Headers(init?.headers).get('authorization') });
+        return reply;
+      },
+    });
+    return { requests, models };
+  };
+
+  it('lists the pinned release before the aliases, all as judgment models', async () => {
+    const { requests, models } = discoverTypesafe(
+      Response.json({
+        models: [
+          { name: 'jev-latest', description: 'General-purpose.', release_date: '2026-09-15' },
+          { name: 'jev-preview', description: 'Preview.', release_date: '2026-12-16' },
+        ],
+      }),
+    );
+    const listed = await models;
+    expect(requests).toEqual([{ url: 'https://api.typesafe.ai/v1/models', key: 'Bearer sk-test' }]);
+    expect(listed.map((m) => m.modelId)).toEqual(['jev-1.16.0', 'jev-latest', 'jev-preview']);
+    expect(listed.every((m) => m.category === 'decision' && m.pricing)).toBe(true);
+  });
+
+  it('lists the pinned release once and fails for a refused key', async () => {
+    const { models } = discoverTypesafe(Response.json({ models: [{ name: 'jev-1.16.0' }] }));
+    expect((await models).map((m) => m.modelId)).toEqual(['jev-1.16.0']);
+    const refused = discoverTypesafe(Response.json({ detail: 'Invalid API key' }, { status: 401 }));
+    await expect(refused.models).rejects.toThrow('401');
+  });
+});
+
 describe('discoverProviderModels for a search service', () => {
   it('lists its search without a request', async () => {
     const ids = async (kind: ProviderKind) => {

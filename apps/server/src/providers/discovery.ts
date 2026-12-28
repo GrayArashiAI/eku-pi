@@ -8,7 +8,7 @@ import {
 } from '@eku-pi/shared';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { OPENAI_DEFAULT_BASE_URL } from './default-addresses.js';
+import { OPENAI_DEFAULT_BASE_URL, TYPESAFE_DEFAULT_BASE_URL } from './default-addresses.js';
 import { isDeepseekApi } from './search/deepseek.js';
 
 export interface DiscoveredModel {
@@ -176,14 +176,54 @@ function searchModel(modelId: string, displayName: string): DiscoveredModel {
   };
 }
 
-export async function discoverProviderModels(input: {
+interface DiscoveryInput {
   kind: ProviderKind;
   apiKey: string;
   baseUrl?: string | null;
   modelsUrl?: string | null;
   extraHeaders?: Record<string, string>;
   fetchImpl?: typeof fetch;
-}): Promise<DiscoveredModel[]> {
+}
+
+/** The reply of a model list that takes the key as a bearer token. */
+async function readModelList(endpoint: string, input: DiscoveryInput): Promise<unknown> {
+  const res = await (input.fetchImpl ?? fetch)(endpoint, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      ...(input.extraHeaders ?? {}),
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Model discovery failed (${res.status}): ${await res.text()}`);
+  }
+  return res.json();
+}
+
+/**
+ * TypeSafe lists only aliases, which move to a new release on their own. This is the release it
+ * supports for the longest, so that thresholds can stay with one model.
+ */
+const TYPESAFE_PINNED_MODEL = 'jev-1.16.0';
+
+const typesafeListSchema = z.looseObject({
+  models: z.array(z.looseObject({ name: z.string().min(1) })),
+});
+
+function typesafeModel(modelId: string): DiscoveredModel {
+  return {
+    modelId,
+    displayName: modelId,
+    category: 'decision',
+    visionMode: 'disabled',
+    supportsThinking: false,
+    contextWindow: 64_000,
+    // The list has no prices; https://docs.typesafe.ai/models gives one for every release.
+    pricing: { inputPerMillionUsd: 0.042, outputPerMillionUsd: 0 },
+  };
+}
+
+export async function discoverProviderModels(input: DiscoveryInput): Promise<DiscoveredModel[]> {
   if (input.kind === 'google') {
     const ai = new GoogleGenAI({ apiKey: input.apiKey });
     const pager = await ai.models.list();
@@ -230,25 +270,18 @@ export async function discoverProviderModels(input: {
     return [searchModel(service.modelId, `${service.label} 联网搜索`)];
   }
 
+  if (input.kind === 'typesafe') {
+    const base = (input.baseUrl ?? TYPESAFE_DEFAULT_BASE_URL).replace(/\/+$/, '');
+    const { models } = typesafeListSchema.parse(await readModelList(`${base}/v1/models`, input));
+    const names = new Set([TYPESAFE_PINNED_MODEL, ...models.map((m) => m.name)]);
+    return [...names].map(typesafeModel);
+  }
+
   // OpenAI-compatible (supports custom modelsUrl for subscription-scoped catalogs)
   const endpoint =
     input.modelsUrl?.trim() ||
     `${(input.baseUrl ?? OPENAI_DEFAULT_BASE_URL).replace(/\/+$/, '')}/models`;
-  const fetchFn = input.fetchImpl ?? fetch;
-
-  const res = await fetchFn(endpoint, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${input.apiKey}`,
-      ...(input.extraHeaders ?? {}),
-    },
-  });
-
-  if (!res.ok) {
-    throw new Error(`Model discovery failed (${res.status}): ${await res.text()}`);
-  }
-
-  const payload: unknown = await res.json();
+  const payload = await readModelList(endpoint, input);
   const rows = z.looseObject({ data: z.array(z.unknown()) }).safeParse(payload);
   if (!rows.success) return [];
   const listed = rows.data.data.flatMap((raw) => {

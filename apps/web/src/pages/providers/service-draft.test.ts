@@ -21,6 +21,13 @@ describe('newServiceDraft', () => {
       extraHeaders: { 'User-Agent': 'Eku-pi' },
     });
     expect(newServiceDraft('searxng', [])).toMatchObject({ secretSource: 'none', envVarName: '' });
+    expect(createBody(newServiceDraft('typesafe', []))).toEqual({
+      name: 'TypeSafe',
+      kind: 'typesafe',
+      extraHeaders: {},
+      secretSource: 'env',
+      envVarName: 'TYPESAFE_API_KEY',
+    });
   });
 
   it('numbers a second service of the same kind', () => {

@@ -5,6 +5,7 @@ import {
   PROVIDER_PRESETS,
   type ProviderKind,
   type ProviderPreset,
+  searchServiceOf,
   unusedName,
   validateModelLimits,
 } from '@eku-pi/shared';
@@ -267,7 +268,7 @@ export class ProviderCatalog {
     try {
       return resolveProviderSecret(row, this.opts.cipher, this.opts.env);
     } catch (err) {
-      if (row.kind !== 'google' && row.kind !== 'openai_compat') return '';
+      if (searchServiceOf(row.kind as ProviderKind)) return '';
       throw new ModelSyncError(err instanceof Error ? err.message : '访问凭证不可用', {
         cause: err,
       });

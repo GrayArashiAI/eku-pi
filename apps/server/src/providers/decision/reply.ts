@@ -8,7 +8,7 @@ import {
   DecisionResponseError,
 } from './types.js';
 
-// Answers in the form the Gemini Decisions API writes them; the OpenAI transport brings its own
+// Answers in the form the Gemini and TypeSafe APIs write them; the OpenAI transport brings its own
 // into this form. The schemas check every field that is read and let the rest through.
 const noulAnswerSchema = z.looseObject({
   type: z.literal('noul'),
@@ -32,6 +32,11 @@ const errorBodySchema = z.looseObject({
     code: z.union([z.string(), z.number()]).nullish(),
     status: z.string().optional(),
   }),
+});
+
+/** TypeSafe's errors; a request that fails its validation has a list here instead. */
+const detailBodySchema = z.looseObject({
+  detail: z.looseObject({ message: z.string(), error_type: z.string().optional() }),
 });
 
 /** Level keys as the API writes them: "0", "1", … without leading zeros. */
@@ -198,8 +203,10 @@ export function decisionHttpError(
   }
   const body = errorBodySchema.safeParse(parsedBody);
   const error = body.success ? body.data.error : null;
-  const code = typeof error?.code === 'string' ? error.code : (error?.status ?? null);
-  const detail = error?.message ?? errorBodyExcerpt(bodyText);
+  const typesafe = detailBodySchema.safeParse(parsedBody).data?.detail;
+  const code =
+    typeof error?.code === 'string' ? error.code : (error?.status ?? typesafe?.error_type ?? null);
+  const detail = error?.message ?? typesafe?.message ?? errorBodyExcerpt(bodyText);
   return new DecisionHttpError(
     status,
     code,
