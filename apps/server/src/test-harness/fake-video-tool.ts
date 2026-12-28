@@ -1,5 +1,10 @@
 import fsp from 'node:fs/promises';
-import type { TranscodeOptions, VideoProbe, VideoTool } from '../media/video-tool.js';
+import type {
+  FrameSheetOptions,
+  TranscodeOptions,
+  VideoProbe,
+  VideoTool,
+} from '../media/video-tool.js';
 
 /** What a fake video file says about itself; FakeVideoTool probes and transcodes by it. */
 export interface FakeVideoSpec {
@@ -47,6 +52,11 @@ export interface FakeTranscodeCall {
   opts: TranscodeOptions;
 }
 
+export interface FakeFrameSheetCall {
+  input: string;
+  opts: FrameSheetOptions;
+}
+
 export interface FakeExtractAudioCall {
   input: string;
   output: string;
@@ -71,6 +81,9 @@ export class FakeVideoTool implements VideoTool {
   outputPadBytes = 0;
   readonly probes: string[] = [];
   readonly transcodes: FakeTranscodeCall[] = [];
+  readonly frameSheets: FakeFrameSheetCall[] = [];
+  /** Rejects every frame sheet while set. */
+  frameSheetError: Error | null = null;
   readonly audioExtractions: FakeExtractAudioCall[] = [];
   /** Results of the next extractAudio calls, in order; with none left, 1000 bytes are written. */
   readonly extractAudioResults: FakeExtractAudioResult[] = [];
@@ -128,6 +141,14 @@ export class FakeVideoTool implements VideoTool {
         padBytes: this.outputPadBytes,
       }),
     );
+  }
+
+  async frameSheet(input: string, opts: FrameSheetOptions, signal?: AbortSignal): Promise<Buffer> {
+    this.frameSheets.push({ input, opts });
+    signal?.throwIfAborted();
+    if (this.frameSheetError !== null) throw this.frameSheetError;
+    const spec = readFakeVideoSpec(await fsp.readFile(input));
+    return Buffer.from(`EKU-FAKE-SHEET ${spec.tag ?? ''}`, 'utf8');
   }
 
   async extractAudio(

@@ -106,6 +106,40 @@ export class VideoTranscoder {
   }
 
   /**
+   * Frames of the video on one JPEG, for a model that takes still pictures only; null when they
+   * cannot be made. Rejects only when `signal` aborts.
+   */
+  async frameSheet(
+    file: LocatedFile,
+    durationMs: number,
+    signal: AbortSignal,
+  ): Promise<{ data: Buffer; frames: number } | null> {
+    const { files, video, logger } = this.opts;
+    const media = this.opts.settings.get().media;
+    const release = files.pin(file.contentId);
+    try {
+      const data = await video.frameSheet(
+        file.absPath,
+        {
+          durationMs,
+          across: media.videoSheetAcross,
+          down: media.videoSheetDown,
+          cellLongSide: media.videoSheetCellLongSide,
+          timeoutSec: media.videoSheetTimeoutSec,
+        },
+        signal,
+      );
+      return { data, frames: media.videoSheetAcross * media.videoSheetDown };
+    } catch (err) {
+      signal.throwIfAborted();
+      logger.warn({ err, contentId: file.contentId }, 'Cannot take frames of a video');
+      return null;
+    } finally {
+      release();
+    }
+  }
+
+  /**
    * needsTranscode for an item that has just arrived again: after a failure it is tried again
    * only once describeFailedRetrySec has passed, as describing is.
    */

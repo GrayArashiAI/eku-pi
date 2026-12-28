@@ -27,6 +27,8 @@ export interface NewDescribeLog {
 
 export interface DescribeLogFinish {
   outcome: Exclude<DescribeOutcome, 'running'>;
+  /** What that step was given; left out when none was given anything. */
+  inputForm?: DescribeInputForm;
   /** The step that answered, or the last one tried; null when none was. */
   providerId: string | null;
   modelId: string | null;

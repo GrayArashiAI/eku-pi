@@ -2,6 +2,7 @@ import { DEFAULT_MODEL_GROUP_OPTIONS } from '@eku-pi/shared';
 import { describe, expect, it } from 'vitest';
 import type { ProviderModelRow, ProviderRow } from '../../api/responses.js';
 import {
+  mainStandsIn,
   modelAfterProviderChange,
   nextRoleStep,
   optionNotes,
@@ -89,7 +90,7 @@ describe('the choices of a role', () => {
   it('offers only enabled services with a model for the role', () => {
     expect(names(roleProviders('main', all))).toEqual(['open', 'google']);
     expect(names(roleProviders('decision', all))).toEqual(['open', 'google', 'paid']);
-    expect(names(roleProviders('media_describe', all))).toEqual(['google']);
+    expect(names(roleProviders('media_describe', all))).toEqual(['open', 'google']);
     expect(names(roleProviders('web_search', all))).toEqual(['tavily', 'exa']);
     expect(roleProviders('transcribe', all)).toEqual([]);
     expect(roleProviders('main', [{ ...openai, enabled: false }])).toEqual([]);
@@ -127,6 +128,26 @@ describe('stepProblem', () => {
     ['main', 'a-chat', { ...openai, envConfigured: false }, '缺少环境变量'],
   ] as const)('%s with %s', (role, modelId, prov, text) => {
     expect(stepProblem(role, { modelId }, prov)?.text).toBe(text);
+  });
+});
+
+describe('mainStandsIn', () => {
+  const main = (modelId: string) => ({ roles: { main: [{ providerId: 'open', modelId }] } });
+
+  it('needs a main model that fits the role', () => {
+    expect(mainStandsIn('media_describe', main('a-chat'), all)).toBe(true);
+    expect(mainStandsIn('media_describe', main('z-chat'), all)).toBe(false);
+    expect(mainStandsIn('compaction_summary', main('z-chat'), all)).toBe(true);
+    expect(mainStandsIn('compaction_summary', main('gone'), all)).toBe(false);
+    expect(mainStandsIn('compaction_summary', { roles: {} }, all)).toBe(false);
+  });
+
+  it('leaves a role with steps alone', () => {
+    const roles = {
+      ...main('a-chat').roles,
+      media_describe: [{ providerId: 'google', modelId: 'gemini-eyes' }],
+    };
+    expect(mainStandsIn('media_describe', { roles }, all)).toBe(false);
   });
 });
 

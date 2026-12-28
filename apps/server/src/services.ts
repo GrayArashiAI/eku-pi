@@ -26,6 +26,7 @@ import { StoredMediaSource } from './judgment/media.js';
 import { PreSendJudge } from './judgment/pre-send.js';
 import { MediaAnalyzer } from './media/analyzer.js';
 import { MediaCache } from './media/cache.js';
+import { ChatDescribeTransport } from './media/describe/chat-transport.js';
 import { GeminiDescribeTransport } from './media/describe/gemini-transport.js';
 import { MediaDescribeLogRepository } from './media/describe/log-repository.js';
 import { MediaDescriptionService } from './media/describe/service.js';
@@ -267,6 +268,13 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     transcoder,
     transports: opts.describeTransports ?? [
       new GeminiDescribeTransport({ fetch: opts.describeFetch ?? globalThis.fetch }),
+      new ChatDescribeTransport({
+        handle,
+        clock,
+        ...(opts.extraProviderRegistrations
+          ? { extraProviderRegistrations: opts.extraProviderRegistrations }
+          : {}),
+      }),
     ],
     downloads: {
       waitForMessages: (messageIds, timeoutMs) => {

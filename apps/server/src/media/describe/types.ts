@@ -5,14 +5,16 @@ export interface DescribeRequest {
   form: DescribeInputForm;
   mimeType: string;
   data: Buffer;
-  /** Sampling rate of a video or animation part; null for images. */
+  /** Sampling rate of a video or animation part; null for a still picture, sheets included. */
   fps: number | null;
   prompt: string;
-  /** null: a plain text answer (an inspect question). */
+  /** null: plain text, for an inspect question or in the lines the prompt asks for. */
   schema: 'picture' | 'video' | null;
   thinkingLevel: ThinkingLevel | undefined;
   supportsThinking: boolean;
   maxOutputTokens: number | null;
+  /** The same for every request of one chat, for services that route by it. */
+  sessionId: string;
   /** The job's abort and the attempt's timeout. */
   signal: AbortSignal;
 }
@@ -22,8 +24,8 @@ export interface DescribeReply {
   text: string;
   inputTokens: number;
   outputTokens: number;
-  /** Prompt tokens of the image or video modality. */
-  mediaTokens: number;
+  /** Prompt tokens of the image or video modality; null when the service does not tell. */
+  mediaTokens: number | null;
 }
 
 /**
@@ -31,6 +33,12 @@ export interface DescribeReply {
  * key pool like any provider error.
  */
 export interface DescribeTransport {
+  /**
+   * 'media': any media, and a description comes back as JSON held to a schema. 'stills': still
+   * pictures only, so an animation or a video goes as a contact sheet, and a description comes
+   * back in the lines its prompt asks for.
+   */
+  readonly takes: 'media' | 'stills';
   accepts(step: { providerKind: ProviderKind; category: ModelCategory }): boolean;
   generate(step: ResolvedStep, req: DescribeRequest): Promise<DescribeReply>;
 }

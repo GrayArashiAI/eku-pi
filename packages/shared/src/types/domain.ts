@@ -437,7 +437,8 @@ export const VISUAL_KIND_LABELS: Record<VisualKind, string> = {
 export type DescribeStatus = 'none' | 'ok' | 'failed' | 'unsupported';
 export type DescribeDemand = 'reply' | 'judgment' | 'background' | 'inspect';
 export type MediaClass = 'picture' | 'video';
-export type DescribeInputForm = 'image' | 'animation' | 'video';
+/** What a describe request carries. A sheet is a still picture that holds frames of the media. */
+export type DescribeInputForm = 'image' | 'animation' | 'video' | 'animation_sheet' | 'video_sheet';
 /** Files derived from a stored item, linked from it in media_links. */
 export type RenditionRelation = 'anim_video' | 'frame_sheet' | 'video_cache' | 'send_variant';
 

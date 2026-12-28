@@ -78,6 +78,7 @@ function request(o: Partial<DescribeRequest> = {}): DescribeRequest {
     thinkingLevel: undefined,
     supportsThinking: true,
     maxOutputTokens: null,
+    sessionId: 'media_describe:ent_test',
     signal: new AbortController().signal,
     ...o,
   };

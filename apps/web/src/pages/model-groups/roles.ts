@@ -7,7 +7,10 @@ export interface RoleMeta {
   help: string;
   showThinking?: boolean;
   showVision?: boolean;
+  /** 主对话 does it while the role has no steps, if its model fits the role. */
   inheritsMain?: boolean;
+  /** What else to do when no service has a model for the role. */
+  noModelHint?: string;
   secondary?: boolean;
 }
 
@@ -27,8 +30,11 @@ export const ROLES: RoleMeta[] = [
   {
     key: 'media_describe',
     label: ROLE_LABELS.media_describe,
-    help: '把图片、动图和视频转成文字描述的视觉模型。只用 Google 服务里开了看图的模型，按顺序回退；超时不会换下一个。',
+    help: '把图片、动图和视频转成文字描述。Google 的模型可以直接看动图和视频，也听得到声音；其他服务的模型看的是从里面取出来的画面，听不到声音。按顺序回退，超时不会换下一个。留空则用主对话模型，它也要能看图。',
+    noModelHint:
+      '模型能看图时，在「服务与密钥」里把它的「默认看图方式」改成「按需看原图」，就可以在这里选。',
     showThinking: true,
+    inheritsMain: true,
   },
   {
     key: 'web_search',

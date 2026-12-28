@@ -58,6 +58,10 @@ function toPricing(cost: z.infer<typeof costSchema>): ModelPricing | null {
   return Object.keys(pricing).length > 0 ? pricing : null;
 }
 
+function imageInput(model: z.infer<typeof modelSchema>): boolean | null {
+  return model.modalities?.input.includes('image') ?? null;
+}
+
 /** What the public list says about a model; a field it does not state is null. */
 export interface PublicModel {
   pricing: ModelPricing | null;
@@ -69,41 +73,77 @@ export interface PublicModel {
 /** One service's models in the public list, by model ID. */
 export type PublicModels = ReadonlyMap<string, PublicModel>;
 
+/** What the public list says for one service. */
+export interface PublicService {
+  /** null when the list does not know the service. */
+  models: PublicModels | null;
+  /**
+   * Whether a model of that name sees pictures, as most services in the list say; null when they
+   * are divided or none lists it.
+   */
+  seesImages(modelId: string): boolean | null;
+}
+
+interface Catalog {
+  readAt: number;
+  byAddress: Map<string, PublicModels>;
+  /** By model name: services that say the model sees pictures, less those that say it does not. */
+  sight: Map<string, number>;
+}
+
+/** A model's name whoever serves it: `vendor/Name:free` and `name` are the same model. */
+function modelName(modelId: string): string {
+  return modelId.toLowerCase().replace(/^.*\//, '').replace(/:.*$/, '');
+}
+
 /** The public model list of models.dev, whose entries are found by a service's address. */
 export class PriceList {
-  private catalog: { readAt: number; byAddress: Map<string, PublicModels> } | null = null;
-  private reading: Promise<Map<string, PublicModels>> | null = null;
+  private catalog: Catalog | null = null;
+  private reading: Promise<Catalog> | null = null;
 
   constructor(private readonly opts: { clock: Clock; fetchImpl?: FetchLike }) {}
 
-  /** null when the catalog does not know the service; throws when it cannot be read. */
-  async modelsOf(service: {
+  /** null for a kind of service the catalog has none of; throws when it cannot be read. */
+  async service(service: {
     kind: ProviderKind;
     baseUrl: string | null;
-  }): Promise<PublicModels | null> {
+  }): Promise<PublicService | null> {
     if (service.kind !== 'google' && service.kind !== 'openai_compat') return null;
     const address =
       service.kind === 'google' ? 'google' : comparable(service.baseUrl ?? OPENAI_DEFAULT_BASE_URL);
-    return (await this.byAddress()).get(address) ?? null;
+    const { byAddress, sight } = await this.current();
+    return {
+      models: byAddress.get(address) ?? null,
+      seesImages: (modelId) => {
+        const lead = sight.get(modelName(modelId)) ?? 0;
+        return lead === 0 ? null : lead > 0;
+      },
+    };
   }
 
-  private async byAddress(): Promise<Map<string, PublicModels>> {
+  private async current(): Promise<Catalog> {
     const now = this.opts.clock.now();
-    if (this.catalog && now - this.catalog.readAt < CATALOG_TTL_MS) return this.catalog.byAddress;
+    if (this.catalog && now - this.catalog.readAt < CATALOG_TTL_MS) return this.catalog;
     this.reading ??= this.read().finally(() => {
       this.reading = null;
     });
     return this.reading;
   }
 
-  private async read(): Promise<Map<string, PublicModels>> {
+  private async read(): Promise<Catalog> {
     const res = await (this.opts.fetchImpl ?? fetch)(CATALOG_URL, {
       signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Price catalog answered ${res.status}`);
     const catalog = catalogSchema.parse(await res.json());
     const byAddress = new Map<string, PublicModels>();
+    const sight = new Map<string, number>();
     for (const [entry, service] of Object.entries(catalog)) {
+      for (const [modelId, model] of Object.entries(service.models)) {
+        const sees = imageInput(model);
+        const name = modelName(modelId);
+        if (sees !== null) sight.set(name, (sight.get(name) ?? 0) + (sees ? 1 : -1));
+      }
       const address = service.api ?? ADDRESS_OF_ENTRY[entry];
       if (address === undefined && entry !== 'google') continue;
       const models = new Map<string, PublicModel>();
@@ -111,13 +151,13 @@ export class PriceList {
         models.set(modelId, {
           pricing: toPricing(model.cost),
           reasons: model.reasoning ?? null,
-          seesImages: model.modalities?.input.includes('image') ?? null,
+          seesImages: imageInput(model),
           contextWindow: model.limit?.context ?? null,
         });
       }
       byAddress.set(address === undefined ? entry : comparable(address), models);
     }
-    this.catalog = { readAt: this.opts.clock.now(), byAddress };
-    return byAddress;
+    this.catalog = { readAt: this.opts.clock.now(), byAddress, sight };
+    return this.catalog;
   }
 }

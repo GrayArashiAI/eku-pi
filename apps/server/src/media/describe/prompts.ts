@@ -1,5 +1,10 @@
-import { VISUAL_KIND_LABELS } from '@eku-pi/shared';
+import { type DescribeInputForm, VISUAL_KIND_LABELS } from '@eku-pi/shared';
 import { type Schema, Type } from '@google/genai';
+
+/** The kind labels in the order a model is offered them. */
+export const VISUAL_KIND_LABEL_LIST = Object.values(VISUAL_KIND_LABELS);
+
+const KIND_LINE = `kind: 从“${VISUAL_KIND_LABEL_LIST.join('、')}”里选最接近的一种`;
 
 export const PICTURE_PROMPT = [
   '描述这张图片。',
@@ -24,23 +29,79 @@ export const VIDEO_PROMPT = [
   '只写看得清、听得清的内容，不要猜。',
 ].join('\n');
 
-const ASK_FIRST_LINES = {
-  image: '这是一张图片。',
-  animation: '这是一张循环播放的动图，已经按时间顺序做成每秒一帧的视频。',
-  video: '这是一段视频。',
-} as const;
+const ONLY_WHAT_IS_CLEAR = '只写看得清的内容，看不清的不要猜。';
+const PICTURE_TEXT_LINE = 'text: 原样照抄图上的文字，不翻译，保留换行；没有文字时留空';
+
+/** What a contact sheet is, before the prompt or question about it. */
+function sheetLine(form: 'animation_sheet' | 'video_sheet', frames: number): string {
+  const laidOut = '按时间从左到右、从上到下拼成了一张图';
+  return form === 'animation_sheet'
+    ? `这是一张循环播放的动图，${frames} 帧${laidOut}。`
+    : `这是一段视频，从头到尾均匀取了 ${frames} 帧，${laidOut}，没有声音。`;
+}
+
+/** The description prompt for a model that no schema holds to a format. */
+export function linesPrompt(
+  form: 'image' | 'animation_sheet' | 'video_sheet',
+  frames: number | null,
+): string {
+  if (form === 'image') {
+    return [
+      '描述这张图片，按下面三行的格式回答，不要写别的：',
+      KIND_LINE,
+      'description: 用简体中文写一两句，写在一行里：画面里有什么、在做什么；表情包和梗图写出它表达的情绪或意思',
+      PICTURE_TEXT_LINE,
+      ONLY_WHAT_IS_CLEAR,
+    ].join('\n');
+  }
+  if (frames === null) throw new Error(`A ${form} needs its number of frames`);
+  if (form === 'animation_sheet') {
+    return [
+      sheetLine(form, frames),
+      '按下面三行的格式回答，不要写别的：',
+      KIND_LINE,
+      'description: 用简体中文写一两句，写在一行里：整段动图在做什么；表情包和梗图写出它表达的情绪或意思。描述整段动作，不逐帧报告，不提帧数，不说它是拼图',
+      PICTURE_TEXT_LINE,
+      ONLY_WHAT_IS_CLEAR,
+    ].join('\n');
+  }
+  return [
+    sheetLine(form, frames),
+    '按下面两行的格式回答，不要写别的：',
+    'description: 用简体中文写一到三句，写在一行里：发生了什么。描述整段视频，不逐帧报告，不说它是拼图',
+    'text: 原样照抄画面上的字幕和文字，不翻译，按出现顺序分行，重复的只写一次；没有时留空',
+    ONLY_WHAT_IS_CLEAR,
+  ].join('\n');
+}
+
+function askFirstLine(form: DescribeInputForm, frames: number | null): string {
+  switch (form) {
+    case 'image':
+      return '这是一张图片。';
+    case 'animation':
+      return '这是一张循环播放的动图，已经按时间顺序做成每秒一帧的视频。';
+    case 'video':
+      return '这是一段视频。';
+    case 'animation_sheet':
+    case 'video_sheet':
+      if (frames === null) throw new Error(`A ${form} needs its number of frames`);
+      return `${sheetLine(form, frames)}回答时不提帧和拼图。`;
+  }
+}
 
 /**
  * An inspect question. `ownerNote` is the manual or sticker description the owner wrote, which
  * outranks whatever the model sees.
  */
 export function askPrompt(input: {
-  form: 'image' | 'animation' | 'video';
+  form: DescribeInputForm;
+  /** How many frames a sheet holds; null for any other form. */
+  frames: number | null;
   ownerNote: string | null;
   question: string;
 }): string {
   return [
-    ASK_FIRST_LINES[input.form],
+    askFirstLine(input.form, input.frames),
     ...(input.ownerNote === null
       ? []
       : [`主人对它的说明：「${input.ownerNote}」。以这个说明为准。`]),
@@ -48,9 +109,6 @@ export function askPrompt(input: {
     `问题：${input.question}`,
   ].join('\n');
 }
-
-/** The kind labels in the order the schema offers them. */
-export const VISUAL_KIND_LABEL_LIST = Object.values(VISUAL_KIND_LABELS);
 
 export const PICTURE_SCHEMA: Schema = {
   type: Type.OBJECT,

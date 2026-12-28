@@ -17,7 +17,8 @@ export interface UsableStep extends ResolvedStep {
  */
 export function filterUsableSteps(input: {
   handle: DatabaseHandle;
-  alerts: AlertSink;
+  /** null: the steps are another role's, which alerts about them itself. */
+  alerts: AlertSink | null;
   role: ModelRole;
   resolved: readonly ResolvedStep[];
   now: number;
@@ -49,7 +50,7 @@ export function filterUsableSteps(input: {
     const key = `${input.role}/${stepLabel(step)}/${reason}`;
     if (input.alerted.has(key)) continue;
     input.alerted.add(key);
-    input.alerts.record({
+    input.alerts?.record({
       code: 'MODEL_STEP_UNUSABLE',
       severity: 'warn',
       source: `provider:${step.provider.id}`,

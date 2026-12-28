@@ -431,6 +431,21 @@ describe('transcoding', () => {
     for (const bytes of [a, b, c]) expect(cacheLink(sha256(bytes))).toBeDefined();
   });
 
+  it('takes frames for models that see still pictures only, and gives none when it cannot', async () => {
+    setup();
+    const bytes = clip({ codec: 'h264', tag: 'cook' });
+    await receive(bytes);
+    const file = fx.files.locate(sha256(bytes), 'describe');
+    if (!file) throw new Error('no file');
+    const sheet = (signal = new AbortController().signal) =>
+      fx.transcoder.frameSheet(file, 6000, signal);
+    expect(await sheet()).toEqual({ data: Buffer.from('EKU-FAKE-SHEET cook'), frames: 12 });
+    video.frameSheetError = new Error('ffmpeg exited with 1');
+    expect(await sheet()).toBeNull();
+    const reason = new Error('stopped');
+    await expect(sheet(AbortSignal.abort(reason))).rejects.toBe(reason);
+  });
+
   it('stops by killing the transcode and leaves the item for the next start', async () => {
     setup();
     video.hold();

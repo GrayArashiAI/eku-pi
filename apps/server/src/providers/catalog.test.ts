@@ -244,6 +244,31 @@ describe('abilities', () => {
     expect(abilities(h.model('unknown'))).toEqual(['on_demand', false, 128_000]);
   });
 
+  it('goes by what most services say about pictures where the list lacks the service', async () => {
+    const sees = { modalities: { input: ['text', 'image'] } };
+    const blind = { modalities: { input: ['text'] } };
+    const h = setup({
+      priceFetch: async () =>
+        Response.json({
+          a: { api: 'https://a.example/v1', models: { flash: sees, old: blind, split: sees } },
+          b: { api: 'https://b.example/v1', models: { 'vendor/Flash:free': sees, split: blind } },
+          c: { models: { flash: blind, old: blind } },
+        }),
+      discover: async () => [
+        chatModel('Vendor/flash', { guessed }),
+        chatModel('old', { guessed, visionMode: 'on_demand' }),
+        chatModel('split', { guessed, visionMode: 'on_demand' }),
+        chatModel('flash', { guessed: ['contextWindow'] }),
+      ],
+    });
+    h.addProvider({ baseUrl: 'https://relay.example/v1' });
+    await h.catalog.syncModels('prv1');
+    expect(h.model('Vendor/flash').visionMode).toBe('on_demand');
+    expect(h.model('old').visionMode).toBe('disabled');
+    expect(h.model('split').visionMode).toBe('on_demand');
+    expect(h.model('flash').visionMode).toBe('disabled');
+  });
+
   it('keeps what the service states, and every value of a stored model', async () => {
     let models = [chatModel('thinker', { contextWindow: 200_000, guessed: ['visionMode'] })];
     const h = setup({

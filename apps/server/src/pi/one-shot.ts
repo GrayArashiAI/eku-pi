@@ -1,5 +1,5 @@
-import { type AssistantMessage, clampThinkingLevel } from '@earendil-works/pi-ai';
-import { ModelRuntime, type ProviderConfig } from '@earendil-works/pi-coding-agent';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import type { ModelFallbackStep, ModelRole } from '@eku-pi/shared';
 import type { Logger } from 'pino';
 import type { AlertSink } from '../db/alerts.js';
@@ -18,7 +18,8 @@ import { filterUsableSteps, type UsableStep } from '../providers/usable-steps.js
 import { untilAborted } from '../util/abort.js';
 import type { Clock } from '../util/clock.js';
 import { errorText } from '../util/error-text.js';
-import { PI_DEFAULT_THINKING_LEVEL, registerProviders } from './provider-registration.js';
+import { completeOnce, type ExtraProviderRegistration, oneShotRuntime } from './complete-once.js';
+import { PI_DEFAULT_THINKING_LEVEL } from './provider-registration.js';
 import { sumUsage, type TokenUsage } from './usage.js';
 
 export type OneShotRole = 'memory_extract' | 'memory_recall' | 'compaction_summary';
@@ -85,8 +86,7 @@ export interface OneShotLlmOptions {
   alerts: AlertSink;
   clock: Clock;
   logger: Logger;
-  /** Test fakes, registered like the session manager's. */
-  extraProviderRegistrations?: Array<{ providerId: string; config: ProviderConfig }>;
+  extraProviderRegistrations?: readonly ExtraProviderRegistration[];
 }
 
 /** What the model wrote, without its thinking and tool calls. */
@@ -121,14 +121,7 @@ export class OneShotLlm {
     if (usable.length === 0) {
       throw new OneShotFailedError(`No usable step for role "${req.role}"`, []);
     }
-    const modelRuntime = await ModelRuntime.create({
-      refreshOnCreate: false,
-      allowModelNetwork: false,
-      modelsPath: null,
-    });
-    registerProviders({
-      googleSearch: null,
-      modelRuntime,
+    const modelRuntime = await oneShotRuntime({
       handle: this.opts.handle,
       providers: usable.map((s) => s.provider),
       extras: this.opts.extraProviderRegistrations ?? [],
@@ -250,29 +243,18 @@ export class OneShotLlm {
     let message: AssistantMessage;
     let status: number | undefined;
     try {
-      const model = modelRuntime.getModel(step.provider.id, step.step.modelId);
-      if (!model) {
-        throw new Error(`Model ${stepLabel(step)} is not registered in pi`);
-      }
-      const level = clampThinkingLevel(model, step.step.thinkingLevel ?? PI_DEFAULT_THINKING_LEVEL);
       message = await untilAborted(
-        modelRuntime.completeSimple(
-          model,
-          {
-            systemPrompt: req.systemPrompt,
-            messages: [{ role: 'user', content: req.userText, timestamp: clock.now() }],
+        completeOnce(modelRuntime, step, {
+          systemPrompt: req.systemPrompt,
+          content: req.userText,
+          thinkingLevel: step.step.thinkingLevel ?? PI_DEFAULT_THINKING_LEVEL,
+          sessionId: `${req.role}:${req.entityId}`,
+          now: clock.now(),
+          signal,
+          onStatus: (s) => {
+            status = s;
           },
-          {
-            maxTokens: model.maxTokens,
-            signal,
-            // Requests of one role for one entity share a session, for services that route by it.
-            sessionId: `${req.role}:${req.entityId}`,
-            ...(level === 'off' ? {} : { reasoning: level }),
-            onResponse: (response) => {
-              status = response.status;
-            },
-          },
-        ),
+        }),
         signal,
       );
     } catch (err) {

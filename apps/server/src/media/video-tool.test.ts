@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pino from 'pino';
+import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   childProcessEnv,
@@ -15,6 +16,7 @@ import { VirtualClock } from '../util/virtual-clock.js';
 import {
   extractAudioArgs,
   FfmpegVideoTool,
+  frameSheetArgs,
   parseProbeOutput,
   transcodeArgs,
   VideoToolMissingError,
@@ -168,6 +170,32 @@ describe('transcodeArgs', () => {
       '-movflags',
       '+faststart',
       '/tmp/b.mp4',
+    ]);
+  });
+});
+
+describe('frameSheetArgs', () => {
+  it('spreads the frames over the whole video and lays them out on one JPEG on stdout', () => {
+    const args = frameSheetArgs('/in/a.mp4', {
+      durationMs: 24_000,
+      across: 4,
+      down: 3,
+      cellLongSide: 512,
+      timeoutSec: 60,
+    });
+    expect(args[args.indexOf('-vf') + 1]).toBe(
+      'fps=12000/24000,scale=512:512:force_original_aspect_ratio=decrease,tile=4x3:padding=4:color=white',
+    );
+    expect(args.slice(args.indexOf('-frames:v'))).toEqual([
+      '-frames:v',
+      '1',
+      '-c:v',
+      'mjpeg',
+      '-q:v',
+      '3',
+      '-f',
+      'image2pipe',
+      '-',
     ]);
   });
 });
@@ -390,6 +418,48 @@ describe('FfmpegVideoTool', () => {
         height: 256,
         videoCodec: 'h264',
       });
+    });
+
+    it('puts frames from the whole clip on one JPEG, in order', async () => {
+      const input = path.join(dir, 'fade.mp4');
+      // Grows from black to white over its six seconds.
+      const made = spawnSync(
+        FFMPEG,
+        [
+          ...['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i'],
+          'color=c=white:size=160x120:rate=10:duration=6,fade=t=in:st=0:d=6',
+          ...['-c:v', 'mpeg4', '-q:v', '2', input],
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(made.status, made.stderr).toBe(0);
+      const sheet = await tool.frameSheet(input, {
+        durationMs: 6000,
+        across: 4,
+        down: 3,
+        cellLongSide: 80,
+        timeoutSec: 60,
+      });
+      const { format, width, height } = await sharp(sheet).metadata();
+      expect({ format, width, height }).toEqual({
+        format: 'jpeg',
+        width: 4 * 80 + 3 * 4,
+        height: 3 * 60 + 2 * 4,
+      });
+      const brightness: number[] = [];
+      for (let i = 0; i < 12; i += 1) {
+        const cell = { left: (i % 4) * 84 + 20, top: Math.floor(i / 4) * 64 + 20 };
+        const pixels = await sharp(sheet)
+          .extract({ ...cell, width: 40, height: 20 })
+          .greyscale()
+          .raw()
+          .toBuffer();
+        brightness.push(pixels.reduce((sum, v) => sum + v, 0) / pixels.length);
+      }
+      expect(brightness).toEqual([...brightness].sort((a, b) => a - b));
+      expect(new Set(brightness.map(Math.round)).size).toBe(12);
+      expect(brightness[0]).toBeLessThan(40);
+      expect(brightness[11]).toBeLessThan(254);
     });
 
     it.runIf(hasOpus)('extracts the audio of a clip as mono Opus in Ogg', async () => {

@@ -78,6 +78,20 @@ export function stepProblem(
   return null;
 }
 
+/** Whether 主对话 does the work of a role without steps, as it has a model that fits it. */
+export function mainStandsIn(
+  role: ModelRole,
+  { roles }: Pick<ModelGroupRow, 'roles'>,
+  providers: readonly ProviderRow[],
+): boolean {
+  if ((roles[role]?.length ?? 0) > 0) return false;
+  return (roles.main ?? []).some((step) => {
+    const provider = providers.find((p) => p.id === step.providerId);
+    const model = provider?.models.find((m) => m.modelId === step.modelId);
+    return provider && model && modelFitsRole(role, provider.kind, model);
+  });
+}
+
 /** false once the step's model is known to run at its own thinking depth only. */
 export function takesThinkingLevel(
   step: Pick<ModelFallbackStep, 'modelId'>,

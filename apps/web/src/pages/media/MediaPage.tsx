@@ -184,7 +184,8 @@ export function MediaPage({ target }: { target?: string }) {
           {unconfigured > 0 && (
             <InlineBanner
               tone="warning"
-              title={`有 ${unconfigured} 个对话接入用的模型组合里没有能看图的模型（要用 Google 服务里开了看图的模型），这些对话里的图片不会有 AI 描述。`}
+              title={`有 ${unconfigured} 个对话接入用的模型组合里没有能看图的模型，这些对话里的图片不会有 AI 描述。`}
+              detail="可以在模型组合的「看图理解」里选一个。主对话模型能看图时，也可以在「服务与密钥」里把它的「默认看图方式」改成「按需看原图」。"
             />
           )}
           <SummaryCards summary={summary} />

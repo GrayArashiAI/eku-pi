@@ -115,6 +115,7 @@ function readReply(req: DescribeRequest, response: GenerateContentResponse): Des
 
 /** Gemini generateContent for google provider rows of category llm. */
 export class GeminiDescribeTransport implements DescribeTransport {
+  readonly takes = 'media';
   private readonly fetchImpl: typeof fetch;
 
   constructor(opts: { fetch: typeof fetch }) {

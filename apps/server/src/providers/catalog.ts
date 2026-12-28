@@ -20,7 +20,7 @@ import { handledEnvKeys, providerModels, providers } from '../db/schema.js';
 import type { Clock } from '../util/clock.js';
 import { errorText } from '../util/error-text.js';
 import { type DiscoveredModel, discoverProviderModels } from './discovery.js';
-import type { PriceList, PublicModel, PublicModels } from './price-list.js';
+import type { PriceList, PublicService } from './price-list.js';
 
 type ProviderRow = typeof providers.$inferSelect;
 
@@ -78,8 +78,8 @@ export class ProviderCatalog {
       modelsUrl: row.modelsUrl,
       extraHeaders: JSON.parse(row.extraHeadersJson) as Record<string, string>,
     });
-    const known = await this.publicModels(row);
-    const discovered = listed.map((m) => withPublicAbilities(m, known?.get(m.modelId)));
+    const known = await this.publicService(row);
+    const discovered = listed.map((m) => withPublicAbilities(m, known));
 
     const stored = new Map(
       handle.db
@@ -111,7 +111,7 @@ export class ProviderCatalog {
     handle.db.transaction((tx) => {
       for (const m of discovered) {
         // The service's own price counts where the public list has none.
-        const pricing = known?.get(m.modelId)?.pricing ?? m.pricing;
+        const pricing = known?.models?.get(m.modelId)?.pricing ?? m.pricing;
         const listedColumn = pricing ? { listedPricingJson: JSON.stringify(pricing) } : {};
         const existing = stored.get(m.modelId);
         if (existing) {
@@ -146,8 +146,8 @@ export class ProviderCatalog {
   async refreshPrices(): Promise<void> {
     const { handle } = this.opts;
     for (const row of handle.db.select().from(providers).all()) {
-      const known = await this.publicModels(row);
-      if (known === null) continue;
+      const known = (await this.publicService(row))?.models;
+      if (!known) continue;
       const changed = handle.db.transaction((tx) => {
         let count = 0;
         const models = tx
@@ -275,10 +275,10 @@ export class ProviderCatalog {
     }
   }
 
-  /** null when the public list lacks the service, or cannot be read now: stored prices then stay. */
-  private async publicModels(row: ProviderRow): Promise<PublicModels | null> {
+  /** null when the public list has no such services, or cannot be read now. */
+  private async publicService(row: ProviderRow): Promise<PublicService | null> {
     try {
-      return await this.opts.prices.modelsOf({
+      return await this.opts.prices.service({
         kind: row.kind as ProviderKind,
         baseUrl: row.baseUrl,
       });
@@ -290,16 +290,19 @@ export class ProviderCatalog {
 }
 
 /** What the service's list left out, from the public list. */
-function withPublicAbilities(m: DiscoveredModel, known: PublicModel | undefined): DiscoveredModel {
-  if (!known || !m.guessed) return m;
+function withPublicAbilities(m: DiscoveredModel, service: PublicService | null): DiscoveredModel {
+  if (!service || !m.guessed) return m;
   const next = { ...m };
-  if (m.guessed.includes('visionMode') && known.seesImages !== null) {
-    next.visionMode = known.seesImages ? 'on_demand' : 'disabled';
+  const known = service.models?.get(m.modelId);
+  if (m.guessed.includes('visionMode')) {
+    // A relay the list lacks serves models that other services in it have.
+    const seesImages = known?.seesImages ?? service.seesImages(m.modelId);
+    if (seesImages !== null) next.visionMode = seesImages ? 'on_demand' : 'disabled';
   }
-  if (m.guessed.includes('supportsThinking') && known.reasons !== null) {
+  if (m.guessed.includes('supportsThinking') && known && known.reasons !== null) {
     next.supportsThinking = known.reasons;
   }
-  if (m.guessed.includes('contextWindow') && known.contextWindow) {
+  if (m.guessed.includes('contextWindow') && known?.contextWindow) {
     const { contextWindow } = known;
     // The name can take an embedding model for a chat model. Its window is too small for one, and
     // a refused row would stop the sync of the whole service.

@@ -17,6 +17,8 @@ const INPUT_FORM_TEXT: Record<MediaDescribeLogDto['inputForm'], string> = {
   image: '图片',
   animation: '动图帧',
   video: '视频',
+  animation_sheet: '动图帧拼成的图片',
+  video_sheet: '视频帧拼成的图片',
 };
 
 function LogText({ label, text }: { label: string; text: string }) {

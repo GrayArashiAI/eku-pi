@@ -23,6 +23,15 @@ export interface TranscodeOptions {
   timeoutSec: number;
 }
 
+export interface FrameSheetOptions {
+  durationMs: number;
+  /** Frames per row and rows; their product is how many frames are taken, evenly spread. */
+  across: number;
+  down: number;
+  cellLongSide: number;
+  timeoutSec: number;
+}
+
 /** The ffmpeg or ffprobe binary cannot be started. */
 export class VideoToolMissingError extends Error {
   override name = 'VideoToolMissingError';
@@ -42,6 +51,11 @@ export interface VideoTool {
     signal?: AbortSignal,
   ): Promise<void>;
   /**
+   * Frames of the whole video on one JPEG, left to right and top to bottom; throws on failure,
+   * timeout or abort.
+   */
+  frameSheet(input: string, opts: FrameSheetOptions, signal?: AbortSignal): Promise<Buffer>;
+  /**
    * Writes the first audio stream of `input` as mono 16 kHz Opus in Ogg to `output`; throws on
    * failure, timeout or abort.
    */
@@ -60,6 +74,9 @@ const STDERR_TAIL_BYTES = 4096;
 
 // ffprobe's JSON for one file is a few kilobytes; more means a file not worth reading.
 const STDOUT_MAX_BYTES = 1_048_576;
+
+// Twelve cells of 512 pixels are under a megabyte.
+const SHEET_MAX_BYTES = 16_777_216;
 
 const durationSchema = z.string().regex(/^[0-9]+(\.[0-9]+)?$/);
 
@@ -139,6 +156,40 @@ export function transcodeArgs(input: string, output: string, opts: TranscodeOpti
 }
 
 /**
+ * ffmpeg arguments for a contact sheet on stdout. The frame rate that gives across × down frames
+ * over the whole video picks them, and the tile filter leaves cells it has no frame for white.
+ */
+export function frameSheetArgs(input: string, opts: FrameSheetOptions): string[] {
+  const { across, down, cellLongSide: side } = opts;
+  const filters = [
+    `fps=${across * down * 1000}/${opts.durationMs}`,
+    `scale=${side}:${side}:force_original_aspect_ratio=decrease`,
+    `tile=${across}x${down}:padding=4:color=white`,
+  ];
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-loglevel',
+    'error',
+    '-i',
+    input,
+    '-map',
+    '0:v:0',
+    '-vf',
+    filters.join(','),
+    '-frames:v',
+    '1',
+    '-c:v',
+    'mjpeg',
+    '-q:v',
+    '3',
+    '-f',
+    'image2pipe',
+    '-',
+  ];
+}
+
+/**
  * ffmpeg arguments for a transcription's audio: the first audio stream as mono 16 kHz Opus in an
  * Ogg file, the format and rate speech models read.
  */
@@ -193,7 +244,7 @@ export class FfmpegVideoTool implements VideoTool {
       ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', absPath],
       { timeoutMs: timeoutSec * 1000, ...(signal ? { signal } : {}) },
     );
-    return parseProbeOutput(stdout);
+    return parseProbeOutput(stdout.toString('utf8'));
   }
 
   async transcode(
@@ -206,6 +257,16 @@ export class FfmpegVideoTool implements VideoTool {
       timeoutMs: opts.timeoutSec * 1000,
       ...(signal ? { signal } : {}),
     });
+  }
+
+  async frameSheet(input: string, opts: FrameSheetOptions, signal?: AbortSignal): Promise<Buffer> {
+    const sheet = await this.run(this.opts.ffmpegPath, frameSheetArgs(input, opts), {
+      timeoutMs: opts.timeoutSec * 1000,
+      maxStdoutBytes: SHEET_MAX_BYTES,
+      ...(signal ? { signal } : {}),
+    });
+    if (sheet.byteLength === 0) throw new Error('ffmpeg took no frame of the video');
+    return sheet;
   }
 
   async extractAudio(
@@ -239,14 +300,15 @@ export class FfmpegVideoTool implements VideoTool {
   private async run(
     file: string,
     args: readonly string[],
-    opts: { timeoutMs: number; signal?: AbortSignal },
-  ): Promise<string> {
+    opts: { timeoutMs: number; maxStdoutBytes?: number; signal?: AbortSignal },
+  ): Promise<Buffer> {
+    const { maxStdoutBytes = STDOUT_MAX_BYTES } = opts;
     const res = await this.opts.run(file, {
       args,
       cwd: os.tmpdir(),
       env: childProcessEnv(process.env, process.platform),
       timeoutMs: opts.timeoutMs,
-      maxStdoutBytes: STDOUT_MAX_BYTES,
+      maxStdoutBytes,
       maxStderrBytes: STDERR_TAIL_BYTES,
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
@@ -261,10 +323,10 @@ export class FfmpegVideoTool implements VideoTool {
       throw reason instanceof Error ? reason : new Error(`${file} was aborted`);
     }
     if (res.timedOut) throw new Error(`${file} timed out after ${opts.timeoutMs} ms`);
-    if (res.stdoutTruncated) throw new Error(`${file} wrote more than ${STDOUT_MAX_BYTES} bytes`);
+    if (res.stdoutTruncated) throw new Error(`${file} wrote more than ${maxStdoutBytes} bytes`);
     if (res.exitCode !== 0) {
       throw new Error(`${file} exited with ${res.exitCode ?? res.signal}: ${res.stderr.trim()}`);
     }
-    return res.stdout.toString('utf8');
+    return res.stdout;
   }
 }

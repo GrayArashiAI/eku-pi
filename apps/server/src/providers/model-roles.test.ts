@@ -6,8 +6,11 @@ import {
   searchModelId,
 } from '@eku-pi/shared';
 import { describe, expect, it } from 'vitest';
+import type { DatabaseHandle } from '../db/database.js';
+import { ChatDescribeTransport } from '../media/describe/chat-transport.js';
 import { GeminiDescribeTransport } from '../media/describe/gemini-transport.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
+import { RealClock } from '../util/clock.js';
 import { decisionTransports } from './decision/transports.js';
 import type { StepMatch } from './role-steps.js';
 import { DeepseekSearchTransport } from './search/deepseek.js';
@@ -20,10 +23,11 @@ import { OpenaiTranscribeTransport } from './transcribe/openai.js';
 
 const noFetch = () => Promise.reject(new Error('no request in this test'));
 const opts = { fetch: noFetch, settings: {} as AppSettingsService };
+const chatOpts = { handle: {} as DatabaseHandle, clock: new RealClock() };
 
 const TRANSPORTS: Array<[ModelRole, Array<{ accepts(step: StepMatch): boolean }>]> = [
   ['decision', decisionTransports(opts)],
-  ['media_describe', [new GeminiDescribeTransport(opts)]],
+  ['media_describe', [new GeminiDescribeTransport(opts), new ChatDescribeTransport(chatOpts)]],
   [
     'web_search',
     [

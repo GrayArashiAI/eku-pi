@@ -86,6 +86,11 @@ export const FIXED_SETTINGS = {
     videoShortMaxSec: 20,
     videoShortFps: 2,
     videoFps: 1,
+    /** The contact sheet of a video, for models that take still pictures only. */
+    videoSheetAcross: 4,
+    videoSheetDown: 3,
+    videoSheetCellLongSide: 512,
+    videoSheetTimeoutSec: 60,
     describeConcurrency: 2,
     /** Larger originals go to the describer as a smaller rendition. */
     describeInlineMaxBytes: 14_000_000,

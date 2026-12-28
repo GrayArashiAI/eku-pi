@@ -46,6 +46,20 @@ export function videoReply(o: { description: string; text?: string }): DescribeR
   return { text: JSON.stringify({ description: o.description, text: o.text ?? '' }), ...TOKENS };
 }
 
+/** A description as a chat model writes it, in the lines it is asked for. */
+export function linesReply(o: {
+  kind?: VisualKind;
+  description: string;
+  text?: string;
+}): DescribeReply {
+  const lines = [
+    ...(o.kind !== undefined ? [`kind: ${VISUAL_KIND_LABELS[o.kind]}`] : []),
+    `description: ${o.description}`,
+    `text: ${o.text ?? ''}`,
+  ];
+  return { text: lines.join('\n'), ...TOKENS, mediaTokens: null };
+}
+
 export function answerReply(text: string): DescribeReply {
   return { text, ...TOKENS };
 }
@@ -61,15 +75,21 @@ export function defaultOutcome(req: DescribeRequest): FakeDescribeOutcome {
   if (req.schema === 'picture') {
     return { reply: pictureReply({ kind: 'photo', description: `一张${req.form}` }) };
   }
+  if (req.prompt.includes('\ndescription: ')) {
+    return { reply: linesReply({ kind: 'photo', description: `一张${req.form}` }) };
+  }
   return { reply: answerReply('看得清：是一只猫。') };
 }
 
 /**
- * A DescribeTransport for google llm rows whose steps answer from per-step scripts (keyed
- * 'providerId/modelId', consumed in order), then from `fallback`. Records every request; a
+ * A DescribeTransport for the llm rows of one kind of service, google unless told otherwise,
+ * whose steps answer from per-step scripts (keyed 'providerId/modelId', consumed in order), then
+ * from `fallback`. Records every request; a
  * delayed or hanging request ends with its signal's reason when that aborts first.
  */
 export class FakeDescribeTransport implements DescribeTransport {
+  readonly takes: DescribeTransport['takes'];
+  private readonly kind: ProviderKind;
   readonly calls: FakeDescribeCall[] = [];
   fallback: (req: DescribeRequest, step: ResolvedStep) => FakeDescribeOutcome = defaultOutcome;
   private readonly scripts = new Map<string, FakeDescribeOutcome[]>();
@@ -77,7 +97,13 @@ export class FakeDescribeTransport implements DescribeTransport {
   /** The most requests in flight at once so far. */
   maxInFlight = 0;
 
-  constructor(private readonly clock: Clock) {}
+  constructor(
+    private readonly clock: Clock,
+    o: { kind?: ProviderKind; takes?: DescribeTransport['takes'] } = {},
+  ) {
+    this.kind = o.kind ?? 'google';
+    this.takes = o.takes ?? 'media';
+  }
 
   /** Appends outcomes for the step 'providerId/modelId'. */
   script(step: string, ...outcomes: FakeDescribeOutcome[]): void {
@@ -85,7 +111,7 @@ export class FakeDescribeTransport implements DescribeTransport {
   }
 
   accepts(step: { providerKind: ProviderKind; category: ModelCategory }): boolean {
-    return step.providerKind === 'google' && step.category === 'llm';
+    return step.providerKind === this.kind && step.category === 'llm';
   }
 
   get inFlight(): number {

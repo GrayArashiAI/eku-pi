@@ -58,6 +58,8 @@ const inputFormSchema = z.enum([
   'image',
   'animation',
   'video',
+  'animation_sheet',
+  'video_sheet',
 ]) satisfies z.ZodType<DescribeInputForm>;
 const outcomeSchema = z.enum(['running', 'ok', 'failed', 'timeout', 'interrupted']);
 const attemptsSchema = z.array(

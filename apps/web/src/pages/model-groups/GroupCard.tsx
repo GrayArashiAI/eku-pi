@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button.js';
 import { Frame } from '../../components/ui/page.js';
 import { CodeValue, StatusDot, Tag } from '../../components/ui/status.js';
 import { visionLabel } from '../../components/vision-modes.js';
-import { optionNotes, stepProblem, takesThinkingLevel } from './model-group-view.js';
+import { mainStandsIn, optionNotes, stepProblem, takesThinkingLevel } from './model-group-view.js';
 import { ROLES } from './roles.js';
 
 /** A saved group: the models of every role that has some. */
@@ -24,12 +24,9 @@ export function GroupCard({
   onDelete: () => void;
 }) {
   const configuredRoles = ROLES.filter((r) => (group.roles[r.key]?.length ?? 0) > 0);
-  const hasMain = (group.roles.main?.length ?? 0) > 0;
-  const inheritedLabels = hasMain
-    ? ROLES.filter((r) => r.inheritsMain && (group.roles[r.key]?.length ?? 0) === 0).map(
-        (r) => r.label,
-      )
-    : [];
+  const inheritedLabels = ROLES.filter(
+    (r) => r.inheritsMain && mainStandsIn(r.key, group, providers ?? []),
+  ).map((r) => r.label);
 
   return (
     <Frame

@@ -6,6 +6,7 @@ import {
   type ModelFallbackStep,
   modelCategorySchema,
   type ProviderKind,
+  type VisualKind,
 } from '@eku-pi/shared';
 import { and, desc, eq, gte, inArray, isNotNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
@@ -23,11 +24,17 @@ import {
 import type { DescriptionWaiter } from '../../judgment/media.js';
 import { effectiveVisionMode } from '../../pi/provider-registration.js';
 import {
+  CallerFailure,
   classifyProviderError,
   type KeyPool,
   type ResolvedStep,
 } from '../../providers/key-pool.js';
-import { type RoleRotation, readRoleSteps, roleChain } from '../../providers/role-chain.js';
+import {
+  loadRoleChain,
+  type RoleRotation,
+  readRoleSteps,
+  roleChain,
+} from '../../providers/role-chain.js';
 import { filterUsableSteps, type UsableStep } from '../../providers/usable-steps.js';
 import type { AppSettingsService } from '../../settings/app-settings.js';
 import { untilAborted } from '../../util/abort.js';
@@ -52,11 +59,24 @@ import {
   type DescribeLogFinish,
   MediaDescribeLogRepository,
 } from './log-repository.js';
-import { parseAnswer, parsePictureDescription, parseVideoDescription } from './parse.js';
-import { ANIMATION_PROMPT, askPrompt, PICTURE_PROMPT, VIDEO_PROMPT } from './prompts.js';
+import {
+  parseAnswer,
+  parsePictureDescription,
+  parsePictureLines,
+  parseVideoDescription,
+  parseVideoLines,
+} from './parse.js';
+import {
+  ANIMATION_PROMPT,
+  askPrompt,
+  linesPrompt,
+  PICTURE_PROMPT,
+  VIDEO_PROMPT,
+} from './prompts.js';
 import {
   type DescribeReply,
   type DescribeRequest,
+  DescribeResponseError,
   DescribeTimeoutError,
   type DescribeTransport,
 } from './types.js';
@@ -93,21 +113,37 @@ interface Chain {
   head: string;
   /** Targets of the steps the group lists before the head, which are unusable now. */
   aboveHead: ReadonlySet<string>;
+  /** These are the main role's steps: the group has no usable step for describing. */
+  borrowed: boolean;
 }
 
 export type DescribeAgainResult = 'queued' | 'described' | 'unavailable' | 'no_entity' | 'no_model';
 
 interface MediaInput {
+  takes: DescribeTransport['takes'];
   form: DescribeInputForm;
   mimeType: string;
   data: Buffer;
   fps: number | null;
+  /** How many frames a sheet holds; null for any other form. */
+  frames: number | null;
 }
 
-type AttemptRequest = Pick<
-  DescribeRequest,
-  'form' | 'mimeType' | 'data' | 'fps' | 'prompt' | 'schema'
->;
+/** The item's input for each kind of transport, read once; null when it cannot be read. */
+type InputReader = (takes: DescribeTransport['takes']) => Promise<MediaInput | null>;
+
+/** What is asked about an input, and how the answer to it is read. */
+interface Question<T> {
+  prompt: string;
+  schema: DescribeRequest['schema'];
+  parse: (text: string) => T;
+}
+
+interface Described {
+  kind: VisualKind | null;
+  description: string;
+  text: string;
+}
 
 const DESCRIBABLE_KINDS: ReadonlySet<string> = new Set(['image', 'gif', 'video']);
 
@@ -117,6 +153,13 @@ const DIRECT_PICTURE_MIMES: ReadonlySet<string> = new Set([
   'image/jpeg',
   'image/webp',
 ]);
+
+function durationOf(video: MediaItemRow): number {
+  if (video.durationMs === null) {
+    throw new Error(`Video ${video.contentId} has a describable file but no duration`);
+  }
+  return video.durationMs;
+}
 
 const pendingDemandSchema = z.enum(['reply', 'background']);
 
@@ -130,8 +173,48 @@ function configuredTarget(step: ModelFallbackStep): string {
 }
 
 /**
+ * A chat step as it describes: every picture of a group is described, and more thinking makes that
+ * slower and dearer without making it better.
+ */
+function withLittleThinking(step: ModelFallbackStep): ModelFallbackStep {
+  const { thinkingLevel: level } = step;
+  const isMore = level === 'medium' || level === 'high' || level === 'xhigh';
+  return isMore ? { ...step, thinkingLevel: 'low' } : step;
+}
+
+/** The description asked of a model, in the format its transport can hold it to. */
+function descriptionQuestion(input: MediaInput): Question<Described> {
+  switch (input.form) {
+    case 'video':
+      return {
+        prompt: VIDEO_PROMPT,
+        schema: 'video',
+        parse: (text) => ({ kind: null, ...parseVideoDescription(text) }),
+      };
+    case 'animation':
+      return { prompt: ANIMATION_PROMPT, schema: 'picture', parse: parsePictureDescription };
+    case 'image':
+      return input.takes === 'media'
+        ? { prompt: PICTURE_PROMPT, schema: 'picture', parse: parsePictureDescription }
+        : { prompt: linesPrompt('image', null), schema: null, parse: parsePictureLines };
+    case 'animation_sheet':
+      return {
+        prompt: linesPrompt('animation_sheet', input.frames),
+        schema: null,
+        parse: parsePictureLines,
+      };
+    case 'video_sheet':
+      return {
+        prompt: linesPrompt('video_sheet', input.frames),
+        schema: null,
+        parse: (text) => ({ kind: null, ...parseVideoLines(text) }),
+      };
+  }
+}
+
+/**
  * Describes received pictures and videos with the `media_describe` steps of the entity's model
- * group, and answers inspect questions with them. Jobs are queued per content by demand (reply
+ * group, or its main model while it has none, and answers inspect questions with them. Jobs are queued per content by demand (reply
  * before judgment before background), up to describeConcurrency at a time; a video waits for its
  * transcode outside the slots.
  */
@@ -340,11 +423,12 @@ export class MediaDescriptionService {
       }
       const current = this.items.get(item.contentId);
       if (!current) return { ok: false, reason: 'evicted' };
+      const inputs = this.inputsOf(current, signal);
       let mediaInput: MediaInput | null;
       try {
         // Building an animation's renditions or a view image counts against the deadline too;
         // a build the deadline cuts short goes on, and a later question finds it.
-        mediaInput = await untilAborted(this.readInput(current), signal);
+        mediaInput = await untilAborted(this.firstInput(chain, inputs), signal);
       } catch (err) {
         input.signal.throwIfAborted();
         if (expiry.signal.aborted) return { ok: false, reason: 'timeout' };
@@ -357,15 +441,7 @@ export class MediaDescriptionService {
         const unanalysedVideo = current.mediaKind === 'video' && current.analyzedAt === null;
         return { ok: false, reason: unanalysedVideo ? 'processing' : 'unsupported' };
       }
-      const request: AttemptRequest = {
-        ...mediaInput,
-        prompt: askPrompt({
-          form: mediaInput.form,
-          ownerNote: this.ownerDescription(current),
-          question: input.question,
-        }),
-        schema: null,
-      };
+      const ownerNote = this.ownerDescription(current);
       const logId = this.logs.start({
         contentId: current.contentId,
         demand: 'inspect',
@@ -378,9 +454,13 @@ export class MediaDescriptionService {
         chain,
         entity,
         groupId: input.groupId,
-        request,
+        inputs,
+        question: ({ form, frames }) => ({
+          prompt: askPrompt({ form, frames, ownerNote, question: input.question }),
+          schema: null,
+          parse: parseAnswer,
+        }),
         signal,
-        parse: parseAnswer,
         // The deadline ends the attempt that is running, without blaming its step.
         timeoutMs: null,
       });
@@ -562,10 +642,11 @@ export class MediaDescriptionService {
    * nor was tried on it, and the step that wrote it is not one the group lists before the head.
    * A head that moved down the chain because the steps before it became unusable (deprecated,
    * deleted, provider disabled, key missing) is only standing in for them, so their descriptions
-   * stay. A step the group no longer lists ranks below any head.
+   * stay. A step the group no longer lists ranks below any head. A main model that describes for
+   * want of another replaces nothing: it was chosen for the chat, and changes with it.
    */
   private isRedescribe(item: MediaItemRow, chain: Chain | null): boolean {
-    if (chain === null || chain.head === item.describedStep) return false;
+    if (chain === null || chain.borrowed || chain.head === item.describedStep) return false;
     if (item.describedStep !== null && chain.aboveHead.has(item.describedStep)) return false;
     return !this.items.describeHeads(item).includes(chain.head);
   }
@@ -700,19 +781,10 @@ export class MediaDescriptionService {
     chain ??= this.chain(entity);
     if (chain === null) return;
     const { head } = chain;
-    const mediaInput = await this.readInput(item);
+    const inputs = this.inputsOf(item, job.abort.signal);
+    const mediaInput = await this.firstInput(chain, inputs);
     if (mediaInput === null || job.abort.signal.aborted) return;
 
-    const request: AttemptRequest = {
-      ...mediaInput,
-      prompt:
-        mediaInput.form === 'video'
-          ? VIDEO_PROMPT
-          : mediaInput.form === 'animation'
-            ? ANIMATION_PROMPT
-            : PICTURE_PROMPT,
-      schema: mediaInput.form === 'video' ? 'video' : 'picture',
-    };
     const logId = this.logs.start({
       contentId: item.contentId,
       demand: job.demand,
@@ -726,12 +798,9 @@ export class MediaDescriptionService {
       chain,
       entity,
       groupId: entity.groupId,
-      request,
+      inputs,
+      question: descriptionQuestion,
       signal: job.abort.signal,
-      parse: (text) =>
-        mediaInput.form === 'video'
-          ? { kind: null, ...parseVideoDescription(text) }
-          : parsePictureDescription(text),
       timeoutMs: isPicture ? media.describeImageTimeoutMs : media.describeVideoTimeoutMs,
     });
     const now = clock.now();
@@ -791,9 +860,9 @@ export class MediaDescriptionService {
     chain: Chain;
     entity: EntityRow;
     groupId: string;
-    request: AttemptRequest;
+    inputs: InputReader;
+    question: (input: MediaInput) => Question<T>;
     signal: AbortSignal;
-    parse: (text: string) => T;
     timeoutMs: number | null;
   }): Promise<
     | { ok: true; value: T; used: UsableStep; finish: DescribeLogFinish }
@@ -805,8 +874,15 @@ export class MediaDescriptionService {
     const startedAt = clock.now();
     let last: UsableStep | null = null;
     let reply: DescribeReply | null = null;
+    let form: DescribeInputForm | null = null;
+    const inputs: InputReader = async (takes) => {
+      const input = await o.inputs(takes);
+      form = input?.form ?? form;
+      return input;
+    };
     const finish = (outcome: DescribeLogFinish['outcome']): DescribeLogFinish => ({
       outcome,
+      ...(form !== null ? { inputForm: form } : {}),
       providerId: last?.provider.id ?? null,
       modelId: last?.step.modelId ?? null,
       thinkingLevel: last?.step.thinkingLevel ?? null,
@@ -834,14 +910,11 @@ export class MediaDescriptionService {
           const step = byStep.get(resolved.step);
           if (!step) throw new Error(`Describe step ${stepTarget(resolved)} was not filtered`);
           last = step;
-          const answered = await this.attempt(
-            step,
-            o.request,
-            o.signal,
-            attempts,
-            o.parse,
-            o.timeoutMs,
-          );
+          const answered = await this.attempt(step, attempts, {
+            ...o,
+            inputs,
+            sessionId: `media_describe:${o.entity.id}`,
+          });
           reply = answered.reply;
           const pricing = effectivePricing(step.model);
           return {
@@ -865,7 +938,9 @@ export class MediaDescriptionService {
       return {
         ok: false,
         error: err,
-        timedOut: err instanceof DescribeTimeoutError,
+        timedOut:
+          err instanceof DescribeTimeoutError ||
+          (err instanceof CallerFailure && err.category === 'timeout'),
         finish: finish('failed'),
       };
     }
@@ -874,22 +949,32 @@ export class MediaDescriptionService {
   /** One step: the request, its own time limit, and the parse; recorded before it returns. */
   private async attempt<T>(
     step: UsableStep,
-    request: AttemptRequest,
-    signal: AbortSignal,
     attempts: DescribeAttempt[],
-    parse: (text: string) => T,
-    timeoutMs: number | null,
+    o: {
+      chain: Chain;
+      inputs: InputReader;
+      question: (input: MediaInput) => Question<T>;
+      signal: AbortSignal;
+      timeoutMs: number | null;
+      sessionId: string;
+    },
   ): Promise<{ reply: DescribeReply; value: T }> {
     const { clock } = this.opts;
-    const transport = this.transportFor(step.provider.kind, step.model.category);
-    if (!transport) throw new Error(`No describe transport for ${stepTarget(step)}`);
+    const { signal, timeoutMs } = o;
+    const transport = this.transportOf(step);
+    // Read already, unless this step takes another form than the one before.
+    const input = await untilAborted(o.inputs(transport.takes), signal);
     const startedAt = clock.now();
     signal.throwIfAborted();
     const timeout = new AbortController();
-    const timer =
-      timeoutMs === null
-        ? null
-        : clock.setTimeout(() => timeout.abort(new DescribeTimeoutError(timeoutMs)), timeoutMs);
+    const expire = (ms: number) => {
+      const error = new DescribeTimeoutError(ms);
+      // The chat shares a borrowed step's service, and a slow picture says nothing about the chat.
+      timeout.abort(
+        o.chain.borrowed ? new CallerFailure(error.message, 'timeout', { cause: error }) : error,
+      );
+    };
+    const timer = timeoutMs === null ? null : clock.setTimeout(() => expire(timeoutMs), timeoutMs);
     const attemptSignal = AbortSignal.any([signal, timeout.signal]);
     const record = (error: string | null, category: string | null) => {
       attempts.push({
@@ -900,12 +985,21 @@ export class MediaDescriptionService {
       });
     };
     try {
+      if (input === null) throw new DescribeResponseError('the media cannot be read for it');
+      const { form, mimeType, data, fps } = input;
+      const { prompt, schema, parse } = o.question(input);
       const reply = await untilAborted(
         transport.generate(step, {
-          ...request,
+          form,
+          mimeType,
+          data,
+          fps,
+          prompt,
+          schema,
           thinkingLevel: step.step.thinkingLevel,
           supportsThinking: step.model.supportsThinking,
           maxOutputTokens: step.model.maxOutputTokens,
+          sessionId: o.sessionId,
           signal: attemptSignal,
         }),
         attemptSignal,
@@ -936,48 +1030,100 @@ export class MediaDescriptionService {
     }
   }
 
+  private inputsOf(item: MediaItemRow, signal: AbortSignal): InputReader {
+    const read = new Map<DescribeTransport['takes'], Promise<MediaInput | null>>();
+    return (takes) => {
+      const input =
+        read.get(takes) ??
+        (takes === 'media' ? this.readMedia(item) : this.readStill(item, signal));
+      read.set(takes, input);
+      return input;
+    };
+  }
+
+  /** The media as the first step gets it that can have it; null when no step can. */
+  private async firstInput(chain: Chain, inputs: InputReader): Promise<MediaInput | null> {
+    for (const step of chain.usable) {
+      const input = await inputs(this.transportOf(step).takes);
+      if (input !== null) return input;
+    }
+    return null;
+  }
+
   /**
-   * What the describer is given: a still picture as it is when the format and size allow, else
-   * as a JPEG view; an animation's frame video; a video's own file when it can go as it is,
+   * For a model that takes any media: a still picture as it is when the format and size allow,
+   * else as a JPEG view; an animation's frame video; a video's own file when it can go as it is,
    * else its transcoded copy. null when there is no file to read (evicted meanwhile) or the
    * picture cannot be decoded.
    */
-  private async readInput(item: MediaItemRow): Promise<MediaInput | null> {
+  private async readMedia(item: MediaItemRow): Promise<MediaInput | null> {
     const { files } = this.opts;
     const media = this.opts.settings.get().media;
+    const common = { takes: 'media', frames: null } as const;
     if (item.mediaKind === 'video') {
       const file = files.locate(item.contentId, 'describe');
       if (file === null) return null;
       const data = await files.read(file);
       if (data === null) return null;
-      if (item.durationMs === null) {
-        throw new Error(`Video ${item.contentId} has a describable file but no duration`);
-      }
       const fps =
-        item.durationMs <= media.videoShortMaxSec * 1000 ? media.videoShortFps : media.videoFps;
-      return { form: 'video', mimeType: file.mimeType, data, fps };
+        durationOf(item) <= media.videoShortMaxSec * 1000 ? media.videoShortFps : media.videoFps;
+      return { ...common, form: 'video', mimeType: file.mimeType, data, fps };
     }
     if (files.isAnimation(item)) {
       const animation = await files.animationRenditions(item.contentId, { create: true });
       if (animation === null) return null;
       const data = await files.read(animation.video);
       if (data === null) return null;
-      return { form: 'animation', mimeType: animation.video.mimeType, data, fps: ANIMATION_FPS };
+      const { mimeType } = animation.video;
+      return { ...common, form: 'animation', mimeType, data, fps: ANIMATION_FPS };
     }
     const file = files.locate(item.contentId, 'original');
     if (file === null) return null;
     const data = await files.read(file);
     if (data === null) return null;
     if (DIRECT_PICTURE_MIMES.has(file.mimeType) && file.byteSize <= media.describeInlineMaxBytes) {
-      return { form: 'image', mimeType: file.mimeType, data, fps: null };
+      return { ...common, form: 'image', mimeType: file.mimeType, data, fps: null };
     }
+    const view = await this.viewOf(item, data);
+    return view && { ...common, form: 'image', mimeType: 'image/jpeg', data: view, fps: null };
+  }
+
+  /**
+   * For a model that takes still pictures only, always as a JPEG: a picture, or the frames of an
+   * animation or a video on a contact sheet. null as in readMedia, and when ffmpeg cannot take the
+   * frames.
+   */
+  private async readStill(item: MediaItemRow, signal: AbortSignal): Promise<MediaInput | null> {
+    const { files, transcoder } = this.opts;
+    const common = { takes: 'stills', mimeType: 'image/jpeg', fps: null } as const;
+    if (item.mediaKind === 'video') {
+      const file = files.locate(item.contentId, 'describe');
+      if (file === null) return null;
+      const sheet = await transcoder.frameSheet(file, durationOf(item), signal);
+      return sheet && { ...common, form: 'video_sheet', ...sheet };
+    }
+    if (files.isAnimation(item)) {
+      const animation = await files.animationRenditions(item.contentId, { create: true });
+      if (animation === null) return null;
+      const data = await files.read(animation.sheet);
+      return data && { ...common, form: 'animation_sheet', data, frames: animation.frames };
+    }
+    const file = files.locate(item.contentId, 'original');
+    if (file === null) return null;
+    const data = await files.read(file);
+    const view = data && (await this.viewOf(item, data));
+    return view && { ...common, form: 'image', data: view, frames: null };
+  }
+
+  /** The still picture as a JPEG; null when it cannot be decoded. */
+  private async viewOf(item: MediaItemRow, data: Buffer): Promise<Buffer | null> {
+    const media = this.opts.settings.get().media;
     try {
-      const view = await viewImage(
+      return await viewImage(
         data,
         { longSide: media.describeImageLongSide, jpegQuality: media.jpegQuality },
         imageLimits(media),
       );
-      return { form: 'image', mimeType: 'image/jpeg', data: view, fps: null };
     } catch (err) {
       if (!isImageError(err)) throw err;
       this.opts.logger.warn({ err, contentId: item.contentId }, 'Cannot make a describe image');
@@ -985,13 +1131,20 @@ export class MediaDescriptionService {
     }
   }
 
-  /** Whether the model group has a media_describe step that can be asked. */
+  /** Whether the model group has a model that can be asked. */
   isAvailable(modelGroupId: string): boolean {
     return this.chain({ modelGroupId }) !== null;
   }
 
-  /** The usable media_describe steps of the entity's model group; null when there are none. */
+  /**
+   * The usable media_describe steps of the entity's model group, else its main steps whose model
+   * sees pictures; null when there are neither.
+   */
   private chain(entity: Pick<EntityRow, 'modelGroupId'>): Chain | null {
+    return this.ownChain(entity) ?? this.mainChain(entity);
+  }
+
+  private ownChain(entity: Pick<EntityRow, 'modelGroupId'>): Chain | null {
     const { handle, clock } = this.opts;
     const list = readRoleSteps(handle, entity.modelGroupId, 'media_describe');
     const { steps } = list;
@@ -1018,7 +1171,46 @@ export class MediaDescriptionService {
       rotation,
       head: stepTarget(first),
       aboveHead: new Set(steps.slice(0, headAt).map(configuredTarget)),
+      borrowed: false,
     };
+  }
+
+  /**
+   * The main role's steps in the order the chat would try them. What a step says about pictures is
+   * how the chat gets them, so only the model itself decides here, and one that cannot see is no
+   * mistake to alert.
+   */
+  private mainChain({ modelGroupId }: Pick<EntityRow, 'modelGroupId'>): Chain | null {
+    const { handle, clock, keyPool } = this.opts;
+    const { steps } = loadRoleChain(handle, clock, modelGroupId, 'main');
+    const usable = filterUsableSteps({
+      handle,
+      alerts: null,
+      role: 'main',
+      resolved: keyPool.resolveSteps(steps.map(withLittleThinking)),
+      now: clock.now(),
+      alerted: new Set(),
+      accepts: (row, { provider }) =>
+        this.transportFor(provider.kind, row.category) !== undefined &&
+        row.visionMode !== 'disabled'
+          ? null
+          : 'not_media_capable',
+    });
+    const [first] = usable;
+    if (!first) return null;
+    return {
+      usable,
+      rotation: null,
+      head: stepTarget(first),
+      aboveHead: new Set(),
+      borrowed: true,
+    };
+  }
+
+  private transportOf(step: UsableStep): DescribeTransport {
+    const transport = this.transportFor(step.provider.kind, step.model.category);
+    if (!transport) throw new Error(`No describe transport for ${stepTarget(step)}`);
+    return transport;
   }
 
   private transportFor(

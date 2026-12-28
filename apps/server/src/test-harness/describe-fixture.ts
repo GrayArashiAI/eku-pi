@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { MediaKind, ModelFallbackStep } from '@eku-pi/shared';
+import type { MediaKind, ModelFallbackStep, ModelRole } from '@eku-pi/shared';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { SecretCipher } from '../config/crypto.js';
@@ -75,7 +75,9 @@ export interface DescribeFixture {
   downloadWaits: Array<{ ids: readonly string[]; ms: number }>;
   /** The member whose messages receive() inserts. */
   member: string;
-  /** Sets the media_describe steps of the fixture's model group. */
+  /** Sets the roles of the fixture's model group; those left out have no steps. */
+  useRoles(roles: Partial<Record<ModelRole, readonly ModelFallbackStep[]>>): void;
+  /** Sets the media_describe steps of the fixture's model group, which has no others. */
   useSteps(steps: readonly ModelFallbackStep[]): void;
   /** Stores the bytes, analyses them and commits the item, as a download job does. */
   storeMedia(bytes: Buffer, kind: MediaKind): Promise<string>;
@@ -211,12 +213,15 @@ export function createDescribeFixture(
     items: new MediaItemRepository(handle),
     downloadWaits,
     member,
-    useSteps(steps) {
+    useRoles(roles) {
       handle.db
         .update(modelGroups)
-        .set({ rolesJson: JSON.stringify({ media_describe: steps }) })
+        .set({ rolesJson: JSON.stringify(roles) })
         .where(eq(modelGroups.id, fx.entity().modelGroupId))
         .run();
+    },
+    useSteps(steps) {
+      fixture.useRoles({ media_describe: steps });
     },
     async storeMedia(bytes, kind) {
       const pinned = await store.putBuffer(bytes, { kindHint: kind });

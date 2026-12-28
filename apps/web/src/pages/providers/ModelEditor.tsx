@@ -170,7 +170,10 @@ export function ModelEditor({
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-[var(--color-hairline)]">
-        <Field label="默认看图方式" help="模型组合里没有单独设置时使用。">
+        <Field
+          label="默认看图方式"
+          help="模型组合里没有单独设置时使用。选「仅文字描述」表示这个模型不能看图，也不会用它描述图片。"
+        >
           <Select
             value={draft.visionMode}
             options={VISION_OPTIONS}
