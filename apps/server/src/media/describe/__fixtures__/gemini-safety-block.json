@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [
+      {
+        "finishReason": "SAFETY",
+        "index": 0,
+        "safetyRatings": [
+          { "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "probability": "HIGH", "blocked": true },
+          { "category": "HARM_CATEGORY_HATE_SPEECH", "probability": "NEGLIGIBLE" },
+          { "category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE" },
+          { "category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "NEGLIGIBLE" }
+        ]
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 1371,
+      "totalTokenCount": 1371,
+      "promptTokensDetails": [
+        { "modality": "TEXT", "tokenCount": 113 },
+        { "modality": "IMAGE", "tokenCount": 1258 }
+      ]
+    },
+    "modelVersion": "gemini-3-flash",
+    "responseId": "c2FmZXR5YmxvY2sxMjM"
+  }
+}

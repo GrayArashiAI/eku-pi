@@ -1,0 +1,21 @@
+{
+  "eventType": "GROUP_MESSAGE_CREATE",
+  "payload": {
+    "id": "QQ_MSG_ID",
+    "group_openid": "GROUP_OPENID",
+    "content": "[卡片消息] 小程序\n摘要: [QQ小程序]示例视频标题\ntitle: 示例视频标题\nsource: 哔哩哔哩",
+    "timestamp": "2026-12-18T16:00:00+08:00",
+    "author": { "member_openid": "MEMBER_OPENID" },
+    "message_scene": { "ext": ["msg_idx=REFIDX_MSG"] },
+    "ark_data": {
+      "ark_name": "小程序",
+      "ark_type": "miniapp",
+      "fields": {
+        "preview": "https://qq.ugcimg.cn/PREVIEW_PATH",
+        "source": "哔哩哔哩",
+        "title": "示例视频标题"
+      },
+      "prompt": "[QQ小程序]示例视频标题"
+    }
+  }
+}

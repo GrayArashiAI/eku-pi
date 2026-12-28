@@ -1,0 +1,468 @@
+@import "tailwindcss";
+
+/* The colours, elevation values and font weights derive from OpenCode (MIT); see
+   THIRD_PARTY_NOTICES.md. */
+@theme {
+  /* Surfaces: the rail, the page, a card on the page, a well in a card, an unfilled track. */
+  --color-canvas: #fafafa;
+  --color-paper: #ffffff;
+  --color-layer: #fafafa;
+  --color-inset: #f2f2f2;
+  --color-track: #dbdbdb;
+  --color-avatar: #e4e4e4;
+  /* The part of a chart that the blue one is read against. */
+  --color-chart-rest: #b8b8b8;
+
+  --color-ink: #161616;
+  --color-ink-inverse: #ffffff;
+  --color-contrast: #242424;
+  --color-graphite: #5c5c5c;
+  --color-faint: #6e6e6e;
+
+  --color-veil: rgb(0 0 0 / 4%);
+  --color-veil-hover: rgb(0 0 0 / 6%);
+  --color-hairline: rgb(0 0 0 / 8%);
+  --color-divider: rgb(0 0 0 / 10%);
+  --color-input-edge: rgb(0 0 0 / 14%);
+
+  --color-accent: #3b5cf6;
+  --color-ring: #3b5cf6;
+
+  --color-success: #198b43;
+  --color-success-fg: #14713a;
+  --color-success-soft: #e7f9ea;
+  --color-success-edge: #b8e9c1;
+
+  --color-warning: #d9a02a;
+  --color-warning-fg: #80590c;
+  --color-warning-soft: #fefaec;
+  --color-warning-edge: #f7e5b5;
+
+  --color-destructive: #d92e3c;
+  --color-destructive-fg: #b82d35;
+  --color-destructive-soft: #fceceb;
+  --color-destructive-edge: #f2bbb7;
+
+  --color-info: #3b5cf6;
+  --color-info-fg: #3250df;
+  --color-info-soft: #ecf1fe;
+  --color-info-edge: #c3d4fd;
+
+  --font-sans:
+    "Inter Variable", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono:
+    "Geist Mono Variable", ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Monaco, Consolas,
+    "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", monospace;
+
+  /* The one emphasis weight. Hierarchy comes from it, from colour and from space, not from size. */
+  --font-weight-normal: 440;
+  --font-weight-medium: 530;
+
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-panel: 6px;
+  --radius-overlay: 10px;
+  --radius-frame: 10px;
+
+  /* Edges are half-pixel rings in the shadow, so white controls stay crisp on grey cards. */
+  --shadow-control: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 1.5px 0 rgb(0 0 0 / 10%);
+  --shadow-raised:
+    0 0 0 0.5px rgb(0 0 0 / 12%), 0 1px 2px -1px rgb(0 0 0 / 8%), 0 2px 4px 0 rgb(0 0 0 / 4%);
+  --shadow-floating:
+    0 0 0 0.5px rgb(0 0 0 / 12%), 0 4px 8px 0 rgb(0 0 0 / 8%), 0 8px 16px 0 rgb(0 0 0 / 4%);
+  --shadow-overlay:
+    0 0 0 0.5px rgb(0 0 0 / 12%), 0 8px 16px 0 rgb(0 0 0 / 8%), 0 16px 32px 0 rgb(0 0 0 / 4%);
+  --shadow-contrast:
+    inset 0 -1px 2px 0 rgb(0 0 0 / 6%), inset 0 1px 2px 0 rgb(255 255 255 / 14%),
+    0 0 0 0.5px #3a3a3a, 0 1px 1.5px 0 rgb(0 0 0 / 20%);
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  /* For what moves by its own height or more: it sets off less abruptly. */
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    /* Below md the page itself scrolls, between the sticky top bar and the bar of a long form. */
+    scroll-padding-block: 64px 80px;
+  }
+
+  /* Setting these in Chromium and Safari would replace the scrollbar styled below. */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(0 0 0 / 12%) transparent;
+    }
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: var(--font-weight-normal);
+    line-height: 20px;
+    caret-color: var(--color-ink);
+  }
+
+  ::selection {
+    background-color: rgb(59 92 246 / 18%);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgb(0 0 0 / 12%);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(0 0 0 / 22%);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  /* What stands on a page: the header and banners close together, the sections further apart. */
+  .page-stack > * + * {
+    margin-top: 24px;
+  }
+
+  .page-stack > section ~ section {
+    margin-top: 44px;
+  }
+
+  /* The pages of a rail section hang off a line that ends at the last one. */
+  .nav-branch > li {
+    position: relative;
+  }
+
+  .nav-branch > li::before,
+  .nav-branch > li::after {
+    content: "";
+    position: absolute;
+    left: -7px;
+    background-color: var(--color-track);
+    pointer-events: none;
+  }
+
+  .nav-branch > li::before {
+    top: -1px;
+    bottom: 0;
+    width: 1px;
+  }
+
+  .nav-branch > li:first-child::before {
+    top: 4px;
+  }
+
+  .nav-branch > li:last-child::before {
+    bottom: calc(50% + 2px);
+  }
+
+  .nav-branch > li::after {
+    top: calc(50% - 3px);
+    width: 6px;
+    height: 1px;
+    transform-origin: left;
+    rotate: 26.57deg;
+  }
+
+  /*
+   * A table in a Frame with body="table": the header sits on the grey container and the rows are one
+   * raised white block.
+   */
+  .data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .data-table > thead th {
+    height: 32px;
+    padding: 0 12px;
+    color: var(--color-faint);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+
+  .data-table > tbody {
+    border-radius: var(--radius-chip);
+    box-shadow: var(--shadow-raised);
+  }
+
+  .data-table > tbody > tr > td {
+    padding: 10px 12px;
+    background-color: var(--color-paper);
+    border-bottom: 1px solid var(--color-divider);
+  }
+
+  .data-table > tbody > tr:last-child > td {
+    border-bottom: 0;
+  }
+
+  .data-table > tbody > tr:first-child > td:first-child {
+    border-top-left-radius: var(--radius-chip);
+  }
+
+  .data-table > tbody > tr:first-child > td:last-child {
+    border-top-right-radius: var(--radius-chip);
+  }
+
+  .data-table > tbody > tr:last-child > td:first-child {
+    border-bottom-left-radius: var(--radius-chip);
+  }
+
+  .data-table > tbody > tr:last-child > td:last-child {
+    border-bottom-right-radius: var(--radius-chip);
+  }
+}
+
+@keyframes eku-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes eku-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes eku-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes eku-scrim-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A step, a message or a result that comes in while the owner looks. */
+@keyframes eku-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* A step that stood alone moves behind the line of its new group. */
+@keyframes eku-indent {
+  from {
+    transform: translate(-20px, -4px);
+  }
+}
+
+@keyframes eku-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-arrive {
+  animation: eku-arrive 320ms var(--ease-out-expo);
+}
+
+.animate-indent {
+  animation: eku-indent 360ms var(--ease-glide);
+}
+
+.animate-text-enter {
+  animation: eku-scrim-enter 320ms ease-out;
+}
+
+.animate-breathe {
+  animation: eku-breathe 2s ease-in-out infinite;
+}
+
+/* A part that opens over the height of its content. FOLD_MS in fold.tsx is its duration. */
+.fold {
+  display: grid;
+  grid-template: 0fr / minmax(0, 1fr);
+  opacity: 0;
+  transition:
+    grid-template-rows 360ms var(--ease-glide),
+    opacity 240ms ease-out;
+}
+
+/* The content keeps its height, so that the lower edge of the fold is what cuts it off. */
+.fold > * {
+  align-self: start;
+  min-height: 0;
+}
+
+.fold[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+@starting-style {
+  .fold[data-appear] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* `Eased` in motion.tsx sets the height, for itself and none inside. */
+.eased {
+  --eased-height: auto;
+  height: var(--eased-height);
+}
+
+/* While the view goes to a message, everything has its full height at once. */
+[data-still] .fold {
+  transition: none;
+}
+
+/* Nor does a height move what someone looks at who has left the end. */
+[data-still] .eased,
+[data-away] .eased {
+  height: auto;
+}
+
+.animate-view-enter {
+  animation: eku-view-enter 180ms var(--ease-out-expo) both;
+}
+
+.animate-popover-enter {
+  animation: eku-popover-enter 130ms var(--ease-out-expo) both;
+}
+
+.animate-sheet-enter {
+  animation: eku-sheet-enter 200ms var(--ease-out-expo) both;
+}
+
+.animate-scrim-enter {
+  animation: eku-scrim-enter 160ms ease-out both;
+}
+
+/* `--filled` is where the thumb stands. */
+.slider {
+  appearance: none;
+  position: relative;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .slider {
+    height: 36px;
+  }
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-contrast) var(--filled),
+    var(--color-track) var(--filled)
+  );
+}
+
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-contrast) var(--filled),
+    var(--color-track) var(--filled)
+  );
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background-color: var(--color-paper);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 24%),
+    0 1px 2px 0 rgb(0 0 0 / 12%);
+}
+
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 9999px;
+  background-color: var(--color-paper);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 24%),
+    0 1px 2px 0 rgb(0 0 0 / 12%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-enter,
+  .animate-scrim-enter,
+  .animate-view-enter,
+  .animate-popover-enter,
+  .animate-indent,
+  .animate-breathe {
+    animation: none;
+  }
+
+  .animate-arrive {
+    animation: eku-scrim-enter 160ms ease-out;
+  }
+
+  .fold {
+    transition: opacity 160ms ease-out;
+  }
+}

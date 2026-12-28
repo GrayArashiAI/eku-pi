@@ -1,0 +1,26 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [{ "text": "{\"kind\": \"截图\", \"description\": \"一篇很长的公告，标题是" }],
+          "role": "model"
+        },
+        "finishReason": "MAX_TOKENS",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 1371,
+      "candidatesTokenCount": 18,
+      "totalTokenCount": 1389,
+      "promptTokensDetails": [
+        { "modality": "TEXT", "tokenCount": 113 },
+        { "modality": "IMAGE", "tokenCount": 1258 }
+      ]
+    },
+    "modelVersion": "gemini-3-flash",
+    "responseId": "bWF4dG9rZW5zMTIzNDU"
+  }
+}

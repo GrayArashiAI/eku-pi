@@ -1,0 +1,121 @@
+# 运行维护
+
+以下命令都在仓库根目录运行。
+
+## 需要备份什么
+
+| 位置                | 内容                                             |
+| ------------------- | ------------------------------------------------ |
+| `.env`              | 主密钥、登录设置和写在环境变量里的密钥           |
+| `docker/data`       | 数据库 `eku-pi.db`、会话、媒体文件和添加的 Skill |
+| `docker/workspaces` | 每个对话的工作区文件                             |
+| `docker/secrets`    | 两个容器共用的令牌，丢失后可以重新生成           |
+
+**主密钥要和数据一起保存。** 没有它时，聊天记录、记忆和设置仍然可以使用，但是在后台填写的 API 密钥、机器人的 AppSecret 和 B 站登录都无法解密，需要重新填写。
+
+备份里有密钥和聊天记录，请放在只有自己能读取的地方。聊天记录、记忆和媒体文件没有加密。
+
+## 备份
+
+最简单的做法是停止后再打包：
+
+```bash
+backup=~/eku-pi-$(date +%F-%H%M%S).tar.gz
+docker compose stop
+sudo tar -czf "$backup" .env docker/data docker/workspaces docker/secrets
+sudo chmod 600 "$backup"
+docker compose start
+```
+
+不想停止时，可以在主机上安装 `sqlite3`，用它备份数据库。运行中直接复制 `eku-pi.db` 可能得到不完整的数据。
+
+```bash
+sudo sqlite3 docker/data/eku-pi.db ".backup '$HOME/eku-pi.db'"
+sudo chmod 600 ~/eku-pi.db
+```
+
+这样得到的只有数据库，`docker/data` 里的其他目录仍要另外复制。
+
+### 恢复单独备份的数据库
+
+先停止程序，把现在的数据库和它的 `-wal`、`-shm` 文件一起移走，再放入备份。旧的 `-wal` 留在原处会损坏恢复的数据库。
+
+```bash
+docker compose stop &&
+mkdir ~/eku-pi-db-old &&
+sudo find docker/data -maxdepth 1 -name 'eku-pi.db*' -exec mv -t ~/eku-pi-db-old {} + &&
+sudo install -o 1000 -g 1000 -m 600 ~/eku-pi.db docker/data/eku-pi.db &&
+docker compose start
+```
+
+`docker/data/media` 最好和数据库使用同一时间的备份。数据库里没有记录的媒体文件会保留在磁盘上，日志里会写明数量；数据库里有记录、磁盘上却没有的图片无法显示。
+
+## 升级
+
+1. 查看[更新记录](../CHANGELOG.md)，确认是否需要修改 `.env` 或 Compose 文件。
+2. 按上面的方法停止并备份，先不要启动。
+3. 更新代码并重新构建：
+
+   ```bash
+   git fetch --tags && git checkout v<新版本> && docker compose up -d --build
+   ```
+
+   改过仓库里的文件时，git 可能拒绝切换。先用 `git stash` 保存改动，切换后再用 `git stash pop` 恢复。
+
+后台左上角和启动日志里会显示正在运行的版本。
+数据库在启动时自动升级。升级后的数据库不能给旧版本使用。
+
+### 只更新 yt-dlp
+
+网站经常改动，旧的 yt-dlp 过一段时间可能读不了视频。它的版本和校验值写在 `docker/Dockerfile.app` 的 `YT_DLP_VERSION`、`YT_DLP_SHA256_AMD64` 和 `YT_DLP_SHA256_ARM64` 里，也可以在构建时指定：
+
+```bash
+docker compose build --build-arg YT_DLP_VERSION=<版本> --build-arg YT_DLP_SHA256_AMD64=<校验值> app
+docker compose up -d
+```
+
+校验值在 [yt-dlp 的发布页](https://github.com/yt-dlp/yt-dlp/releases)的 `SHA2-256SUMS` 文件里，x86_64 主机用 `yt-dlp_linux` 那一行。ARM64 主机用 `yt-dlp_linux_aarch64` 那一行，并把参数换成 `YT_DLP_SHA256_ARM64`。
+
+## 退回旧版本
+
+旧版本遇到更新过的数据库时不会启动，日志会提示恢复备份或运行更新的版本。要退回，就把代码和数据一起恢复到升级前：
+
+```bash
+docker compose down &&
+git checkout v<升级前的版本> &&
+sudo mv docker/data ~/eku-pi-data-new &&
+sudo mv docker/workspaces ~/eku-pi-workspaces-new &&
+sudo tar -xpzf ~/<备份文件>.tar.gz &&
+docker compose up -d --build
+```
+
+升级之后产生的聊天记录只在 `~/eku-pi-data-new` 里，旧版本读不了。确认不再需要后，再删除这两个目录。
+
+## 调试工具
+
+这些命令用来试验判断和记忆的设置。它们使用数据库里的模型服务，所以运行环境里要有同一个 `EKU_MASTER_KEY` 和 `DATA_DIR`，代码版本也要和正在运行的程序一致。
+
+| 命令              | 作用                                                                   | 会不会请求模型                                  | 会不会修改数据库                 |
+| ----------------- | ---------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------- |
+| `judgment:reask`  | 把记录下来的判断请求重新问一遍，可以换模型或换成现在的问题，再对比分数 | 会                                              | 只把用量记录写进正在使用的数据库 |
+| `judgment:replay` | 按原来的时间重放一段群聊，看换了判断设置后角色会在哪里开口             | 默认不会，加 `--oracle client` 或 `--fill` 时会 | 不会，使用临时副本               |
+| `memory:dryrun`   | 用现在的提示词试着整理一个角色在一个群里的记忆，看会有哪些变化         | 会                                              | 不会，使用临时副本               |
+
+请求模型会产生费用，建议先用较短的时间范围或较少的批数。`--out` 写出的文件和 `--keep-db` 留下的数据库副本可能包含聊天内容，用完请删除。
+
+在 Docker 里运行时，把输出写到 `/data`，文件会出现在主机的 `docker/data` 里：
+
+```bash
+docker compose exec app node apps/server/dist/cli/judgment.js reask \
+  --entity <对话 id> --since 2026-01-01T20:00:00+08:00 --limit 100 --out /data/reask.jsonl
+
+docker compose exec app node apps/server/dist/cli/judgment.js replay \
+  --entity <对话 id> --from 2026-01-01T20:00:00+08:00 --to 2026-01-01T22:00:00+08:00 --out /data/replay.json
+
+docker compose exec app node apps/server/dist/cli/memory.js dryrun \
+  --group <群 id> --persona <角色 id> --batches 1 --out /data/dryrun.jsonl
+```
+
+在源码目录里运行时，用 `pnpm judgment:reask`、`pnpm judgment:replay` 和 `pnpm memory:dryrun` 加上同样的参数，`--out` 写成本机的路径。
+
+登录后台后，在同一个浏览器里打开 `/api/entities`，可以看到每个对话的 `id`（对话 id）、`groupId`（群 id）和 `personaId`（角色 id）。全部参数用 `node apps/server/dist/cli/judgment.js --help` 和 `node apps/server/dist/cli/memory.js --help` 查看。

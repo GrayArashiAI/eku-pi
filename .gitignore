@@ -1,0 +1,35 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Local notes and scratch files
+local/
+
+# Runtime data & SQLite
+data/
+docker/secrets/
+docker/workspaces/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Tool state
+.impeccable/
+.remember/
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
+coverage/

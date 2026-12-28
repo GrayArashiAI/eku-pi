@@ -1,0 +1,112 @@
+name: eku-pi
+
+# Docker keeps every line by default, and these containers run for months.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
+    image: eku-pi-app:latest
+    restart: unless-stopped
+    # Reaps what a killed ffmpeg or yt-dlp leaves behind.
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Started, not healthy: without a working sandbox only bash and the workspace files are missing,
+    # and the web page says why.
+    depends_on:
+      sandbox:
+        condition: service_started
+    # Pictures and videos from the chats are decoded here. 0 means no limit.
+    mem_limit: "${APP_MEM_LIMIT:-2g}"
+    logging: *logging
+    # A model or proxy on the host itself is reached as http://host.docker.internal:<port>.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Loopback unless EKU_BIND says otherwise: the page is plain HTTP, and ports Docker publishes
+      # bypass host firewalls such as ufw.
+      - "${EKU_BIND:-127.0.0.1}:${EKU_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      DATA_DIR: /data
+      SANDBOX_URL: http://sandbox:4100
+      # Read directly as uid 1000: the host file must be owned by uid 1000 with mode 0600.
+      SANDBOX_TOKEN_FILE: /run/secrets/sandbox_token
+    secrets:
+      - sandbox_token
+    volumes:
+      - ./docker/data:/data
+    networks:
+      - eku_net
+
+  sandbox:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.sandbox
+    image: eku-pi-sandbox:latest
+    restart: unless-stopped
+    # Reaps anything a killed supervisor leaves behind.
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      # The entrypoint copies the token here for uid 10001; the secret mount keeps the host owner.
+      - /run/eku:size=1m,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Used by the root entrypoint only (token copy, /workspaces ownership, iptables); setpriv drops
+    # every capability before the daemon starts.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+      - SETPCAP
+      - NET_ADMIN
+    mem_limit: 512m
+    pids_limit: 512
+    # 0 means no limit, for kernels without CFS quota, where Docker refuses any other value.
+    cpus: "${SANDBOX_CPUS:-1.0}"
+    logging: *logging
+    # Landlock does not cover System V IPC, through which two workspaces could exchange data.
+    sysctls:
+      kernel.shmmni: "0"
+      kernel.msgmni: "0"
+      kernel.sem: "0 0 0 0"
+    environment:
+      NODE_ENV: production
+      SANDBOX_PORT: "4100"
+      SANDBOX_HOST: "0.0.0.0"
+      WORKSPACES_DIR: /workspaces
+      # TCP ports bash may connect to on public addresses; empty allows none (at most 15).
+      SANDBOX_EGRESS_TCP_PORTS: "${SANDBOX_EGRESS_TCP_PORTS-80,443}"
+    secrets:
+      - sandbox_token
+    volumes:
+      - ./docker/workspaces:/workspaces
+    networks:
+      - eku_net
+
+secrets:
+  sandbox_token:
+    file: ./docker/secrets/sandbox_token
+
+networks:
+  eku_net:
+    driver: bridge

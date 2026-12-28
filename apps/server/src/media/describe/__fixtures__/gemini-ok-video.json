@@ -1,0 +1,31 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"description\": \"一只橘猫跳上桌子，把杯子推到地上\", \"text\": \"\"}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 2004,
+      "candidatesTokenCount": 31,
+      "totalTokenCount": 2035,
+      "promptTokensDetails": [
+        { "modality": "TEXT", "tokenCount": 104 },
+        { "modality": "VIDEO", "tokenCount": 1806 },
+        { "modality": "AUDIO", "tokenCount": 94 }
+      ]
+    },
+    "modelVersion": "gemini-3-flash",
+    "responseId": "dmlkZW9yZXNwb25zZTE"
+  }
+}

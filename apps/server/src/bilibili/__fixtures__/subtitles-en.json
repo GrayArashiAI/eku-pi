@@ -1,0 +1,27 @@
+{
+  "exitCode": 0,
+  "stderr": "",
+  "stdout": {
+    "id": "BV1FakeVidE1",
+    "title": "Cardboard cat in five minutes",
+    "description": "",
+    "uploader": "Box Studio",
+    "timestamp": 1765000000,
+    "duration": 300,
+    "view_count": 800,
+    "like_count": 20,
+    "comment_count": 3,
+    "webpage_url": "https://www.bilibili.com/video/BV1FakeVidE1/",
+    "extractor": "BiliBili",
+    "_type": "video",
+    "subtitles": {
+      "danmaku": [{ "ext": "xml", "url": "https://comment.bilibili.com/100000003.xml" }],
+      "en-US": [
+        {
+          "ext": "srt",
+          "data": "1\n00:00:00,000 --> 00:00:03,000\nToday we make a cardboard cat.\n\n2\n00:00:03,000 --> 00:00:06,000\nCut the box in two.\n\n"
+        }
+      ]
+    }
+  }
+}
