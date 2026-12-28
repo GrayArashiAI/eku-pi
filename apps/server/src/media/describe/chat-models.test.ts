@@ -166,12 +166,47 @@ describe('a chat model that describes', () => {
     expect(google.calls.map((c) => c.request.form)).toEqual(['video']);
     expect(d.items.get(v)?.describeStatus).toBe('ok');
     expect(d.keyPool.isInCooldown('oa')).toBe(false);
+  });
 
-    // With nobody else to look, nothing is asked.
-    d.useRoles({ media_describe: [describeStep('oa')] });
-    const w = await received(d, clip('b'), 'video');
+  it('fails a video without frames when nobody else can look, and waits before the next try', async () => {
+    const { d, chat } = setup({ media_describe: [describeStep('oa')] });
+    d.video.frameSheetError = new Error('no frames');
+    const v = await received(d, clip('a'), 'video');
     expect(chat.calls).toEqual([]);
-    expect(d.items.get(w)?.describeStatus).toBe('none');
+    expect(d.items.get(v)).toMatchObject({
+      describeStatus: 'failed',
+      describeError: expect.stringContaining('the media cannot be read for it'),
+    });
+    expect(logsOf(d, v)).toMatchObject([{ outcome: 'failed', inputForm: 'video_sheet' }]);
+    expect(d.keyPool.isInCooldown('oa')).toBe(false);
+
+    d.video.frameSheetError = null;
+    d.receive([v], { created: false });
+    await d.settle();
+    expect(d.video.frameSheets).toHaveLength(1);
+
+    await d.clock.advanceBy(d.settings.get().media.describeFailedRetrySec * 1000);
+    d.receive([v], { created: false });
+    await d.settle();
+    expect(d.video.frameSheets).toHaveLength(2);
+    expect(d.items.get(v)?.describeStatus).toBe('ok');
+  });
+
+  it('leaves a video as it was when stopped while its frames are taken', async () => {
+    const { d, chat } = setup({ media_describe: [describeStep('oa')] });
+    const v = await d.storeMedia(clip('a'), 'video');
+    let begun = false;
+    d.video.frameSheet = (_input, _opts, signal) =>
+      new Promise((_resolve, reject) => {
+        begun = true;
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    d.receive([v]);
+    await vi.waitFor(() => expect(begun).toBe(true));
+    await d.describer.stop();
+    expect(chat.calls).toEqual([]);
+    expect(d.items.get(v)?.describeStatus).toBe('none');
+    expect(logsOf(d, v)).toEqual([]);
   });
 });
 

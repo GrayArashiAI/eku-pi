@@ -782,14 +782,27 @@ export class MediaDescriptionService {
     if (chain === null) return;
     const { head } = chain;
     const inputs = this.inputsOf(item, job.abort.signal);
-    const mediaInput = await this.firstInput(chain, inputs);
-    if (mediaInput === null || job.abort.signal.aborted) return;
+    let mediaInput: MediaInput | null;
+    try {
+      mediaInput = await this.firstInput(chain, inputs);
+    } catch (err) {
+      if (job.abort.signal.aborted) return;
+      throw err;
+    }
+    if (job.abort.signal.aborted) return;
+    // A video that is there but gives no frames fails in every step below, so that it is logged
+    // and waits like any other failure before ffmpeg runs on it again.
+    const hasNoFrames =
+      mediaInput === null &&
+      !isPicture &&
+      this.opts.files.locate(item.contentId, 'describe') !== null;
+    if (mediaInput === null && !hasNoFrames) return;
 
     const logId = this.logs.start({
       contentId: item.contentId,
       demand: job.demand,
       mediaClass,
-      inputForm: mediaInput.form,
+      inputForm: mediaInput?.form ?? 'video_sheet',
       question: null,
       createdAt: clock.now(),
     });
