@@ -113,13 +113,42 @@ ssh -L 3000:127.0.0.1:3000 <用户>@<主机>
 
 ## 用 OIDC 登录
 
-长期使用时推荐用 OIDC 代替密码，后台能从公网访问时更应该这样做。你需要有一个身份提供方，例如 Keycloak、Authentik 或 Pocket ID。
+长期使用时推荐用 OIDC 代替密码，后台能从公网访问时更应该这样做。你需要有一个身份提供方，例如 Keycloak、Authentik 或 Pocket ID，它要支持 Discovery 和 PKCE `S256`。下面以后台地址 `https://bot.example.com`、只允许自己登录为例。
 
-1. 在提供方创建一个客户端，回调地址填 `<PUBLIC_ORIGIN>/api/auth/oidc/callback`。提供方要支持 Discovery 和 PKCE `S256`。
-2. 在 `.env` 里设置 `AUTH_MODE=oidc`，填写 `OIDC_ISSUER`、`OIDC_CLIENT_ID`，有密钥时再填 `OIDC_CLIENT_SECRET`。
-3. 限制谁能登录。只有自己用时，最简单的做法是把 `OIDC_ALLOWED_ROLES` 清空，在 `OIDC_ALLOWED_SUBJECTS` 里填自己的 `sub`。
+1. 在提供方创建一个客户端（有的叫应用），使用授权码（Authorization Code）方式，回调地址填：
 
-两个名单都为空时，程序不会启动。名单的匹配规则和查找 `sub` 的方法见[配置说明](./configuration.md#oidc)。
+   ```
+   https://bot.example.com/api/auth/oidc/callback
+   ```
+
+   然后记下客户端 ID、客户端密钥和 issuer 地址。
+
+2. 在 `.env` 里修改这些变量：
+
+   ```bash
+   PUBLIC_ORIGIN=https://bot.example.com
+   AUTH_MODE=oidc
+   OIDC_ISSUER=https://sso.example.com
+   OIDC_CLIENT_ID=eku-pi
+   OIDC_CLIENT_SECRET='客户端密钥'
+   OIDC_ALLOWED_ROLES=
+   OIDC_ALLOWED_SUBJECTS=unknown
+   ```
+
+   - `OIDC_ISSUER`：Keycloak 的是 `https://<主机>/realms/<realm>`，Authentik 的是 `https://<主机>/application/o/<应用的 slug>/`，Pocket ID 的就是它的网址。在后面加上 `/.well-known/openid-configuration`，浏览器能打开就说明填对了。`app` 容器也要能访问这个地址。
+   - `OIDC_ALLOWED_SUBJECTS`：允许登录的账号 ID，也就是 `sub`。还不知道自己的 `sub` 时，先像上面这样填一个不存在的。
+
+3. 运行 `docker compose up -d`，打开后台登录一次。页面会提示这个账号没有权限，同时日志里会记下你的 `sub`：
+
+   ```bash
+   docker compose logs app | grep 'OIDC account refused'
+   ```
+
+4. 把 `sub` 的值填进 `OIDC_ALLOWED_SUBJECTS`，多个账号用逗号分隔，再运行一次 `docker compose up -d`，就可以登录了。
+
+想按用户组限制时，把组名填进 `OIDC_ALLOWED_ROLES`，并把 `OIDC_ALLOWED_SUBJECTS` 清空。提供方要在 ID token 里提供 `groups`，很多提供方默认不提供。两个名单都为空时，程序不会启动。完整的规则见[配置说明](./configuration.md#oidc)。
+
+登录不了时，把 `AUTH_MODE` 改回 `local`，再运行 `docker compose up -d`，就能继续用原来的密码登录。
 
 ## 常见问题
 
