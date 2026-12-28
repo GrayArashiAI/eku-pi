@@ -1,0 +1,31 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"kind\": \"截图\", \"description\": \"聊天软件的截图，对话里有人在约周末出去玩\", \"text\": \"周六去爬山吗\\n好啊几点\"}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 1371,
+      "candidatesTokenCount": 46,
+      "totalTokenCount": 1529,
+      "promptTokensDetails": [
+        { "modality": "TEXT", "tokenCount": 113 },
+        { "modality": "IMAGE", "tokenCount": 1258 }
+      ],
+      "thoughtsTokenCount": 112
+    },
+    "modelVersion": "gemini-3-flash",
+    "responseId": "c2RmZ2hqa2wxMjM0NTY"
+  }
+}

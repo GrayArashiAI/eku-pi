@@ -1,0 +1,49 @@
+{
+  "name": "eku-pi",
+  "version": "0.1.0",
+  "description": "自托管的聊天 Agent 平台：pi SDK、QQ 官方机器人接口、中文管理后台",
+  "keywords": [
+    "agent",
+    "chatbot",
+    "llm",
+    "pi",
+    "qq-bot",
+    "self-hosted",
+    "sqlite"
+  ],
+  "homepage": "https://github.com/GrayArashiAI/eku-pi#readme",
+  "bugs": "https://github.com/GrayArashiAI/eku-pi/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GrayArashiAI/eku-pi.git"
+  },
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26.0.0",
+    "pnpm": ">=12.0.0"
+  },
+  "scripts": {
+    "dev:server": "pnpm --filter @eku-pi/server dev",
+    "dev:sandbox": "pnpm --filter @eku-pi/sandbox dev",
+    "dev:web": "pnpm --filter @eku-pi/web dev",
+    "build": "pnpm --filter @eku-pi/shared build && pnpm --filter @eku-pi/sandbox build && pnpm --filter @eku-pi/server build && pnpm --filter @eku-pi/web build",
+    "typecheck": "pnpm --filter @eku-pi/shared build && pnpm --filter @eku-pi/sandbox build && pnpm -r typecheck",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "judgment:reask": "pnpm --filter @eku-pi/server judgment:reask",
+    "judgment:replay": "pnpm --filter @eku-pi/server judgment:replay",
+    "memory:dryrun": "pnpm --filter @eku-pi/server memory:dryrun",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

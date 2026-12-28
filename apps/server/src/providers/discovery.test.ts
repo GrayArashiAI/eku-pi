@@ -1,0 +1,151 @@
+import type { ProviderKind } from '@eku-pi/shared';
+import { describe, expect, it } from 'vitest';
+import { discoverProviderModels } from './discovery.js';
+
+async function discover(data: unknown[], baseUrl = 'https://api.example.com/v1/') {
+  const requests: Array<{ url: string; headers: Headers }> = [];
+  const models = await discoverProviderModels({
+    kind: 'openai_compat',
+    apiKey: 'sk-test',
+    baseUrl,
+    extraHeaders: { 'User-Agent': 'test' },
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), headers: new Headers(init?.headers) });
+      return Response.json({ object: 'list', data });
+    },
+  });
+  return { requests, models };
+}
+
+const only = async (row: unknown) => {
+  const { models } = await discover([row]);
+  expect(models).toHaveLength(1);
+  return models[0];
+};
+
+describe('discoverProviderModels for an OpenAI-compatible service', () => {
+  it('asks the list below the base URL with the service headers', async () => {
+    const { requests } = await discover([]);
+    expect(requests[0]?.url).toBe('https://api.example.com/v1/models');
+    expect(requests[0]?.headers.get('authorization')).toBe('Bearer sk-test');
+    expect(requests[0]?.headers.get('user-agent')).toBe('test');
+  });
+
+  it('takes the text prices a row states', async () => {
+    const priced = await only({
+      id: 'some-chat',
+      cost: { text: { input: { price: 0.8, cache: { read: 0.04 } }, output: { price: 2.5 } } },
+    });
+    expect(priced?.pricing).toEqual({
+      inputPerMillionUsd: 0.8,
+      cachedInputPerMillionUsd: 0.04,
+      outputPerMillionUsd: 2.5,
+    });
+    expect(
+      (await only({ id: 'jev', cost: { text: { input: { price: 0.02 }, output: { price: 0 } } } }))
+        ?.pricing,
+    ).toEqual({ inputPerMillionUsd: 0.02, outputPerMillionUsd: 0 });
+    expect(await only({ id: 'odd', cost: 'free' })).not.toHaveProperty('pricing');
+  });
+
+  it('takes the kind, window and abilities a row states', async () => {
+    const { models } = await discover([
+      {
+        id: 'some-chat',
+        name: 'Some Chat',
+        type: 'chat',
+        modalities: { input: ['text', 'image/png'], output: ['text'] },
+        capabilities: { reasoning: { supported: true, effort: ['low', 'high'] } },
+        limit: { context: 1_000_000, output: 128_000 },
+      },
+      {
+        id: 'jev-1.16',
+        type: 'decision',
+        modalities: { input: ['text', 'image/png'] },
+        capabilities: { reasoning: { supported: false } },
+        limit: { context: 64_000 },
+      },
+      { id: 'some-vectors', type: 'embedding' },
+      { id: 'some-ears', type: 'transcription' },
+    ]);
+    expect(models).toEqual([
+      {
+        modelId: 'some-chat',
+        displayName: 'Some Chat',
+        category: 'llm',
+        visionMode: 'on_demand',
+        supportsThinking: true,
+        contextWindow: 1_000_000,
+      },
+      {
+        modelId: 'jev-1.16',
+        displayName: 'jev-1.16',
+        category: 'decision',
+        visionMode: 'disabled',
+        supportsThinking: false,
+        contextWindow: 64_000,
+      },
+      expect.objectContaining({ modelId: 'some-vectors', category: 'other' }),
+      expect.objectContaining({ modelId: 'some-ears', category: 'transcribe' }),
+    ]);
+  });
+
+  it('goes by the name when a row states no kind it knows', async () => {
+    expect(await only({ id: 'gpt-4o', object: 'model' })).toMatchObject({
+      displayName: 'gpt-4o',
+      category: 'llm',
+      visionMode: 'on_demand',
+      contextWindow: 128_000,
+      guessed: ['visionMode', 'supportsThinking', 'contextWindow'],
+    });
+    expect(await only({ id: 'x-decision', type: 'model' })).toMatchObject({ category: 'decision' });
+    expect(await only({ id: 'text-embedding-3-small' })).toMatchObject({ category: 'other' });
+  });
+
+  it('reads the flat fields of other services', async () => {
+    expect(
+      await only({
+        id: 'vendor/chat',
+        context_length: 200_000,
+        capabilities: { vision: true, reasoning: true },
+      }),
+    ).toMatchObject({ visionMode: 'on_demand', supportsThinking: true, contextWindow: 200_000 });
+  });
+
+  it('leaves out a row without an ID and ignores fields of another form', async () => {
+    const { models } = await discover([
+      { name: 'nameless' },
+      null,
+      { id: 'odd', name: 7, type: 3, limit: 'big', capabilities: [], modalities: { input: 'x' } },
+    ]);
+    expect(models).toEqual([
+      expect.objectContaining({ modelId: 'odd', displayName: 'odd', category: 'llm' }),
+    ]);
+  });
+
+  it('adds the search of DeepSeek, which its list does not name', async () => {
+    const ids = async (baseUrl: string) =>
+      (await discover([{ id: 'deepseek-flash' }], baseUrl)).models.map((m) => m.modelId);
+    expect(await ids('https://api.deepseek.com')).toEqual(['deepseek-flash', 'deepseek-search']);
+    expect(await ids('https://api.deepseek.com/v1/')).toContain('deepseek-search');
+    expect(await ids('https://deepseek.example.com')).toEqual(['deepseek-flash']);
+  });
+});
+
+describe('discoverProviderModels for a search service', () => {
+  it('lists its search without a request', async () => {
+    const ids = async (kind: ProviderKind) => {
+      const models = await discoverProviderModels({
+        kind,
+        apiKey: 'k',
+        fetchImpl: () => Promise.reject(new Error('no request expected')),
+      });
+      expect(models.every((m) => m.category === 'search')).toBe(true);
+      return models.map((m) => m.modelId);
+    };
+    expect(await ids('tavily')).toEqual(['tavily-search']);
+    expect(await ids('exa')).toEqual(['exa-search']);
+    expect(await ids('firecrawl')).toEqual(['firecrawl-search']);
+    expect(await ids('searxng')).toEqual(['searxng-search']);
+  });
+});

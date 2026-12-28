@@ -1,0 +1,10 @@
+{
+  "status": 404,
+  "body": {
+    "error": {
+      "code": 404,
+      "message": "models/gemini-describe is no longer available to new users. Please update your code to use a newer model for the latest features and improvements.",
+      "status": "NOT_FOUND"
+    }
+  }
+}

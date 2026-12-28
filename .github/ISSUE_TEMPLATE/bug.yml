@@ -1,0 +1,62 @@
+name: 问题报告
+description: 出错了，或者和文档说的不一样
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这里是公开的。** 不要贴 API Key、QQ AppSecret、`.env` 内容、`EKU_MASTER_KEY`、登录 Cookie，也不要贴群聊或私聊原文、群名、昵称、openid 和未打码的截图。数据库和整份日志也不要上传。
+
+        安全漏洞请不要在这里提，按 `SECURITY.md` 私下报告。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 实际结果，以及你原本预期的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么重现
+      description: 聊天内容请换成编造的例子。
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 发布版本号，或 `git rev-parse --short HEAD` 的输出。
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 运行方式
+      options:
+        - Docker Compose
+        - 本地直接运行
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: 系统
+      description: 宿主机系统和内核版本（`uname -r`）。沙盒问题必填。
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志
+      description: 只贴出错前后的几行，先删掉密钥、聊天内容和各种 ID。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我检查过，上面没有密钥，也没有别人的聊天内容或身份信息。
+          required: true

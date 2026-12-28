@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { modelRolePositions } from '../db/schema.js';
+import { loadRoleChain } from '../providers/role-chain.js';
+import { loggedIn } from '../test-harness/api-fixture.js';
+
+describe('model groups', () => {
+  it('keeps the mode of each role, says where a rotating one is, and starts it over on a save', async () => {
+    const h = await loggedIn();
+    const steps = ['prvA', 'prvB'].map((providerId) => ({ providerId, modelId: 'm1' }));
+    const { id } = (
+      await h.json<{ id: string }>('/api/model-groups', 'POST', {
+        name: '组合',
+        roles: { main: steps, decision: steps },
+        roleModes: { decision: 'rotate' },
+      })
+    ).body;
+    const read = async () =>
+      (
+        await h.json<{ modelGroups: Array<Record<string, unknown>> }>('/api/model-groups')
+      ).body.modelGroups.find((g) => g.id === id);
+    const fail = (role: 'main' | 'decision') => {
+      const { steps: ordered, rotation } = loadRoleChain(h.handle, h.clock, id, role);
+      const [first] = ordered;
+      if (!first || !rotation) throw new Error(`${role} does not rotate`);
+      rotation.failed(first);
+    };
+    expect(await read()).toMatchObject({
+      roleModes: { decision: 'rotate' },
+      currentSteps: { decision: 0 },
+    });
+    fail('decision');
+    expect((await read())?.currentSteps).toEqual({ decision: 1 });
+
+    const patch = async (body: unknown) =>
+      (await h.request(`/api/model-groups/${id}`, 'PATCH', body)).status;
+    expect(await patch({ name: '改名' })).toBe(200);
+    expect(await read()).toMatchObject({ name: '改名', currentSteps: { decision: 1 } });
+    expect(await patch({ roleModes: { main: 'rotate', decision: 'rotate' } })).toBe(200);
+    expect((await read())?.currentSteps).toEqual({ main: 0, decision: 0 });
+    expect(await patch({ roleModes: { main: 'random' } })).toBe(400);
+
+    fail('main');
+    expect((await h.request(`/api/model-groups/${id}`, 'DELETE')).status).toBe(200);
+    expect(h.handle.db.select().from(modelRolePositions).all()).toEqual([]);
+  });
+});

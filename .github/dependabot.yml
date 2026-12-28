@@ -1,0 +1,42 @@
+version: 2
+updates:
+  # pnpm uses the npm ecosystem.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      # These three are released together.
+      pi:
+        patterns: ["@earendil-works/*"]
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Follows the Node version, which moves by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Moves by hand, to the version the pi packages pin: tool parameters are passed to them.
+      - dependency-name: typebox
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: monthly
+    ignore:
+      # Moves by hand, together with engines, @types/node and the workflows.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

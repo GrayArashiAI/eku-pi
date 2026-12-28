@@ -1,0 +1,5 @@
+{
+  "exitCode": 1,
+  "stderr": "WARNING: [BiliBiliSearch] Unable to fetch search results page\nERROR: [BiliBiliSearch] 纸箱猫: Request is blocked by server (-352), please add cookies, wait and try later.\n",
+  "stdout": ""
+}

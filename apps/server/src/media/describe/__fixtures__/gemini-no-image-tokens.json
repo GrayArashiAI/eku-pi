@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"kind\": \"其他\", \"description\": \"没有看到图片\", \"text\": \"\"}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 113,
+      "candidatesTokenCount": 20,
+      "totalTokenCount": 133,
+      "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 113 }]
+    },
+    "modelVersion": "gemini-3-flash",
+    "responseId": "bm9pbWFnZXRva2VuczE"
+  }
+}

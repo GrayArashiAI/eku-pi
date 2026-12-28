@@ -1,0 +1,147 @@
+import type { TranscriptLive, TranscriptMessagePlace } from '@eku-pi/shared';
+import type { Env, Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import type { Logger } from 'pino';
+import { z } from 'zod';
+import type { EntityRepository } from '../db/entities.js';
+import type { TurnSnapshotRepository } from '../db/turn-snapshots.js';
+import type { Gateway } from '../gateway/gateway.js';
+import { parseMessageId } from '../messages/message-view.js';
+import type { MessageSearch } from '../transcript/message-search.js';
+import type { TranscriptReader } from '../transcript/transcript.js';
+import { HttpError } from '../util/http-error.js';
+import { readJson, readQuery } from './http.js';
+
+/** Turns per page. */
+const PAGE_SIZE = 20;
+/** Messages per page of a search. */
+const SEARCH_PAGE_SIZE = 30;
+/** How often an open page is told what changed. */
+const LIVE_TICK_MS = 250;
+/** A proxy cuts a connection that stays silent, so an open page hears something this often. */
+const LIVE_PING_MS = 15_000;
+
+const id = z.string().min(1);
+const pageQuerySchema = z.union([
+  z.strictObject({ entityId: id, before: id.optional() }),
+  z.strictObject({ entityId: id, after: id }),
+  z.strictObject({ turnId: id }),
+]);
+
+const placeQuerySchema = z.strictObject({ entityId: id, messageId: id });
+
+const searchQuerySchema = z.strictObject({
+  q: z.string().trim().min(1).max(100),
+  entityId: id.optional(),
+  before: z.coerce.number().int().positive().optional(),
+});
+
+const ownerMessageSchema = z.strictObject({
+  text: z.string().refine((s) => s.trim() !== '', '内容不能为空'),
+});
+
+export interface TranscriptRoutesDeps {
+  transcript: TranscriptReader;
+  messageSearch: MessageSearch;
+  /** Follows one chat for one open page: what changed since the last call, undefined at the end. */
+  watch: (entityId: string) => () => Promise<Partial<TranscriptLive> | undefined>;
+  gateway: Gateway;
+  entities: EntityRepository;
+  snapshots: TurnSnapshotRepository;
+  logger: Logger;
+}
+
+/**
+ * The 对话记录 page: the chats, one chat's sessions page by page, and what the owner writes to
+ * her there.
+ */
+export function registerTranscriptRoutes<E extends Env>(
+  app: Hono<E>,
+  { transcript, messageSearch, watch, gateway, entities, snapshots, logger }: TranscriptRoutesDeps,
+): void {
+  app.get('/api/turns/:id', (c) => {
+    const found = snapshots.getWithPrompt(c.req.param('id'));
+    if (!found) return c.json({ error: '轮次记录不存在' }, 404);
+    return c.json({ turn: found.snapshot, systemPromptText: found.systemPromptText });
+  });
+
+  app.get('/api/transcript/conversations', async (c) =>
+    c.json({ conversations: await transcript.conversations() }),
+  );
+
+  app.get('/api/transcript', async (c) => {
+    const q = pageQuerySchema.parse(readQuery(c));
+    const page =
+      'turnId' in q
+        ? await transcript.pageAround(q.turnId, PAGE_SIZE)
+        : await transcript.page(q.entityId, { ...q, limit: PAGE_SIZE });
+    if (!page) return c.json({ error: '找不到这段对话记录' }, 404);
+    return c.json(page);
+  });
+
+  app.get('/api/transcript/message', async (c) => {
+    const { entityId, messageId } = placeQuerySchema.parse(readQuery(c));
+    const seq = parseMessageId(messageId);
+    if (seq === null) throw new HttpError(400, '消息编号不对');
+    const place: TranscriptMessagePlace = { turnId: await transcript.turnShowing(entityId, seq) };
+    return c.json(place);
+  });
+
+  app.get('/api/transcript/search', (c) => {
+    const { q, ...rest } = searchQuerySchema.parse(readQuery(c));
+    return c.json(messageSearch.search({ query: q, ...rest, limit: SEARCH_PAGE_SIZE }));
+  });
+
+  app.get('/api/transcript/search/:id', (c) => {
+    const place = messageSearch.placeOf(c.req.param('id'));
+    if (!place) throw new HttpError(404, '这条消息已经不在了');
+    return c.json(place);
+  });
+
+  app.get('/api/transcript/live', (c) => {
+    const { entityId } = z.strictObject({ entityId: id }).parse(readQuery(c));
+    if (!entities.get(entityId)) throw new HttpError(404, '对话接入不存在');
+    const next = watch(entityId);
+    // Tells a proxy to pass every event on at once.
+    c.header('X-Accel-Buffering', 'no');
+    return streamSSE(c, async (stream) => {
+      let silentMs = 0;
+      try {
+        while (!stream.aborted) {
+          const update = await next();
+          if (!update) return;
+          if (Object.keys(update).length > 0) {
+            await stream.writeSSE({ data: JSON.stringify(update) });
+            silentMs = 0;
+          } else if (silentMs >= LIVE_PING_MS) {
+            await stream.write(': ping\n\n');
+            silentMs = 0;
+          }
+          await stream.sleep(LIVE_TICK_MS);
+          silentMs += LIVE_TICK_MS;
+        }
+      } catch (err) {
+        // The page connects again.
+        logger.warn({ err, entityId }, 'live transcript ended');
+      }
+    });
+  });
+
+  app.post('/api/entities/:id/owner-messages', async (c) => {
+    const { text } = ownerMessageSchema.parse(await readJson(c));
+    const entity = entities.get(c.req.param('id'));
+    if (!entity) throw new HttpError(404, '对话接入不存在');
+    if (!entity.enabled) throw new HttpError(409, '这个聊天已停用');
+    if (!gateway.getAdapter(entity.accountId)) throw new HttpError(409, '机器人账号没有连接');
+    const message = gateway.sendOwnerMessage(entity.id, text);
+    if (!message) throw new HttpError(409, '这个聊天正在清空上下文或修改，请稍后再试');
+    return c.json(message, 201);
+  });
+
+  app.delete('/api/entities/:id/owner-messages/:messageId', (c) => {
+    if (!gateway.removeOwnerMessage(c.req.param('id'), c.req.param('messageId'))) {
+      throw new HttpError(409, '这条消息已经交给角色了');
+    }
+    return c.json({ ok: true });
+  });
+}

@@ -1,0 +1,81 @@
+import path from 'node:path';
+import type { ReadOperations } from '@earendil-works/pi-coding-agent';
+import { stripMentionDelimiters } from '@eku-pi/shared';
+import type { MediaDescriptionService } from '../media/describe/service.js';
+import type { OpenedMedia } from '../media/opened-media.js';
+import { errorText } from '../util/error-text.js';
+
+/** How much of a text file the check before a send reads. */
+const CHECKED_CHARS = 2000;
+
+export interface WorkspaceFile {
+  /** Its bytes in the library, which the send uploads. */
+  contentId: string;
+  /** The file's own name. */
+  name: string;
+  /** How a text file starts; null for any other file. */
+  excerpt: string | null;
+}
+
+export type WorkspaceFileResult = { ok: true; file: WorkspaceFile } | { ok: false; reason: string };
+
+function excerptOf(bytes: Buffer): string | null {
+  // Cut on bytes first: only the start is shown, and four bytes hold any character.
+  const head = bytes.subarray(0, CHECKED_CHARS * 4);
+  if (head.includes(0)) return null;
+  let text: string;
+  try {
+    // `stream` leaves out a character the cut split.
+    text = new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
+  } catch {
+    return null;
+  }
+  return text.length > CHECKED_CHARS ? `${text.slice(0, CHECKED_CHARS)}…` : text;
+}
+
+/** The files of an entity's workspace, for sending them to the chat. */
+export class WorkspaceFiles {
+  constructor(
+    private readonly opts: {
+      /** Reads inside the entity's sandbox, which refuses any path outside the workspace. */
+      read: Pick<ReadOperations, 'readFile'>;
+      cwd: string;
+      library: Pick<OpenedMedia, 'addFile'>;
+      describer: Pick<MediaDescriptionService, 'noteStored'>;
+    },
+  ) {}
+
+  async load(filePath: string): Promise<WorkspaceFileResult> {
+    const target = path.posix.resolve(this.opts.cwd, filePath.trim());
+    let bytes: Buffer;
+    try {
+      bytes = await this.opts.read.readFile(target);
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      const why = errorText(err);
+      return {
+        ok: false,
+        reason:
+          code === 'ENOENT'
+            ? `工作区里没有 ${filePath}。`
+            : code === 'EACCES'
+              ? `${filePath} 不在工作区里，不能发。`
+              : `${filePath} 读不了：${why}`,
+      };
+    }
+    if (bytes.byteLength === 0) return { ok: false, reason: `${filePath} 是空文件，不能发。` };
+    return {
+      ok: true,
+      file: {
+        contentId: await this.opts.library.addFile(bytes),
+        name: stripMentionDelimiters(path.posix.basename(target)),
+        excerpt: excerptOf(bytes),
+      },
+    };
+  }
+
+  /** The file went out as an attachment of this message; a picture is described from now on. */
+  noteSent(contentId: string, messageId: string): void {
+    this.opts.describer.noteStored({ contentId, messageId, created: false });
+  }
+}

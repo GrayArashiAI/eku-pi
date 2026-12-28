@@ -1,0 +1,5 @@
+{
+  "exitCode": 1,
+  "stderr": "ERROR: [BiliBili] BV1FakeVidM1: This video is for premium members only. Use --cookies-from-browser or --cookies for the authentication.\n",
+  "stdout": ""
+}

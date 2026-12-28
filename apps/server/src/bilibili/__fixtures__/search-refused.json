@@ -1,0 +1,15 @@
+{
+  "exitCode": 1,
+  "stderr": "ERROR: Request is blocked by server (captcha wanted)\n",
+  "stdout": {
+    "id": "纸箱猫",
+    "title": "纸箱猫",
+    "_type": "playlist",
+    "entries": [],
+    "webpage_url": "biliwbisearch6:纸箱猫",
+    "original_url": "biliwbisearch6:纸箱猫",
+    "extractor": "BiliWbiSearch",
+    "extractor_key": "BiliWbiSearch",
+    "playlist_count": 0
+  }
+}

@@ -1,0 +1,25 @@
+# Without **/ a pattern only matches at the root of the build context.
+**/node_modules/
+**/dist/
+**/build/
+**/coverage/
+**/*.tsbuildinfo
+
+# Secrets, runtime data and local files stay out of the builder too.
+**/.env
+**/.env.*
+**/data/
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.log
+docker/secrets/
+docker/workspaces/
+local/
+
+.git/
+.github/
+**/.claude/
+**/.impeccable/
+**/.remember/

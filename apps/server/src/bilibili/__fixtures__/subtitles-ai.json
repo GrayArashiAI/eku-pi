@@ -1,0 +1,27 @@
+{
+  "exitCode": 0,
+  "stderr": "",
+  "stdout": {
+    "id": "BV1FakeVidA1",
+    "title": "【手工】用纸箱做一只会摆尾巴的猫",
+    "description": "这期用纸箱和橡皮筋做一只会摆尾巴的猫。",
+    "uploader": "纸箱工坊",
+    "timestamp": 1765000000,
+    "duration": 754.32,
+    "view_count": 123456,
+    "like_count": 9876,
+    "comment_count": 321,
+    "webpage_url": "https://www.bilibili.com/video/BV1FakeVidA1/",
+    "extractor": "BiliBili",
+    "_type": "video",
+    "subtitles": {
+      "danmaku": [{ "ext": "xml", "url": "https://comment.bilibili.com/100000001.xml" }],
+      "ai-zh": [
+        {
+          "ext": "srt",
+          "data": "1\n00:00:00,000 --> 00:00:02,500\n大家好今天做一只纸箱猫\n\n2\n00:00:02,500 --> 00:00:05,000\n先把纸箱剪成两快\n\n"
+        }
+      ]
+    }
+  }
+}

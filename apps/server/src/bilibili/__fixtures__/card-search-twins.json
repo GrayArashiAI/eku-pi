@@ -1,0 +1,52 @@
+{
+  "exitCode": 0,
+  "stderr": "",
+  "stdout": {
+    "id": "猫猫开会",
+    "title": "猫猫开会",
+    "_type": "playlist",
+    "entries": [
+      {
+        "uploader": "喵喵手作",
+        "timestamp": 1764200000,
+        "duration": 45,
+        "view_count": 880,
+        "ie_key": "BiliBili",
+        "id": "BV1FakeCrdB1",
+        "title": "猫猫开会",
+        "_type": "url",
+        "url": "https://www.bilibili.com/video/BV1FakeCrdB1",
+        "__x_forwarded_for_ip": null
+      },
+      {
+        "uploader": "喵喵手作",
+        "timestamp": 1764400000,
+        "duration": 180,
+        "view_count": 3300,
+        "ie_key": "BiliBili",
+        "id": "BV1FakeCrdB3",
+        "title": "猫猫开会（完整版）",
+        "_type": "url",
+        "url": "https://www.bilibili.com/video/BV1FakeCrdB3",
+        "__x_forwarded_for_ip": null
+      },
+      {
+        "uploader": "猫会社",
+        "timestamp": 1764300000,
+        "duration": 45,
+        "view_count": 120,
+        "ie_key": "BiliBili",
+        "id": "BV1FakeCrdB2",
+        "title": "猫猫开会",
+        "_type": "url",
+        "url": "https://www.bilibili.com/video/BV1FakeCrdB2",
+        "__x_forwarded_for_ip": null
+      }
+    ],
+    "webpage_url": "biliwbisearch20:猫猫开会",
+    "original_url": "biliwbisearch20:猫猫开会",
+    "extractor": "BiliWbiSearch",
+    "extractor_key": "BiliWbiSearch",
+    "playlist_count": 3
+  }
+}

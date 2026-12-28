@@ -1,0 +1,21 @@
+{
+  "exitCode": 0,
+  "stderr": "WARNING: [BiliBili] Subtitles are only available when logged in. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies\n",
+  "stdout": {
+    "id": "BV1FakeVidA1",
+    "title": "【手工】用纸箱做一只会摆尾巴的猫",
+    "description": "这期用纸箱和橡皮筋做一只会摆尾巴的猫。",
+    "uploader": "纸箱工坊",
+    "timestamp": 1765000000,
+    "duration": 754.32,
+    "view_count": 123456,
+    "like_count": 9876,
+    "comment_count": 321,
+    "webpage_url": "https://www.bilibili.com/video/BV1FakeVidA1/",
+    "extractor": "BiliBili",
+    "_type": "video",
+    "subtitles": {
+      "danmaku": [{ "ext": "xml", "url": "https://comment.bilibili.com/100000001.xml" }]
+    }
+  }
+}

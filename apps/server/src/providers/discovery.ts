@@ -1,0 +1,262 @@
+import {
+  DEEPSEEK_SEARCH_MODEL,
+  type ModelCategory,
+  type ModelPricing,
+  type ProviderKind,
+  searchServiceOf,
+  type VisionMode,
+} from '@eku-pi/shared';
+import { GoogleGenAI } from '@google/genai';
+import { z } from 'zod';
+import { OPENAI_DEFAULT_BASE_URL } from './default-addresses.js';
+import { isDeepseekApi } from './search/deepseek.js';
+
+export interface DiscoveredModel {
+  modelId: string;
+  displayName: string;
+  category: ModelCategory;
+  visionMode: VisionMode;
+  supportsThinking: boolean;
+  contextWindow: number;
+  /** What the service's list says the model costs. */
+  pricing?: ModelPricing;
+  /** What the list leaves out, so the value above goes by the model's name or a default. */
+  guessed?: readonly GuessedAbility[];
+}
+
+export type GuessedAbility = 'visionMode' | 'supportsThinking' | 'contextWindow';
+
+function guessedOf(
+  category: ModelCategory,
+  stated: Record<GuessedAbility, unknown>,
+): Pick<DiscoveredModel, 'guessed'> {
+  if (category !== 'llm') return {};
+  const guessed = (Object.keys(stated) as GuessedAbility[]).filter((k) => stated[k] === undefined);
+  return guessed.length > 0 ? { guessed } : {};
+}
+
+const UNSUPPORTED_MODEL_RE =
+  /(^|[-_/])(embedding|embed|rerank|moderation|content-safety|safety|guard|shieldgemma|imagen|veo|lyria|nano-banana|flux|dall-e|sdxl|midjourney|sora|tts|aqa|bison|gecko|deep-research|antigravity-preview|computer-use|robotics|realtime)([-_/.]|$)|-image$/i;
+
+export function classifyModelCategory(
+  modelId: string,
+  supportedActions?: readonly string[],
+): ModelCategory {
+  const lower = modelId.toLowerCase();
+  if (lower.includes('decision')) return 'decision';
+  if (lower.includes('transcribe') || lower.includes('whisper')) return 'transcribe';
+  if (UNSUPPORTED_MODEL_RE.test(lower)) {
+    return 'other';
+  }
+  if (
+    supportedActions &&
+    supportedActions.length > 0 &&
+    !supportedActions.includes('generateContent')
+  ) {
+    return 'other';
+  }
+  if (lower.includes('sonar') || lower.endsWith('-search')) {
+    return 'search';
+  }
+  return 'llm';
+}
+
+/** The kinds of model a service may state in its list (`type`), as models.dev names them. */
+const LISTED_TYPE_CATEGORY: ReadonlyMap<string, ModelCategory> = new Map<string, ModelCategory>([
+  ['chat', 'llm'],
+  ['decision', 'decision'],
+  ['transcription', 'transcribe'],
+  ['embedding', 'other'],
+  ['image', 'other'],
+  ['video', 'other'],
+  ['speech', 'other'],
+]);
+
+const listedPriceSchema = z.number().nonnegative().optional().catch(undefined);
+
+/** Text prices in US dollars per million tokens, as OpenCode lists them. */
+const listedCostSchema = z
+  .looseObject({
+    text: z.looseObject({
+      input: z
+        .looseObject({
+          price: listedPriceSchema,
+          cache: z.looseObject({ read: listedPriceSchema }).optional().catch(undefined),
+        })
+        .optional()
+        .catch(undefined),
+      output: z.looseObject({ price: listedPriceSchema }).optional().catch(undefined),
+    }),
+  })
+  .transform(
+    ({ text }): ModelPricing => ({
+      ...(text.input?.price !== undefined ? { inputPerMillionUsd: text.input.price } : {}),
+      ...(text.input?.cache?.read !== undefined
+        ? { cachedInputPerMillionUsd: text.input.cache.read }
+        : {}),
+      ...(text.output?.price !== undefined ? { outputPerMillionUsd: text.output.price } : {}),
+    }),
+  );
+
+/**
+ * A row of an OpenAI-compatible model list. OpenAI itself lists only the ID; the other fields are
+ * what other services add, each in its own form, so one that reads differently counts as absent.
+ */
+const listedModelSchema = z.looseObject({
+  id: z.string().min(1),
+  name: z.string().min(1).optional().catch(undefined),
+  type: z.string().optional().catch(undefined),
+  context_length: z.number().optional().catch(undefined),
+  context_window: z.number().optional().catch(undefined),
+  limit: z.looseObject({ context: z.number() }).optional().catch(undefined),
+  modalities: z
+    .looseObject({ input: z.array(z.string()) })
+    .optional()
+    .catch(undefined),
+  capabilities: z
+    .looseObject({
+      vision: z.boolean().optional().catch(undefined),
+      reasoning: z
+        .union([
+          z.boolean(),
+          z.looseObject({ supported: z.boolean() }).transform((r) => r.supported),
+        ])
+        .optional()
+        .catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+  cost: listedCostSchema.optional().catch(undefined),
+});
+
+/** What an OpenAI-compatible list says about a model; its name decides what the row leaves out. */
+function listedModel(row: z.infer<typeof listedModelSchema>): DiscoveredModel {
+  const category = LISTED_TYPE_CATEGORY.get(row.type ?? '') ?? classifyModelCategory(row.id);
+  const isChat = category === 'llm';
+  const seesImages =
+    row.capabilities?.vision ??
+    row.modalities?.input.some((kind) => kind === 'image' || kind.startsWith('image/'));
+  const reasons =
+    row.capabilities?.reasoning === true || /hy4|r1|thinking|glm-5|o1|o3|o4|reason/i.test(row.id);
+  const contextWindow = row.context_length ?? row.context_window ?? row.limit?.context;
+  return {
+    modelId: row.id,
+    displayName: row.name ?? row.id,
+    category,
+    visionMode: isChat && seesImages ? 'on_demand' : guessVisionMode(row.id, category),
+    supportsThinking: isChat && reasons,
+    contextWindow: contextWindow ?? 128_000,
+    ...(row.cost ? { pricing: row.cost } : {}),
+    ...guessedOf(category, {
+      visionMode: seesImages,
+      supportsThinking: row.capabilities?.reasoning,
+      contextWindow,
+    }),
+  };
+}
+
+function guessVisionMode(modelId: string, category: ModelCategory): VisionMode {
+  if (category !== 'llm') return 'disabled';
+  const lower = modelId.toLowerCase();
+  if (lower.includes('gemini') || lower.includes('gpt-4o') || lower.includes('claude')) {
+    return 'on_demand';
+  }
+  return 'disabled';
+}
+
+/** A search, which has no context window and sees no pictures. */
+function searchModel(modelId: string, displayName: string): DiscoveredModel {
+  return {
+    modelId,
+    displayName,
+    category: 'search',
+    visionMode: 'disabled',
+    supportsThinking: false,
+    contextWindow: 0,
+  };
+}
+
+export async function discoverProviderModels(input: {
+  kind: ProviderKind;
+  apiKey: string;
+  baseUrl?: string | null;
+  modelsUrl?: string | null;
+  extraHeaders?: Record<string, string>;
+  fetchImpl?: typeof fetch;
+}): Promise<DiscoveredModel[]> {
+  if (input.kind === 'google') {
+    const ai = new GoogleGenAI({ apiKey: input.apiKey });
+    const pager = await ai.models.list();
+    const out: DiscoveredModel[] = [];
+    for await (const m of pager) {
+      const rawName = m.name ?? '';
+      const modelId = rawName.startsWith('models/') ? rawName.slice('models/'.length) : rawName;
+      if (!modelId) continue;
+
+      const lower = modelId.toLowerCase();
+      const category = classifyModelCategory(modelId, m.supportedActions);
+      out.push({
+        modelId,
+        displayName: m.displayName ?? modelId,
+        category,
+        visionMode: guessVisionMode(modelId, category),
+        supportsThinking:
+          category === 'llm' &&
+          (Boolean(m.thinking) || lower.includes('gemini-3') || lower.includes('gemini-4')),
+        contextWindow: m.inputTokenLimit ?? 1_000_000,
+        ...guessedOf(category, {
+          visionMode: undefined,
+          supportsThinking: m.thinking,
+          contextWindow: m.inputTokenLimit,
+        }),
+      });
+    }
+    // Google Decisions API model (v1beta/decisions) is not returned by generateContent models.list()
+    if (!out.some((m) => m.modelId === 'gemini-decision-2')) {
+      out.push({
+        modelId: 'gemini-decision-2',
+        displayName: 'Gemini Decision 2',
+        category: 'decision',
+        visionMode: 'disabled',
+        supportsThinking: false,
+        contextWindow: 256_000,
+      });
+    }
+    return out;
+  }
+
+  const service = searchServiceOf(input.kind);
+  if (service) {
+    return [searchModel(service.modelId, `${service.label} 联网搜索`)];
+  }
+
+  // OpenAI-compatible (supports custom modelsUrl for subscription-scoped catalogs)
+  const endpoint =
+    input.modelsUrl?.trim() ||
+    `${(input.baseUrl ?? OPENAI_DEFAULT_BASE_URL).replace(/\/+$/, '')}/models`;
+  const fetchFn = input.fetchImpl ?? fetch;
+
+  const res = await fetchFn(endpoint, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      ...(input.extraHeaders ?? {}),
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Model discovery failed (${res.status}): ${await res.text()}`);
+  }
+
+  const payload: unknown = await res.json();
+  const rows = z.looseObject({ data: z.array(z.unknown()) }).safeParse(payload);
+  if (!rows.success) return [];
+  const listed = rows.data.data.flatMap((raw) => {
+    const row = listedModelSchema.safeParse(raw);
+    return row.success ? [listedModel(row.data)] : [];
+  });
+  // DeepSeek searches with the same key, which its model list does not say.
+  return isDeepseekApi(input.baseUrl ?? null)
+    ? [...listed, searchModel(DEEPSEEK_SEARCH_MODEL, 'DeepSeek 联网搜索')]
+    : listed;
+}

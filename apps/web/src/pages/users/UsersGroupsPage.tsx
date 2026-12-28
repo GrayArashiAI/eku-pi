@@ -1,0 +1,66 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { apiFetch } from '../../api/client.js';
+import type { AccountRow, GroupRow, UserRow } from '../../api/responses.js';
+import { PageHeader } from '../../components/ui/page.js';
+import { SegmentedToggle } from '../../components/ui/toggle.js';
+import { GroupsFrame } from './GroupsFrame.js';
+import { UsersFrame } from './UsersFrame.js';
+import { metByAccount } from './user-view.js';
+
+/** The tab of users and groups whose account was deleted. */
+const NO_ACCOUNT = 'none';
+
+export function UsersGroupsPage() {
+  const [chosenTab, setChosenTab] = useState<string | null>(null);
+
+  const accountsQ = useQuery({
+    queryKey: ['accounts'],
+    queryFn: () => apiFetch<{ accounts: AccountRow[] }>('/api/accounts'),
+  });
+  const usersQ = useQuery({
+    queryKey: ['users'],
+    queryFn: () => apiFetch<{ users: UserRow[] }>('/api/users'),
+  });
+  const groupsQ = useQuery({
+    queryKey: ['groups'],
+    queryFn: () => apiFetch<{ groups: GroupRow[] }>('/api/groups'),
+  });
+
+  const accounts = accountsQ.data?.accounts ?? [];
+  const allUsers = usersQ.data?.users ?? [];
+  const allGroups = groupsQ.data?.groups ?? [];
+  const left = metByAccount(allUsers, allGroups, null);
+  const tabs = [
+    ...accounts.map((a) => ({ value: a.id, label: a.name })),
+    ...(left.users.length > 0 || left.groups.length > 0
+      ? [{ value: NO_ACCOUNT, label: '没有账号' }]
+      : []),
+  ];
+  const tab = tabs.find((t) => t.value === chosenTab)?.value ?? tabs[0]?.value ?? NO_ACCOUNT;
+  const { users, groups } = tab === NO_ACCOUNT ? left : metByAccount(allUsers, allGroups, tab);
+  const loading = accountsQ.isLoading || usersQ.isLoading || groupsQ.isLoading;
+
+  return (
+    <div className="page-stack">
+      <PageHeader
+        title="用户与群组"
+        description="机器人账号遇到过的人和群。在这里改备注名、称呼、管理员身份和群名。"
+      />
+
+      {tabs.length > 1 && (
+        <div className="max-w-full overflow-x-auto">
+          <SegmentedToggle
+            ariaLabel="机器人账号"
+            value={tab}
+            options={tabs}
+            onChange={setChosenTab}
+          />
+        </div>
+      )}
+
+      <UsersFrame key={`users-${tab}`} users={users} loading={loading} />
+      <GroupsFrame key={`groups-${tab}`} groups={groups} loading={loading} />
+    </div>
+  );
+}

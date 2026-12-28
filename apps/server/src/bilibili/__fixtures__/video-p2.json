@@ -1,0 +1,33 @@
+{
+  "exitCode": 0,
+  "stderr": "",
+  "stdout": {
+    "id": "BV1FakeVidA1_p2",
+    "title": "【手工】用纸箱做一只会摆尾巴的猫 p02 上色和收尾",
+    "description": "这期用纸箱和橡皮筋做一只会摆尾巴的猫。\n材料：纸箱、橡皮筋、胶水。",
+    "uploader": "纸箱工坊",
+    "timestamp": 1765000000,
+    "upload_date": "20251206",
+    "duration": 3725,
+    "view_count": 123456,
+    "like_count": 9876,
+    "comment_count": 321,
+    "tags": ["手工", "纸箱", "猫"],
+    "thumbnail": "https://i0.hdslb.com/bfs/archive/fake-cover-a1.jpg",
+    "webpage_url": "https://www.bilibili.com/video/BV1FakeVidA1",
+    "original_url": "https://www.bilibili.com/video/BV1FakeVidA1",
+    "webpage_url_basename": "BV1FakeVidA1",
+    "webpage_url_domain": "bilibili.com",
+    "extractor": "BiliBili",
+    "extractor_key": "BiliBili",
+    "_type": "video",
+    "chapters": null,
+    "subtitles": {
+      "danmaku": [{ "ext": "xml", "url": "https://comment.bilibili.com/100000002.xml" }]
+    },
+    "ext": "mp4",
+    "format_id": "30080+30280",
+    "epoch": 1765100000,
+    "_version": { "version": "2026.12.01", "release_git_head": null, "repository": "yt-dlp/yt-dlp" }
+  }
+}

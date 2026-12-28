@@ -1,0 +1,71 @@
+# syntax=docker/dockerfile:1
+
+FROM node:26-bookworm-slim AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN npm install -g pnpm@12.29.0
+
+FROM base AS builder
+WORKDIR /app
+
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
+COPY apps/sandbox/package.json apps/sandbox/tsconfig.json ./apps/sandbox/
+
+RUN pnpm install --frozen-lockfile --filter @eku-pi/shared --filter @eku-pi/sandbox
+
+COPY packages/shared ./packages/shared
+COPY apps/sandbox ./apps/sandbox
+
+RUN pnpm --filter @eku-pi/shared build \
+ && pnpm --filter @eku-pi/sandbox build
+
+# The Landlock helper, built against the same glibc as the runtime stage.
+FROM node:26-bookworm-slim AS native
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY apps/sandbox/native/landlock-exec.c /src/landlock-exec.c
+RUN mkdir /out && gcc -O2 -Wall -Wextra -Werror -o /out/landlock-exec /src/landlock-exec.c
+
+FROM node:26-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+ENV SANDBOX_PORT=4100
+ENV SANDBOX_HOST=0.0.0.0
+ENV WORKSPACES_DIR=/workspaces
+ENV SANDBOX_HELPER_PATH=/usr/local/libexec/eku/landlock-exec
+
+# A dedicated uid for the daemon and every bash run: uid 1000 is usually the host's first login
+# user, and RLIMIT_NPROC counts every process of a uid on the host.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates git jq iptables util-linux \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 10001 ekusbx \
+ && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home \
+      --shell /usr/sbin/nologin ekusbx \
+ && mkdir -p /workspaces /app/packages/shared /app/apps/sandbox
+
+# Code stays owned by root, so a bash run (uid 10001) cannot replace the daemon.
+# Files from the build context keep the modes they have on the host, where they may be readable
+# by their owner only, so those files get an explicit mode for uid 10001. COPY --chmod would also
+# apply it to a directory it creates, so the directories are made above.
+COPY --from=native --chmod=0755 /out/landlock-exec /usr/local/libexec/eku/landlock-exec
+COPY --from=builder --chmod=0644 /app/package.json /app/pnpm-workspace.yaml ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder --chmod=0644 /app/packages/shared/package.json ./packages/shared/
+COPY --from=builder /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder --chmod=0644 /app/apps/sandbox/package.json ./apps/sandbox/
+COPY --from=builder /app/apps/sandbox/node_modules ./apps/sandbox/node_modules
+COPY --from=builder /app/apps/sandbox/dist ./apps/sandbox/dist
+COPY docker/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/sandbox-entrypoint.sh && chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
+
+EXPOSE 4100
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -fsS --noproxy '*' http://127.0.0.1:4100/health || exit 1
+
+# Starts as root for the firewall and the token copy; the entrypoint drops to uid 10001.
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint.sh"]

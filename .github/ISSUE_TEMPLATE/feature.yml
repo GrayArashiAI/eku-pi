@@ -1,0 +1,25 @@
+name: 功能建议
+description: 想要新功能，或想改变现有做法
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这里是公开的。** 不要贴密钥，也不要贴真实的聊天内容；举例请用编造的对话。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 遇到了什么情况
+      description: 先说现在哪里不方便，不用急着想怎么实现。
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 希望怎样
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现在怎么应付，或考虑过的其他办法

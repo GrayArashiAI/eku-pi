@@ -1,0 +1,40 @@
+{
+  "exitCode": 0,
+  "stderr": "",
+  "stdout": {
+    "id": "纸箱猫的一百种做法",
+    "title": "纸箱猫的一百种做法",
+    "_type": "playlist",
+    "entries": [
+      {
+        "uploader": "纸箱工坊",
+        "timestamp": 1764100000,
+        "duration": 298,
+        "view_count": 12345,
+        "ie_key": "BiliBili",
+        "id": "BV1FakeCrdA2",
+        "title": "纸箱猫的一百种做法（下）",
+        "_type": "url",
+        "url": "https://www.bilibili.com/video/BV1FakeCrdA2",
+        "__x_forwarded_for_ip": null
+      },
+      {
+        "uploader": "纸箱工坊",
+        "timestamp": 1764000000,
+        "duration": 312,
+        "view_count": 45678,
+        "ie_key": "BiliBili",
+        "id": "BV1FakeCrdA1",
+        "title": "纸箱猫的一百种做法",
+        "_type": "url",
+        "url": "https://www.bilibili.com/video/BV1FakeCrdA1",
+        "__x_forwarded_for_ip": null
+      }
+    ],
+    "webpage_url": "biliwbisearch20:纸箱猫的一百种做法",
+    "original_url": "biliwbisearch20:纸箱猫的一百种做法",
+    "extractor": "BiliWbiSearch",
+    "extractor_key": "BiliWbiSearch",
+    "playlist_count": 2
+  }
+}

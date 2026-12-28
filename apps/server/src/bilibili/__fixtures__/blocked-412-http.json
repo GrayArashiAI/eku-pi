@@ -1,0 +1,5 @@
+{
+  "exitCode": 1,
+  "stderr": "ERROR: [BiliBili] BV1FakeVidA1: Unable to download webpage: HTTP Error 412: Precondition Failed (caused by <HTTPError 412: Precondition Failed>)\n",
+  "stdout": ""
+}
