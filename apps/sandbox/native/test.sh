@@ -318,8 +318,9 @@ bomb_run() {
   fi
 }
 
+# exec, because the tree may have taken every process by then, and bash tries a fork again for 15 s.
 bomb_run "a fork tree in new process groups ends with the run" 0 \
-  /bin/bash -c "perl $BOMB_MARKER.pl & sleep 1; echo main-done"
+  /bin/bash -c "perl $BOMB_MARKER.pl & exec sleep 1"
 bomb_run "SIGTERM ends a fork tree in new process groups" 1 /usr/bin/perl "$BOMB_MARKER.pl"
 
 if [ "$FAILURES" -ne 0 ]; then
