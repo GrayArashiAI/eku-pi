@@ -102,7 +102,9 @@ grep ^LOCAL_ADMIN_PASSWORD= .env
 
 然后在这台主机上打开 `http://localhost:3000`。主机在远处时，先在自己的电脑上运行 `ssh -L 3000:127.0.0.1:3000 <用户>@<主机>`，再打开同一个地址。登录密码是 `.env` 里的 `LOCAL_ADMIN_PASSWORD`。登录后，「运行总览」会列出还没做完的配置。
 
-`.env` 里的 `EKU_MASTER_KEY` 用来加密保存的密钥，请另外备份一份。每一步的说明、HTTPS、单点登录和常见问题都在[部署文档](./docs/deploy.md)里。
+**长期使用时，推荐改用 OIDC 单点登录**，后台能从公网访问时更应该这样做。登录交给你的身份提供方（例如 Keycloak、Authentik、Pocket ID），可以用上它的两步验证或通行密钥，别人也没有密码可以猜。设置方法见[用 OIDC 登录](./docs/deploy.md#用-oidc-登录)。
+
+`.env` 里的 `EKU_MASTER_KEY` 用来加密保存的密钥，请另外备份一份。每一步的说明、HTTPS 和常见问题都在[部署文档](./docs/deploy.md)里。
 
 ### 2. 添加模型
 

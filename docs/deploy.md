@@ -113,7 +113,7 @@ ssh -L 3000:127.0.0.1:3000 <用户>@<主机>
 
 ## 用 OIDC 登录
 
-已经有身份提供方时，可以用 OIDC 代替密码：
+长期使用时推荐用 OIDC 代替密码，后台能从公网访问时更应该这样做。你需要有一个身份提供方，例如 Keycloak、Authentik 或 Pocket ID。
 
 1. 在提供方创建一个客户端，回调地址填 `<PUBLIC_ORIGIN>/api/auth/oidc/callback`。提供方要支持 Discovery 和 PKCE `S256`。
 2. 在 `.env` 里设置 `AUTH_MODE=oidc`，填写 `OIDC_ISSUER`、`OIDC_CLIENT_ID`，有密钥时再填 `OIDC_CLIENT_SECRET`。
