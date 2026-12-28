@@ -206,6 +206,56 @@ describe('local login', () => {
     expect(JSON.stringify(logs)).not.toContain('wrong-');
   });
 
+  it('counts a browser that has logged in before apart from its address', async () => {
+    const { app } = await access({}, () => '172.18.0.1');
+    const first = await login(app, TEST_ADMIN_PASSWORD);
+    const mark = first.headers.getSetCookie().find((v) => v.startsWith('eku_pi_known_browser='));
+    expect(mark).toMatch(/; Path=\/api\/auth\/login; HttpOnly; SameSite=Strict$/);
+    expect(mark).toContain('; Max-Age=34560000;');
+    const cookie = mark?.split(';')[0] ?? '';
+
+    // It is no login by itself.
+    expect((await app.request('/api/settings', { headers: { cookie } })).status).toBe(401);
+
+    for (let i = 0; i < 5; i++) await login(app, 'guess');
+    expect((await login(app, TEST_ADMIN_PASSWORD)).status).toBe(429);
+    const again = await login(app, TEST_ADMIN_PASSWORD, { cookie });
+    expect(again.status).toBe(200);
+    // The browser keeps its id, and its success does not end the wait of the others.
+    expect(again.headers.getSetCookie().map((v) => v.split(';')[0])).toContain(cookie);
+    expect((await login(app, TEST_ADMIN_PASSWORD)).status).toBe(429);
+
+    for (let i = 0; i < 5; i++) {
+      expect((await login(app, 'guess', { cookie })).status).toBe(401);
+    }
+    expect((await login(app, TEST_ADMIN_PASSWORD, { cookie })).status).toBe(429);
+  });
+
+  it('takes a made-up mark, or one from before a password change, for an unknown browser', async () => {
+    const markOf = async (app: App, password: string) =>
+      (await login(app, password)).headers
+        .getSetCookie()
+        .map((v) => v.split(';')[0] ?? '')
+        .find((v) => v.startsWith('eku_pi_known_browser=')) ?? '';
+    const before = await access({ configEnv: { LOCAL_ADMIN_PASSWORD: 'an-older-password' } });
+    const old = await markOf(before.app, 'an-older-password');
+    const { app } = await access();
+    const own = await markOf(app, TEST_ADMIN_PASSWORD);
+    const signature = own.split('.')[1];
+
+    for (let i = 0; i < 5; i++) await login(app, 'guess');
+    for (const cookie of [
+      old,
+      `eku_pi_known_browser=another.${signature}`,
+      'eku_pi_known_browser=another.',
+      'eku_pi_known_browser=another',
+      'eku_pi_known_browser=',
+    ]) {
+      expect((await login(app, TEST_ADMIN_PASSWORD, { cookie })).status, cookie).toBe(429);
+    }
+    expect((await login(app, TEST_ADMIN_PASSWORD, { cookie: own })).status).toBe(200);
+  });
+
   it('refuses a login body over 16 KB', async () => {
     const { app } = await access();
     const body = (size: number) => ({

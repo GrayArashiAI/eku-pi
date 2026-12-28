@@ -14,6 +14,11 @@ import { isLoopbackAddress, isLoopbackHostHeader } from './loopback.js';
 
 export const SESSION_COOKIE_NAME = 'eku_pi_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const KNOWN_BROWSER_COOKIE_NAME = 'eku_pi_known_browser';
+/** The only request that reads it. */
+const KNOWN_BROWSER_COOKIE_PATH = '/api/auth/login';
+/** The longest that browsers keep a cookie. */
+const KNOWN_BROWSER_TTL_SECONDS = 400 * 24 * 60 * 60;
 const OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
 /** A provider that accepts a connection but never answers would leave the browser on a blank page. */
 const OIDC_REQUEST_TIMEOUT_MS = 10_000;
@@ -45,7 +50,7 @@ export class OidcAccountRefusedError extends Error {
 
 export type LocalLoginResult =
   | { ok: true; token: string }
-  /** `failures` counts this address's wrong passwords in a row; 0 when local login is off. */
+  /** `failures` counts this source's wrong passwords in a row; 0 when local login is off. */
   | { ok: false; reason: 'wrong'; failures: number }
   | { ok: false; reason: 'blocked'; retryAfterSeconds: number };
 
@@ -309,19 +314,49 @@ export class AuthService {
     return this.createSession({ subject: sub, displayName });
   }
 
-  /** `address` is the socket address; a forwarded one is the client's own claim. */
-  loginLocal(password: string, address: string | undefined): LocalLoginResult {
+  /**
+   * `address` is the socket address; a forwarded one is the client's own claim. A browser that
+   * `knownBrowser` names is counted apart from its address.
+   */
+  loginLocal(
+    password: string,
+    address: string | undefined,
+    browserId: string | null = null,
+  ): LocalLoginResult {
     if (this.config.authMode !== 'local') return { ok: false, reason: 'wrong', failures: 0 };
-    const key = address ?? 'unknown';
-    const retryAfterSeconds = this.backoff.retryAfterSeconds(key);
+    const source = browserId === null ? (address ?? 'unknown') : `browser:${browserId}`;
+    const retryAfterSeconds = this.backoff.retryAfterSeconds(source);
     if (retryAfterSeconds > 0) return { ok: false, reason: 'blocked', retryAfterSeconds };
     const expected = this.config.localAdminPassword;
     if (!expected || !timingSafeEquals(password, expected)) {
-      return { ok: false, reason: 'wrong', failures: this.backoff.recordFailure(key) };
+      return { ok: false, reason: 'wrong', failures: this.backoff.recordFailure(source) };
     }
-    this.backoff.reset(key);
+    this.backoff.reset(source);
     const token = this.createSession({ subject: 'local-admin', displayName: '管理员' });
     return { ok: true, token };
+  }
+
+  /** The id of a browser that has logged in with the current password, null for any other. */
+  knownBrowser(c: Context): string | null {
+    const [id, signature] = (getCookie(c, KNOWN_BROWSER_COOKIE_NAME) ?? '').split('.');
+    if (!id || !signature) return null;
+    return timingSafeEquals(signature, this.sign(`browser:${id}`)) ? id : null;
+  }
+
+  /**
+   * Behind a reverse proxy every visitor has the same address. A browser that has logged in before
+   * therefore gets a mark, so that a stranger's wrong passwords do not keep it out. The mark is no
+   * login: it only gives the browser a count of its own, which a stolen one is bound by too.
+   */
+  rememberBrowser(c: Context, knownId: string | null): void {
+    const id = knownId ?? crypto.randomBytes(16).toString('base64url');
+    setCookie(c, KNOWN_BROWSER_COOKIE_NAME, `${id}.${this.sign(`browser:${id}`)}`, {
+      httpOnly: true,
+      sameSite: 'Strict',
+      secure: this.secureCookies(),
+      path: KNOWN_BROWSER_COOKIE_PATH,
+      maxAge: KNOWN_BROWSER_TTL_SECONDS,
+    });
   }
 
   /**
@@ -329,9 +364,14 @@ export class AuthService {
    * holds no usable login.
    */
   private storedSessionId(token: string): string {
+    return this.sign(token);
+  }
+
+  /** Holds until the master key or the login settings change. */
+  private sign(text: string): string {
     return crypto
       .createHmac('sha256', this.config.masterKey)
-      .update(`${this.fingerprint}:${token}`, 'utf8')
+      .update(`${this.fingerprint}:${text}`, 'utf8')
       .digest('base64url');
   }
 

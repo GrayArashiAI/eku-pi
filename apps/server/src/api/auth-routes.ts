@@ -37,7 +37,8 @@ export function registerAuthRoutes(app: Hono, deps: AuthRouteDeps): void {
   app.post('/api/auth/login', async (c) => {
     const body = z.strictObject({ password: z.string().min(1) }).parse(await readJson(c));
     const address = deps.getRemoteAddress?.(c);
-    const login = deps.auth.loginLocal(body.password, address);
+    const browserId = deps.auth.knownBrowser(c);
+    const login = deps.auth.loginLocal(body.password, address, browserId);
     if (!login.ok) {
       if (login.reason === 'blocked') {
         c.header('Retry-After', String(login.retryAfterSeconds));
@@ -49,6 +50,7 @@ export function registerAuthRoutes(app: Hono, deps: AuthRouteDeps): void {
       return c.json({ error: '管理员密码错误或当前未启用本地登录模式' }, 401);
     }
     deps.auth.setSessionCookie(c, login.token);
+    deps.auth.rememberBrowser(c, browserId);
     return c.json({ ok: true });
   });
 
