@@ -626,14 +626,6 @@ describe('keeping quiet', () => {
     expect(h.snapshot(result.snapshotId).uncalledSendAnomaly).toBe(false);
   });
 
-  it('still records text that a turn ended with and never sent', async () => {
-    const h = setup({ providers: [{ id: 'prvA', script: [{ text: '在的' }] }], main: ['prvA'] });
-    const result = await h.manager.runTurn(h.turnInput());
-
-    expect(result.outcome).toBe('completed');
-    expect(h.snapshot(result.snapshotId).uncalledSendAnomaly).toBe(true);
-  });
-
   it('lets her answer the owner in text alone', async () => {
     const h = setup({ providers: [{ id: 'prvA', script: [{ text: '在的' }] }], main: ['prvA'] });
     const result = await h.manager.runTurn({
@@ -645,6 +637,7 @@ describe('keeping quiet', () => {
     });
 
     expect(result.outcome).toBe('completed');
+    expect(h.requests('prvA')).toHaveLength(1);
     expect(h.requests('prvA').map(toolChoice)).not.toContain('required');
     const snapshot = h.snapshot(result.snapshotId);
     expect(snapshot).toMatchObject({ triggerType: 'owner', uncalledSendAnomaly: false });
@@ -994,7 +987,7 @@ describe('stored session with a changed prompt', () => {
     await h.manager.runTurn(h.turnInput('改设定之后'));
     const request = h.requests('prvA')[1];
     expect(request?.systemMessages).toHaveLength(1);
-    expect(request?.systemSections.preamble).toMatch(/^你是改过设定的小助手。/);
+    expect(request?.systemSections.preamble).toContain('\n\n你是改过设定的小助手。');
     expect(userCount(request)).toBe(1);
     expect(h.entity().activePiSessionPath).not.toBe(oldFile);
     expect(memory.calls).toHaveLength(1);

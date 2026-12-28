@@ -46,7 +46,8 @@ export type TurnBlockPart =
   | { kind: 'output'; steps: TranscriptStep[] }
   /** A change of what the requests carry or run with. */
   | { kind: 'setup'; steps: TranscriptStep[] }
-  /** A failed attempt that got further than its request, which later requests leave out. */
+  /** What later requests leave out: a failed attempt that got further than its request, or text
+   * that was never sent. */
   | { kind: 'dropped'; steps: TranscriptStep[] };
 
 function partKindOf(step: TranscriptStep): Exclude<TurnBlockPart['kind'], 'dropped'> {

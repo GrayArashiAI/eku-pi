@@ -19,6 +19,7 @@ import {
   withMediaPendingNote,
 } from './gateway/turn-input.js';
 import type { TriggerRef } from './gateway/types.js';
+import { unsentNote } from './gateway/unsent-note.js';
 import { MediaFiles } from './media/media-files.js';
 import { FileMediaStore } from './media/store.js';
 import type { VisibleMediaRef } from './media/turn-media.js';
@@ -27,7 +28,12 @@ import { renderKnownMemoryLine, renderRecalledMemories, type TurnMemory } from '
 import { createSandboxBashTool } from './pi/bash-tool.js';
 import { ChatCompactionHandler } from './pi/compaction.js';
 import { createEntityReadTool, createEntityWriteTool } from './pi/file-tools.js';
-import { buildChatSystemPrompt, PROTOCOL_FIXED_PROMPT, REPLY_PROMPT } from './pi/prompt-builder.js';
+import {
+  buildChatSystemPrompt,
+  PROTOCOL_FIXED_PROMPT,
+  REPLY_PROMPT,
+  SPEAK_PROMPT,
+} from './pi/prompt-builder.js';
 import { MODEL_SECTION_TEXT } from './pi/session-prompt.js';
 import { NO_VISION_TOOL_NOTE } from './pi/turn-images.js';
 import { pictureLabel } from './pi/turn-pictures.js';
@@ -91,6 +97,7 @@ function noteTexts(): Visible[] {
     { source: 'MEDIA_PENDING_NOTE', text: MEDIA_PENDING_NOTE },
     { source: 'STICKER_NOTE', text: STICKER_NOTE },
     { source: 'omittedNote', text: omittedNote(3) },
+    { source: 'unsentNote', text: unsentNote('x') },
     { source: 'NO_VISION_TOOL_NOTE', text: NO_VISION_TOOL_NOTE },
     { source: 'WAKEUP_ONLY_NOTE', text: WAKEUP_ONLY_NOTE },
     { source: 'WAKEUP_COMBINED_NOTE', text: WAKEUP_COMBINED_NOTE },
@@ -158,6 +165,7 @@ function noteTexts(): Visible[] {
 /** The parts of the system prompt this server writes; the persona's own text is the owner's. */
 function systemPromptTexts(): Visible[] {
   const out: Visible[] = [
+    { source: 'SPEAK_PROMPT', text: SPEAK_PROMPT },
     { source: 'PROTOCOL_FIXED_PROMPT', text: PROTOCOL_FIXED_PROMPT },
     { source: 'REPLY_PROMPT', text: REPLY_PROMPT },
     { source: 'MODEL_SECTION_TEXT', text: MODEL_SECTION_TEXT },

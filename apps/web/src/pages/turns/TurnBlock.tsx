@@ -1,6 +1,6 @@
 import type { TranscriptItem, TranscriptStep, TranscriptTurn, TriggerType } from '@eku-pi/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Braces, RotateCcw } from 'lucide-react';
+import { Braces, MessageSquareOff, RotateCcw } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { TurnDetailResponse } from '../../api/responses.js';
@@ -79,14 +79,16 @@ function TurnFooter({ turn }: { turn: TranscriptTurn }) {
   );
 }
 
-/** A failed attempt in one line, which opens to all of it. */
+/** An attempt that later requests leave out, in one line, which opens to all of it. */
 function DroppedPart({ steps }: { steps: readonly TranscriptStep[] }) {
   const failure = steps.find((s) => s.kind === 'failure');
+  // Without a failure it is an answer in plain text, which never reached the chat.
+  const unsent = failure ? undefined : steps.findLast((s) => s.kind === 'text');
   return (
     <StepRow
-      icon={RotateCcw}
-      title="失败"
-      summary={oneLine(failure?.message ?? '之后的请求里不再包含')}
+      icon={unsent ? MessageSquareOff : RotateCcw}
+      title={unsent ? '未发送' : '失败'}
+      summary={oneLine(unsent?.text ?? failure?.message ?? '之后的请求里不再包含')}
       newest={useIsNewest(steps)}
       reveal={useRevealIn(steps)}
     >

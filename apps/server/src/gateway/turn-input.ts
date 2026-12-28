@@ -110,7 +110,7 @@ export function buildTurnNote(input: {
   if (input.stickerTarget) notes.push(STICKER_NOTE);
   if (input.mediaPending) notes.push(MEDIA_PENDING_NOTE);
   if (input.omitted > 0 && !input.isFirstDelivery) notes.push(omittedNote(input.omitted));
-  return `<turn_note>${notes.join('\n')}</turn_note>`;
+  return noteOf(notes);
 }
 
 /**
@@ -119,13 +119,26 @@ export function buildTurnNote(input: {
  * note that has the line already is returned as it is.
  */
 export function withMediaPendingNote(turnNote: string): string {
-  const body = /^<turn_note>([\s\S]*)<\/turn_note>$/.exec(turnNote)?.[1];
-  if (body === undefined) throw new Error('Not a turn note');
-  const notes = body.split('\n');
+  const notes = noteLines(turnNote);
   if (notes.includes(MEDIA_PENDING_NOTE)) return turnNote;
   const omitted = notes.findIndex((n) => n.startsWith(OMITTED_TAG));
   notes.splice(omitted === -1 ? notes.length : omitted, 0, MEDIA_PENDING_NOTE);
-  return `<turn_note>${notes.join('\n')}</turn_note>`;
+  return noteOf(notes);
+}
+
+/** A note of buildTurnNote with one more line at its end. */
+export function addNoteLine(turnNote: string, line: string): string {
+  return noteOf([...noteLines(turnNote), line]);
+}
+
+function noteLines(turnNote: string): string[] {
+  const body = /^<turn_note>([\s\S]*)<\/turn_note>$/.exec(turnNote)?.[1];
+  if (body === undefined) throw new Error('Not a turn note');
+  return body.split('\n');
+}
+
+function noteOf(lines: readonly string[]): string {
+  return `<turn_note>${lines.join('\n')}</turn_note>`;
 }
 
 export interface BuildTurnBatchInput {

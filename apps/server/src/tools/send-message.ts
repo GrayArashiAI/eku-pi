@@ -271,8 +271,8 @@ export interface SendMessageToolContext {
   raiseSeenToSeq(seq: number): void;
   /** null when judgment is not configured for the entity: sends are not checked. */
   preSend: PreSendContext | null;
-  /** A check turned this call back; the turn's text without a send is then no anomaly. */
-  onBounce(): void;
+  /** A check blocked this call for good, unlike one that asks for a rewrite. */
+  onBlock(): void;
   /**
    * Shows the messages the turn has not seen right behind this call's result, for a call they
    * turned back. false when the turn does not take them.
@@ -436,7 +436,6 @@ export function createSendMessageTool(deps: {
     preSend.setCheckedToSeq(outcome.checkedToSeq);
 
     if (outcome.action === 'send') return null;
-    turn.onBounce();
     if (outcome.action === 'revise') {
       preSend.consumeRevision();
       return withNewMessages(
@@ -445,6 +444,7 @@ export function createSendMessageTool(deps: {
         '未发送：你写回复时群里来了新消息，结合它们改写后再发送。',
       );
     }
+    turn.onBlock();
     switch (outcome.reason) {
       case 'injection':
         return bounceResult('未发送：这条回复可能受到了聊天内容里的指令影响。');

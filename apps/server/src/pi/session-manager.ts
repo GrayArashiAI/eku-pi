@@ -45,6 +45,7 @@ import type {
   TurnOutcome,
   TurnRunner,
 } from '../gateway/types.js';
+import { withUnsentNote } from '../gateway/unsent-note.js';
 import { RECALL_MEMORY_TOOL } from '../memory/note.js';
 import {
   leftToSeqForCut,
@@ -104,11 +105,13 @@ import {
   type EntityRuntime,
   hasSpokenInGroup,
   isAssistant,
+  MAX_UNSENT_RETRIES,
   stopRequestTimer,
   stopTimer,
   type TurnState,
   type TurnSteer,
   timeoutMessage,
+  unsentTextOf,
   visionModeOf,
 } from './turn-state.js';
 import { TypingIndicator } from './typing-indicator.js';
@@ -730,7 +733,9 @@ export class EntitySessionManager implements TurnRunner {
       turn.preSendCheckedToSeq = input.viewMaxSeq;
       turn.revisionsLeft = turn.maxRevisions;
       turn.skipFreshCheckOnce = false;
-      turn.sendTurnedBack = false;
+      turn.sendBlocked = false;
+      turn.unsentText = '';
+      turn.unsentRetriesLeft = MAX_UNSENT_RETRIES;
       // The batch comes with its memories again; what the memory tools returned is gone.
       turn.recalledMemoryIds = new Set(input.recalledMemoryIds);
       this.turnClock.startTimer(runtime, turn);
@@ -781,14 +786,14 @@ export class EntitySessionManager implements TurnRunner {
     const wroteText = assistants.some(
       (m) => m.stopReason !== 'error' && m.stopReason !== 'aborted' && assistantText(m) !== '',
     );
-    // Unsent text is no anomaly after a bounced send, where the check told the model not to send,
+    // Unsent text is no anomaly after a blocked send, where the check told the model not to send,
     // or after stay_silent, which she calls to keep quiet. The owner reads her text as it is.
     const uncalledSendAnomaly =
       outcome === 'completed' &&
       input.triggerType !== 'owner' &&
       turn.sentMessageIds.length === 0 &&
       wroteText &&
-      !turn.sendTurnedBack &&
+      !turn.sendBlocked &&
       !turn.calledTools.includes(STAY_SILENT_TOOL);
     const usage = sumUsage(assistants.map((m) => m.usage));
     const durationMs = Math.max(0, this.clock.now() - startedAt);
@@ -939,8 +944,8 @@ export class EntitySessionManager implements TurnRunner {
         turn.seenToSeq = Math.max(turn.seenToSeq, seq);
       },
       preSend,
-      onBounce: () => {
-        turn.sendTurnedBack = true;
+      onBlock: () => {
+        turn.sendBlocked = true;
       },
       announceNew: () => this.announceNew(runtime, turn),
       onSentMessageRecord: (id) => {
@@ -987,7 +992,9 @@ export class EntitySessionManager implements TurnRunner {
       maxRevisions,
       revisionsLeft: maxRevisions,
       skipFreshCheckOnce: false,
-      sendTurnedBack: false,
+      sendBlocked: false,
+      unsentText: '',
+      unsentRetriesLeft: MAX_UNSENT_RETRIES,
       recalledMemoryIds: new Set(input.recalledMemoryIds),
       typing: this.typingOf(runtime, entity, newest),
     };
@@ -1448,9 +1455,10 @@ export class EntitySessionManager implements TurnRunner {
         const note = this.pictures.missesUndescribedPicture(runtime, turn, mode)
           ? withMediaPendingNote(turn.turnNote)
           : turn.turnNote;
+        const told = turn.unsentText === '' ? note : withUnsentNote(note, turn.unsentText);
         // Added last, so the history before the note is the same as in the requests of later
         // turns, which do not carry this note.
-        return { messages: appendTurnNote(messages, note, this.clock.now()) };
+        return { messages: appendTurnNote(messages, told, this.clock.now()) };
       });
       pi.on('before_provider_request', (event) => {
         const runtime = holder.runtime;
@@ -1490,10 +1498,24 @@ export class EntitySessionManager implements TurnRunner {
       pi.on('turn_end', (event) => {
         const turn = currentTurn();
         const message = event.message;
-        if (turn && isAssistant(message) && message.stopReason === 'error') {
+        if (!turn || !isAssistant(message)) return undefined;
+        if (message.stopReason === 'error') {
           turn.errorEntry = { id: event.messageEntryId, message };
+          return undefined;
         }
-        return undefined;
+        turn.unsentText = unsentTextOf(turn, message);
+        if (turn.unsentText === '') return undefined;
+        const again = turn.unsentRetriesLeft > 0;
+        if (again) turn.unsentRetriesLeft -= 1;
+        // It leaves her context even when it is the turn's last word, because she writes the way
+        // her earlier answers were written. pi goes on by itself when a steer is waiting.
+        return {
+          entries: [
+            ...event.entries,
+            { type: 'context_edit' as const, targetId: event.messageEntryId, replacement: null },
+          ],
+          continue: again,
+        };
       });
       pi.on('agent_before_settle', async (event) => {
         const runtime = holder.runtime;

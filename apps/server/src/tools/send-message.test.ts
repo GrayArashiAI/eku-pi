@@ -547,7 +547,7 @@ describe('send_message pre-send check', () => {
   ) {
     const calls: PreSendCheckInput[] = [];
     const state = { checked: trigger.seq, revisionsLeft: o.maxRevisions ?? 1, skip: false };
-    let bounces = 0;
+    let blocks = 0;
     const preSend: PreSendContext = {
       check: async (input) => {
         calls.push(input);
@@ -573,13 +573,13 @@ describe('send_message pre-send check', () => {
     h.setCtx(
       h.makeCtx(h.view1, trigger, {
         preSend,
-        onBounce: () => {
-          bounces += 1;
+        onBlock: () => {
+          blocks += 1;
         },
         ...o.ctx,
       }),
     );
-    return { calls, state, bounces: () => bounces };
+    return { calls, state, blocks: () => blocks };
   }
 
   it('checks only when messages arrived after both the seen and the checked seq', async () => {
@@ -641,7 +641,7 @@ describe('send_message pre-send check', () => {
     expect(text(aborted)).toContain('本轮已中止');
     expect(h.adapter.outbound).toHaveLength(1);
     expect(t.calls).toHaveLength(2);
-    expect(t.bounces()).toBe(0);
+    expect(t.blocks()).toBe(0);
   });
 
   it('asks only injection right after the last rewrite, then checks split sends without revise', async () => {
@@ -698,7 +698,7 @@ describe('send_message pre-send check', () => {
     expect(t.calls[1]?.checkedToSeq).toBe(first.seq);
     expect(h.adapter.outbound.map((o) => o.request.text)).toEqual(['3080 的话更新驱动试试']);
     expect(h.seenToSeq()).toBe(retract.seq);
-    expect(t.bounces()).toBe(2);
+    expect(t.blocks()).toBe(1);
   });
 
   it('asks injection on every send of a non-operator turn and blocks with its own text', async () => {

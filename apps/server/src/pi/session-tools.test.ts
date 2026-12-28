@@ -424,7 +424,7 @@ describe('schedule_wakeup', () => {
       providers: [
         {
           id: 'prvA',
-          script: [create('提醒大家开黑'), { text: '定好了' }, create('问阿光'), { text: '好' }],
+          script: [create('提醒大家开黑'), sendCall('定好了'), create('问阿光'), sendCall('好')],
         },
       ],
       main: ['prvA'],

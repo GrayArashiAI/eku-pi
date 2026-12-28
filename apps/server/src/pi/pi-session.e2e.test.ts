@@ -411,7 +411,7 @@ function setupWorld(script: FakeLLMResponsePlan[]) {
 }
 
 describe('pi session end to end: tools and the mock adapter', () => {
-  it('runs three turns: write and send, silent text, and a media resend', async () => {
+  it('runs three turns: write and send, unsent text, and a media resend', async () => {
     const w = setupWorld([
       {
         toolCalls: [
@@ -426,6 +426,8 @@ describe('pi session end to end: tools and the mock adapter', () => {
           },
         ],
       },
+      { text: '我在心里嘀咕一句不发出去' },
+      { text: '我在心里嘀咕一句不发出去' },
       { text: '我在心里嘀咕一句不发出去' },
       {
         toolCalls: [

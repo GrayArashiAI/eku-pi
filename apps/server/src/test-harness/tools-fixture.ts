@@ -161,7 +161,7 @@ export function setup() {
         seen = Math.max(seen, seq);
       },
       preSend: null,
-      onBounce: () => {},
+      onBlock: () => {},
       announceNew: async () => false,
       onSentMessageRecord: () => {},
       onUnclearSend: () => {},

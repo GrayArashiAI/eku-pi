@@ -110,6 +110,30 @@ describe('steering', () => {
     ]);
   });
 
+  it('says with the steer that the text before it was never sent', async () => {
+    const answer = deferred();
+    const h = setup({
+      providers: [
+        { id: 'prvA', script: [{ text: '十点关门', waitFor: answer.promise }, sendCall('十点')] },
+      ],
+      main: ['prvA'],
+    });
+    const input = h.turnInput('几点关门');
+    const running = h.manager.runTurn(input);
+    await h.fake('prvA').waitForRequests(1);
+    await h.manager.steer(h.world.entityId, steerOf(h.turnInput('在吗'), input));
+    answer.resolve();
+    await running;
+
+    const second = h.requests('prvA')[1];
+    expect(second?.messages.map((m) => m.role)).toEqual(['user', 'user']);
+    expect(messageText(second?.messages[1])).toContain('在吗');
+    expect(messageText(second?.messages[1])).toMatch(
+      /【被叫】又有人叫你\n【没发出去】你刚才写的「十点关门」[^\n]*<\/turn_note>$/,
+    );
+    expect(h.adapter.outbound.map((o) => o.request.text)).toEqual(['十点']);
+  });
+
   it('tells what the model has of the chat while a turn runs', async () => {
     const sessionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eku-pi-sessions-'));
     cleanups.push(() => fs.rmSync(sessionsDir, { recursive: true, force: true }));

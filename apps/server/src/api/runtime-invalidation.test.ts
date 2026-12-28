@@ -80,7 +80,7 @@ describe('turns and runtime invalidation', () => {
     // the new one, and the batch carries the earlier chat as context.
     const second = fake.capturedRequests[1];
     expect(second?.systemMessages).toHaveLength(1);
-    expect(second?.systemSections.preamble).toMatch(/^你是改过设定的小助手。/);
+    expect(second?.systemSections.preamble).toContain('\n\n你是改过设定的小助手。');
     const users = second?.messages.filter((m) => m.role === 'user') ?? [];
     expect(users).toHaveLength(1);
     const batch = JSON.stringify(users[0]?.content);

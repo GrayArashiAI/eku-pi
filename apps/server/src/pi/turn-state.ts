@@ -21,12 +21,16 @@ import type { SendMessageOffer, SendMessageToolContext } from '../tools/send-mes
 import type { TimerHandle } from '../util/clock.js';
 import type { GoogleSearch } from './google-search.js';
 import type { ConversationScope } from './hooks.js';
+import { assistantText } from './one-shot.js';
 import { effectiveVisionMode } from './provider-registration.js';
 import { userMessageText } from './turn-images.js';
 import type { TypingIndicator } from './typing-indicator.js';
 
 /** Limit of one main model request. */
 export const MAIN_REQUEST_TIMEOUT_MS = 180_000;
+
+/** How often a turn asks her again after an answer she did not send. */
+export const MAX_UNSENT_RETRIES = 2;
 
 /** A message the gateway steered into the turn, in the order pi delivers them. */
 export interface TurnSteer {
@@ -131,8 +135,15 @@ export interface TurnState {
   revisionsLeft: number;
   /** Set by the last allowed rewrite: the next send skips the fresh-message questions. */
   skipFreshCheckOnce: boolean;
-  /** Whether the pre-send check turned a send back. */
-  sendTurnedBack: boolean;
+  /** The pre-send check blocked a send, so she was told not to say it. */
+  sendBlocked: boolean;
+  /**
+   * What the last answer said without a tool call, so nobody in the chat saw it; '' when it called
+   * one. The next request says so.
+   */
+  unsentText: string;
+  /** How often the turn may still ask her again after such an answer. */
+  unsentRetriesLeft: number;
   /** Memory ids in her context from this turn: the batch's, recall_memory's and remember's. */
   recalledMemoryIds: Set<string>;
   /** null in a group, and in a turn that answers no message. */
@@ -180,6 +191,18 @@ export interface EntityRuntime {
 
 export function isAssistant(message: AgentMessage): message is AssistantMessage {
   return message.role === 'assistant';
+}
+
+/**
+ * The text of an answer that called no tool, which nobody in the chat sees; '' when nothing is
+ * wrong with it. The owner reads her text as it is, and after a blocked send she was told not to
+ * speak.
+ */
+export function unsentTextOf(turn: TurnState, message: AssistantMessage): string {
+  if (turn.input.triggerType === 'owner' || turn.sendBlocked) return '';
+  if (message.stopReason !== 'stop' || message.content.some((c) => c.type === 'toolCall'))
+    return '';
+  return assistantText(message);
 }
 
 export function visionModeOf(step: UsableStep): VisionMode {
