@@ -77,9 +77,18 @@ jobs:
       - run: sudo bash apps/sandbox/native/test.sh
 
   docker:
-    name: Docker images
-    runs-on: ubuntu-24.04
+    # The rule for main names the check of the first one.
+    name: Docker images${{ matrix.suffix }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suffix: "", runner: ubuntu-24.04 }
+          - { suffix: " (ARM64)", runner: ubuntu-24.04-arm }
+    env:
+      COMPOSE_FILE: compose.yaml:compose.build.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

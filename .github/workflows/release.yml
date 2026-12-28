@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/grayarashiai
+
+jobs:
+  check:
+    name: Versions agree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [ "$(jq -r .version package.json)" = "$version" ] || { echo "package.json has another version"; exit 1; }
+          [ "$(grep -cF "\${EKU_VERSION:-${version%.*}}" compose.yaml)" = 2 ] || { echo "compose.yaml pulls another version"; exit 1; }
+          grep -qF "## $version（" CHANGELOG.md || { echo "CHANGELOG.md does not describe it"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag is not on main"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.image.name }} for ${{ matrix.platform.arch }}
+    needs: check
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image:
+          - { name: eku-pi, dockerfile: docker/Dockerfile.app }
+          - { name: eku-pi-sandbox, dockerfile: docker/Dockerfile.sandbox }
+        platform:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    env:
+      IMAGE: ${{ matrix.image.name }}
+      TAG: ${{ needs.check.outputs.version }}-${{ matrix.platform.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # The description added below only survives between OCI manifests, which the default builder may
+      # not write.
+      - run: docker buildx create --use
+      - run: |
+          docker buildx build --file '${{ matrix.image.dockerfile }}' --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --output "type=image,name=$REGISTRY/$IMAGE:$TAG,push=true,oci-mediatypes=true" .
+
+  publish:
+    name: Publish
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+      - name: Tag the images for both platforms
+        run: |
+          publish() {
+            docker buildx imagetools create \
+              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "index:org.opencontainers.image.licenses=MIT" \
+              --annotation "index:org.opencontainers.image.description=$2" \
+              -t "$REGISTRY/$1:$VERSION" -t "$REGISTRY/$1:${VERSION%.*}" -t "$REGISTRY/$1:latest" \
+              "$REGISTRY/$1:$VERSION-amd64" "$REGISTRY/$1:$VERSION-arm64"
+          }
+          publish eku-pi 'Eku π: the server and its web console'
+          publish eku-pi-sandbox 'Eku π: the sandbox that runs workspace files and bash'
+      - name: Create the release with the two files a deployment needs
+        run: |
+          awk -v start="## $VERSION（" 'index($0, "## ") == 1 { on = index($0, start) == 1; next } on' CHANGELOG.md \
+            | sed "s|](\./|]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/|g" > notes.md
+          cp .env.example env.example
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md compose.yaml env.example

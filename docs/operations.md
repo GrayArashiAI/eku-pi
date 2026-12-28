@@ -1,6 +1,6 @@
 # 运行维护
 
-以下命令都在仓库根目录运行。
+以下命令都在放 `compose.yaml` 的目录里运行。
 
 ## 需要备份什么
 
@@ -52,22 +52,37 @@ docker compose start
 
 ## 升级
 
+后台左上角和启动日志里会显示正在运行的版本。数据库在启动时自动升级，升级后的数据库不能给旧版本使用，所以每次都要先备份。
+
 1. 查看[更新记录](../CHANGELOG.md)，确认是否需要修改 `.env` 或 Compose 文件。
 2. 按上面的方法停止并备份，先不要启动。
-3. 更新代码并重新构建：
+3. 更新镜像并启动：
 
    ```bash
-   git fetch --tags && git checkout v<新版本> && docker compose up -d --build
+   docker compose pull && docker compose up -d
    ```
 
-   改过仓库里的文件时，git 可能拒绝切换。先用 `git stash` 保存改动，切换后再用 `git stash pop` 恢复。
+版本号的第二位变化时，例如从 0.1 到 0.2，要先换成新版本的 `compose.yaml`，再运行第 3 步的命令：
 
-后台左上角和启动日志里会显示正在运行的版本。
-数据库在启动时自动升级。升级后的数据库不能给旧版本使用。
+```bash
+curl -fLO https://github.com/GrayArashiAI/eku-pi/releases/latest/download/compose.yaml
+```
+
+改过 `compose.yaml` 时，先另存一份，再把改动加到新文件里。在 `.env` 里用 `EKU_VERSION` 固定了版本时，把它改成新版本。
+
+### 从源码构建时
+
+把第 3 步换成：
+
+```bash
+git fetch --tags && git checkout v<新版本> && docker compose up -d --build
+```
+
+改过仓库里的文件时，git 可能拒绝切换。先用 `git stash` 保存改动，切换后再用 `git stash pop` 恢复。
 
 ### 只更新 yt-dlp
 
-网站经常改动，旧的 yt-dlp 过一段时间可能读不了视频。它的版本和校验值写在 `docker/Dockerfile.app` 的 `YT_DLP_VERSION`、`YT_DLP_SHA256_AMD64` 和 `YT_DLP_SHA256_ARM64` 里，也可以在构建时指定：
+网站经常改动，旧的 yt-dlp 过一段时间可能读不了视频。新版本的镜像会带上较新的 yt-dlp，不想等时，可以[从源码构建](./deploy.md#从源码构建)，单独更新它。它的版本和校验值写在 `docker/Dockerfile.app` 的 `YT_DLP_VERSION`、`YT_DLP_SHA256_AMD64` 和 `YT_DLP_SHA256_ARM64` 里，也可以在构建时指定：
 
 ```bash
 docker compose build --build-arg YT_DLP_VERSION=<版本> --build-arg YT_DLP_SHA256_AMD64=<校验值> app
@@ -78,16 +93,22 @@ docker compose up -d
 
 ## 退回旧版本
 
-旧版本遇到更新过的数据库时不会启动，日志会提示恢复备份或运行更新的版本。要退回，就把代码和数据一起恢复到升级前：
+旧版本遇到更新过的数据库时不会启动，日志会提示恢复备份或运行更新的版本。要退回，就把程序和数据一起恢复到升级前：
 
 ```bash
 docker compose down &&
-git checkout v<升级前的版本> &&
 sudo mv docker/data ~/eku-pi-data-new &&
 sudo mv docker/workspaces ~/eku-pi-workspaces-new &&
-sudo tar -xpzf ~/<备份文件>.tar.gz &&
-docker compose up -d --build
+sudo tar -xpzf ~/<备份文件>.tar.gz
 ```
+
+然后在 `.env` 里写上升级前的版本，例如 `EKU_VERSION=0.1.1`。`compose.yaml` 也换过的话，同样换回原来的。最后启动：
+
+```bash
+docker compose up -d
+```
+
+从源码构建时，不用写 `EKU_VERSION`，改为运行 `git checkout v<升级前的版本> && docker compose up -d --build`。
 
 升级之后产生的聊天记录只在 `~/eku-pi-data-new` 里，旧版本读不了。确认不再需要后，再删除这两个目录。
 

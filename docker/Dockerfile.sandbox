@@ -51,6 +51,7 @@ RUN apt-get update \
 # by their owner only, so those files get an explicit mode for uid 10001. COPY --chmod would also
 # apply it to a directory it creates, so the directories are made above.
 COPY --from=native --chmod=0755 /out/landlock-exec /usr/local/libexec/eku/landlock-exec
+COPY --chmod=0644 LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --from=builder --chmod=0644 /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder --chmod=0644 /app/packages/shared/package.json ./packages/shared/

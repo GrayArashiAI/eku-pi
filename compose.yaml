@@ -1,5 +1,7 @@
 name: eku-pi
 
+# The images follow the patch releases of 0.1, which never need a change here or in .env. EKU_VERSION
+# in .env picks another version. To build the images yourself, add compose.build.yaml.
 # Docker keeps every line by default, and these containers run for months.
 x-logging: &logging
   driver: json-file
@@ -9,10 +11,7 @@ x-logging: &logging
 
 services:
   app:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.app
-    image: eku-pi-app:latest
+    image: "ghcr.io/grayarashiai/eku-pi:${EKU_VERSION:-0.1}"
     restart: unless-stopped
     # Reaps what a killed ffmpeg or yt-dlp leaves behind.
     init: true
@@ -53,10 +52,7 @@ services:
       - eku_net
 
   sandbox:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.sandbox
-    image: eku-pi-sandbox:latest
+    image: "ghcr.io/grayarashiai/eku-pi-sandbox:${EKU_VERSION:-0.1}"
     restart: unless-stopped
     # Reaps anything a killed supervisor leaves behind.
     init: true

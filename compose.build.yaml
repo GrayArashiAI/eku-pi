@@ -1,0 +1,15 @@
+# Builds the images from this source tree instead of pulling them:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# COMPOSE_FILE=compose.yaml:compose.build.yaml in .env makes that the default for every command.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.app
+    image: eku-pi:local
+
+  sandbox:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.sandbox
+    image: eku-pi-sandbox:local

@@ -1,6 +1,6 @@
 # 第三方内容
 
-Eku π 的代码按 [MIT](./LICENSE) 授权。这里列出仓库里参考的内容、会进入构建结果的内容，以及构建镜像时下载的程序。许可文本保留英文原文。
+Eku π 的代码按 [MIT](./LICENSE) 授权。这里列出仓库里参考的内容、会进入构建结果的内容，以及镜像里的其他程序。许可文本保留英文原文。
 
 ## 仓库里的内容
 
@@ -44,12 +44,15 @@ SOFTWARE.
 
 服务器使用的 npm 包没有放进仓库，各自的许可在 `node_modules` 里对应的目录中。其中 sharp（Apache-2.0）会安装 libvips 的预编译文件，后者按 LGPL-3.0-or-later 授权。
 
-## 构建镜像时下载的程序
+## 镜像里的其他程序
 
-`docker` 目录里的 Dockerfile 会从各自的发布方下载这些程序，它们不在仓库里，并按自己的许可授权：
+镜像 `eku-pi` 和 `eku-pi-sandbox` 里还有下面这些程序。它们由 `docker` 目录里的 Dockerfile 从各自的发布方下载，没有修改过，不在仓库里，并按自己的许可授权。需要源代码时，可以从这里取得：
 
-- yt-dlp：源代码是 Unlicense；镜像使用的 Linux 可执行文件包含 GPLv3+ 的代码，整体按 GPLv3+ 授权
-- ffmpeg、git、iptables、util-linux、jq、curl 等 Debian 软件包：许可在镜像的 `/usr/share/doc` 里
-- Node.js 官方镜像
+| 程序                                                         | 许可                                                                                                                                                                                                              | 源代码                                                                                              |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| yt-dlp（只在 `eku-pi` 里）                                   | 源代码是 Unlicense；镜像使用的 Linux 可执行文件包含 GPLv3+ 的代码，整体按 GPLv3+ 授权。其中各个组件的许可见它的 [THIRD_PARTY_LICENSES.txt](https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt) | <https://github.com/yt-dlp/yt-dlp>，使用 `docker/Dockerfile.app` 里 `YT_DLP_VERSION` 对应的标签     |
+| ffmpeg、git、iptables、util-linux、jq、curl 等 Debian 软件包 | 各自的许可在镜像的 `/usr/share/doc/<软件包>/copyright` 里，其中 ffmpeg、git、iptables 等按 GPL 授权                                                                                                               | <https://sources.debian.org>，旧版本在 <https://snapshot.debian.org>；软件包的版本用 `dpkg -l` 查看 |
+| libvips（随 sharp 安装，只在 `eku-pi` 里）                   | LGPL-3.0-or-later                                                                                                                                                                                                 | <https://github.com/lovell/sharp-libvips>                                                           |
+| Node.js                                                      | MIT 等，见镜像的 `/usr/local/LICENSE`                                                                                                                                                                             | <https://github.com/nodejs/node>                                                                    |
 
-本项目只提供 Dockerfile，不提供构建好的镜像。如果你要分发自己构建的镜像，需要遵守这些程序的许可。
+再次分发这些镜像，或者分发自己构建的镜像时，同样需要遵守这些程序的许可。
