@@ -18,6 +18,9 @@ import {
 import type { PreSendCheckInput } from '../tools/send-message.js';
 import { MAIN_REQUEST_TIMEOUT_MS } from './turn-state.js';
 
+/** Names a tool, so it does not go out as a message. */
+const UNSENT = '用 send_message 说十点关门';
+
 describe('steering', () => {
   const STEER_NOTE = '<turn_note>【被叫】又有人叫你</turn_note>';
 
@@ -110,11 +113,11 @@ describe('steering', () => {
     ]);
   });
 
-  it('says with the steer that the text before it was never sent', async () => {
+  it('says with the steer that the text before it was not sent', async () => {
     const answer = deferred();
     const h = setup({
       providers: [
-        { id: 'prvA', script: [{ text: '十点关门', waitFor: answer.promise }, sendCall('十点')] },
+        { id: 'prvA', script: [{ text: UNSENT, waitFor: answer.promise }, sendCall('十点')] },
       ],
       main: ['prvA'],
     });
@@ -129,7 +132,7 @@ describe('steering', () => {
     expect(second?.messages.map((m) => m.role)).toEqual(['user', 'user']);
     expect(messageText(second?.messages[1])).toContain('在吗');
     expect(messageText(second?.messages[1])).toMatch(
-      /【被叫】又有人叫你\n【没发出去】你刚才写的「十点关门」[^\n]*<\/turn_note>$/,
+      /【被叫】又有人叫你\n【没发出去】你刚才写的「[^\n]*<\/turn_note>$/,
     );
     expect(h.adapter.outbound.map((o) => o.request.text)).toEqual(['十点']);
   });
@@ -601,7 +604,7 @@ describe('pre-send state', () => {
     const h = setup({
       providers: [
         { id: 'prvA', script: [sendCall('十点关门'), hang] },
-        { id: 'prvB', script: [{ text: '十点关门' }] },
+        { id: 'prvB', script: [{ text: UNSENT }] },
       ],
       main: ['prvA', 'prvB'],
       preSendChecks: [],

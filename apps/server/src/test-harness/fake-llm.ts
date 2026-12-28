@@ -9,6 +9,7 @@ import {
   type SimpleStreamOptions,
   type SystemMessage,
   type TextContent,
+  type ThinkingContent,
   type ToolCall,
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
@@ -16,6 +17,7 @@ import type { ProviderConfig } from '@earendil-works/pi-coding-agent';
 import { errorText } from '../util/error-text.js';
 
 export interface FakeLLMResponsePlan {
+  thinking?: string;
   text?: string;
   toolCalls?: Array<{ id?: string; name: string; arguments: JsonObject }>;
   /** The answer ends at the output limit. */
@@ -202,7 +204,8 @@ export function createFakeLLMProvider(options: {
     const status = plan.status ?? 200;
     if (!plan.noResponse) await opts?.onResponse?.({ status, headers: {} }, model);
 
-    const content: (TextContent | ToolCall)[] = [];
+    const content: (ThinkingContent | TextContent | ToolCall)[] = [];
+    if (plan.thinking) content.push({ type: 'thinking', thinking: plan.thinking });
     if (plan.text) content.push({ type: 'text', text: plan.text });
     for (const [i, tc] of (plan.toolCalls ?? []).entries()) {
       content.push({

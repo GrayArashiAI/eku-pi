@@ -426,9 +426,9 @@ describe('pi session end to end: tools and the mock adapter', () => {
           },
         ],
       },
-      { text: '我在心里嘀咕一句不发出去' },
-      { text: '我在心里嘀咕一句不发出去' },
-      { text: '我在心里嘀咕一句不发出去' },
+      { text: '没人问我，这轮该用 stay_silent' },
+      { text: '没人问我，这轮该用 stay_silent' },
+      { text: '没人问我，这轮该用 stay_silent' },
       {
         toolCalls: [
           { name: 'send_message', arguments: { text: '你是说这张猫图吗', media_id: '#abcdef12' } },

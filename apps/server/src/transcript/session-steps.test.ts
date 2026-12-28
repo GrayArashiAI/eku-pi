@@ -62,6 +62,13 @@ describe('branchEntries', () => {
 });
 
 describe('stepsOf', () => {
+  it('marks a call that was made out of her text', () => {
+    const steps = stepsOf([
+      assistant('a', [call('written_1', 'send_message'), call('call_1', 'send_message')]),
+    ]);
+    expect(steps.map((s) => s.kind === 'tool' && s.fromText)).toEqual([true, undefined]);
+  });
+
   it('keeps the order of the model and puts each result with its call', () => {
     const steps = stepsOf([
       user('u', '<chat />'),

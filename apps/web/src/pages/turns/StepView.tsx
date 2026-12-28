@@ -129,11 +129,12 @@ function ToolDetails({ step, writing }: { step: ToolStep; writing: boolean }) {
 }
 
 /** The state of a call, or how long it took. */
-function callState({ result }: ToolStep, running: boolean, writing: boolean): ReactNode {
+function callState({ result, fromText }: ToolStep, running: boolean, writing: boolean): ReactNode {
   if (writing) return '正在生成';
   if (result === null) return running ? '正在执行' : '已中止';
   if (result.bounced) return <StatusDot tone="warning" label="未发送" />;
-  return result.durationMs ? formatDuration(result.durationMs) : undefined;
+  const took = result.durationMs ? formatDuration(result.durationMs) : undefined;
+  return fromText ? ['自动转成发送', took].filter(Boolean).join(' · ') : took;
 }
 
 function ToolCall({

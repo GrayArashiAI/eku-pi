@@ -224,6 +224,8 @@ export type TranscriptStep = {
       kind: 'tool';
       name: string;
       args: unknown;
+      /** She wrote the text without a call, and the app made it into this one. */
+      fromText?: boolean;
       /** null while the call runs, or when the turn ended before it. */
       result: TranscriptToolResult | null;
     }

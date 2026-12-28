@@ -112,10 +112,10 @@ import {
   type TurnState,
   type TurnSteer,
   timeoutMessage,
-  unsentTextOf,
   visionModeOf,
 } from './turn-state.js';
 import { TypingIndicator } from './typing-indicator.js';
+import { unsentTextOf, withTextAsCall } from './unsent-text.js';
 import { sumUsage } from './usage.js';
 
 /** What pi's compact() throws when the branch has nothing before its kept tail to summarize. */
@@ -1493,9 +1493,12 @@ export class EntitySessionManager implements TurnRunner {
         return undefined;
       });
       pi.on('message_end', (event) => {
+        const runtime = holder.runtime;
         const turn = currentTurn();
-        if (turn && event.message.role === 'assistant') stopRequestTimer(turn);
-        return undefined;
+        if (!runtime || !turn || !isAssistant(event.message)) return undefined;
+        stopRequestTimer(turn);
+        const message = withTextAsCall(turn, event.message, runtime.toolNames);
+        return message ? { message } : undefined;
       });
       pi.on('turn_end', (event) => {
         const turn = currentTurn();

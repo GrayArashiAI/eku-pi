@@ -7,6 +7,7 @@ import {
 import type { TranscriptStep, TranscriptToolResult } from '@eku-pi/shared';
 import { z } from 'zod';
 import { namesToolChoice } from '../pi/tool-choice.js';
+import { isCallFromText } from '../pi/unsent-text.js';
 
 type ToolResultMessage = Extract<SessionMessageEntry['message'], { role: 'toolResult' }>;
 
@@ -201,6 +202,7 @@ export function stepsOf(entries: readonly SessionEntry[], settings: RunSettings 
                 kind: 'tool',
                 name: block.name,
                 args: block.arguments,
+                ...(isCallFromText(block.id) ? { fromText: true } : {}),
                 result: found ? resultOf(found.message, details) : null,
               });
               const replyTo = replyToSchema.safeParse(block.arguments).data?.reply_to ?? null;
