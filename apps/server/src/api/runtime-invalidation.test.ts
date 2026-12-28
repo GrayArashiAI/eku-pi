@@ -120,6 +120,54 @@ describe('turns and runtime invalidation', () => {
     expect((await h.request('/api/transcript/search/msg_none')).status).toBe(404);
   });
 
+  it('puts the name of the owner into the prompt once one is set', async () => {
+    const fake = createFakeLLMProvider({
+      providerId: FAKE_PROVIDER,
+      modelId: 'm1',
+      script: [sendCall('一'), sendCall('二'), sendCall('三'), sendCall('四')],
+    });
+    const h = await loggedIn({ fakes: [fake.registration] });
+    const chat = await seedChat(h);
+    await h.request(`/api/personas/${chat.personaId}`, 'PATCH', {
+      systemPrompt: '你是{{name}}，主人是{{owner}}。',
+    });
+    const { entityId } = await addGroupEntity(h, chat, 'G_1');
+    const ask = async () => {
+      await mentionBot(h, chat, 'G_1');
+      await h.services.gateway.whenIdle(entityId);
+      const request = fake.capturedRequests.at(-1);
+      return {
+        preamble: request?.systemSections.preamble,
+        earlierTurns: request?.messages.filter((m) => m.role === 'assistant').length,
+      };
+    };
+    const withoutOwner = async () =>
+      (await h.json<{ accountsWithoutOwner: string[] }>('/api/overview')).body.accountsWithoutOwner;
+
+    expect((await ask()).preamble).toContain('你是小助手，主人是（名字未知）。');
+    expect(await withoutOwner()).toHaveLength(1);
+
+    const { users } = (await h.json<{ users: Array<{ id: string }> }>('/api/users')).body;
+    const patch = (body: Record<string, unknown>) =>
+      h.request(`/api/users/${users[0]?.id}`, 'PATCH', body);
+    await patch({ isOperator: true });
+    expect(await withoutOwner()).toEqual([]);
+    expect(await ask()).toEqual({
+      preamble: expect.stringContaining('主人是小红。'),
+      earlierTurns: 0,
+    });
+
+    // How she calls the owner is not in the prompt, so her session goes on.
+    await patch({ salutation: '红姐' });
+    expect((await ask()).earlierTurns).toBe(1);
+
+    await patch({ displayName: '大红' });
+    expect(await ask()).toEqual({
+      preamble: expect.stringContaining('主人是大红。'),
+      earlierTurns: 0,
+    });
+  });
+
   it('gives what the owner writes a turn of its own, answered in text', async () => {
     const fake = createFakeLLMProvider({
       providerId: FAKE_PROVIDER,

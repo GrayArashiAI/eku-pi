@@ -12,6 +12,7 @@ describe('buildChatSystemPrompt', () => {
     const prompt = buildChatSystemPrompt({
       personaName: '小助手',
       aliases: [],
+      ownerNames: [],
       systemPrompt: '',
       background: '',
       chatType: 'group',
@@ -35,6 +36,7 @@ describe('buildChatSystemPrompt', () => {
     return buildChatSystemPrompt({
       personaName: '小助手',
       aliases: [],
+      ownerNames: [],
       systemPrompt: '',
       background: '',
       chatType: 'group',
@@ -45,6 +47,19 @@ describe('buildChatSystemPrompt', () => {
       ...o,
     });
   }
+
+  it('fills the variables in what the owner wrote about her', () => {
+    const texts = {
+      systemPrompt: '你是{{name}}，也叫{{ aliases }}。主人是{{owner}}，不是{{user}}。',
+      background: '{{Owner}}的朋友。',
+    };
+    const known = build({ ...texts, aliases: ['小助', 'Suke'], ownerNames: ['阿澄', '$&'] });
+    expect(known).toContain('你是小助手，也叫小助、Suke。主人是阿澄、$&，不是{{user}}。');
+    expect(known).toContain('## 背景资料\n阿澄、$&的朋友。');
+    expect(build(texts)).toContain(
+      '你是小助手，也叫（没有别名）。主人是（名字未知），不是{{user}}。',
+    );
+  });
 
   it('opens with how to speak, then goes from who she is to the background', () => {
     const prompt = build({

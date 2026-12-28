@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { AccountRow, GroupRow, UserRow } from '../../api/responses.js';
 import { PageHeader } from '../../components/ui/page.js';
+import { InlineBanner } from '../../components/ui/status.js';
 import { SegmentedToggle } from '../../components/ui/toggle.js';
 import { GroupsFrame } from './GroupsFrame.js';
 import { UsersFrame } from './UsersFrame.js';
@@ -57,6 +58,14 @@ export function UsersGroupsPage() {
             onChange={setChosenTab}
           />
         </div>
+      )}
+
+      {tab !== NO_ACCOUNT && users.length > 0 && !users.some((u) => u.isOperator) && (
+        <InlineBanner
+          tone="warning"
+          title="还没有设置管理员，角色不知道谁是主人"
+          detail="点自己右边的编辑按钮，打开「管理员」。"
+        />
       )}
 
       <UsersFrame key={`users-${tab}`} users={users} loading={loading} />

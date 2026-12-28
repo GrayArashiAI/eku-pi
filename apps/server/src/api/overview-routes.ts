@@ -4,6 +4,7 @@ import type { Env, Hono } from 'hono';
 import { z } from 'zod';
 import { AlertRepository } from '../db/alerts.js';
 import type { DatabaseHandle } from '../db/database.js';
+import { accountsWithoutOwner } from '../db/owners.js';
 import { accounts, messages, personas, providers, turnSnapshots } from '../db/schema.js';
 import type { MessageViewBuilder } from '../messages/message-view.js';
 import { ownMessagePreview } from '../messages/preview.js';
@@ -83,6 +84,7 @@ export function registerOverviewRoutes<E extends Env>(
         unacknowledgedAlerts: alerts.countUnacknowledged(),
       },
       recentAlerts: alerts.list({ acknowledged: false, limit: 8 }),
+      accountsWithoutOwner: accountsWithoutOwner(handle),
     });
   });
 

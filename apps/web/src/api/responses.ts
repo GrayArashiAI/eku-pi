@@ -35,6 +35,8 @@ export interface OverviewResponse {
     unacknowledgedAlerts: number;
   };
   recentAlerts: AlertRow[];
+  /** Names of the accounts whose characters know no owner. */
+  accountsWithoutOwner: string[];
 }
 
 export interface AlertRow {

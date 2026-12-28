@@ -176,6 +176,7 @@ function systemPromptTexts(): Visible[] {
       text: buildChatSystemPrompt({
         personaName: '小助手',
         aliases: ['小助'],
+        ownerNames: ['阿澄'],
         systemPrompt: '',
         background: 'x',
         chatType,

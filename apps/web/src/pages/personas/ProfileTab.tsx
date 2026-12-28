@@ -86,7 +86,7 @@ export function ProfileTab({
 
           <Field
             label="角色提示词"
-            description="写清名字、性格、说话风格和边界。名称和别名不会自动写进来。"
+            description="写清名字、性格、说话风格和边界。可以用变量：{{name}} 是名称，{{aliases}} 是别名，{{owner}} 是管理员的名字。"
           >
             <Textarea
               aria-label="角色提示词"

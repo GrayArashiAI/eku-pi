@@ -31,6 +31,7 @@ import { AlertRepository } from '../db/alerts.js';
 import { EntityRepository, type EntityRow } from '../db/entities.js';
 import { newId } from '../db/ids.js';
 import { MessageRepository, viewOf } from '../db/messages.js';
+import { ownerNamesOf } from '../db/owners.js';
 import { accounts, groupMappings, modelGroups, personas, usageLedger } from '../db/schema.js';
 import { TurnSnapshotRepository } from '../db/turn-snapshots.js';
 import { withMediaPendingNote } from '../gateway/turn-input.js';
@@ -1361,6 +1362,7 @@ export class EntitySessionManager implements TurnRunner {
     const systemPromptText = buildChatSystemPrompt({
       personaName: persona.name,
       aliases: parsePersonaAliases(persona.aliasesJson),
+      ownerNames: ownerNamesOf(this.opts.handle, entity),
       systemPrompt: persona.systemPrompt,
       background: persona.background,
       chatType,

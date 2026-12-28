@@ -10,7 +10,7 @@ import type {
   RecentTurn,
 } from '../../api/responses.js';
 import { Avatar, accountAvatar } from '../../components/Avatar.js';
-import { RefreshButton } from '../../components/ui/button.js';
+import { Button, RefreshButton } from '../../components/ui/button.js';
 import { PageHeader } from '../../components/ui/page.js';
 import { InlineBanner, SkeletonRows, StatusDot } from '../../components/ui/status.js';
 import { SegmentedToggle } from '../../components/ui/toggle.js';
@@ -106,11 +106,24 @@ export function OverviewPage({
     );
   }
 
+  const { accountsWithoutOwner } = data;
   const headline = headlines(stats).find((h) => h.metric === metric);
   const fetching = overviewQ.isFetching || statsQ.isFetching || turnsQ.isFetching;
   return (
     <div className="space-y-6">
       {banner}
+      {accountsWithoutOwner.length > 0 && (
+        <InlineBanner
+          tone="warning"
+          title={`机器人账号${accountsWithoutOwner.map((name) => `「${name}」`).join('')}还没有设置管理员，角色不知道谁是主人`}
+          detail="先和机器人说句话，再到「用户与群组」里把自己设为管理员。"
+          action={
+            <Button size="sm" variant="outline" onClick={() => onNavigate('users-groups')}>
+              去设置
+            </Button>
+          }
+        />
+      )}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_336px] gap-x-12 gap-y-11 items-start">
         <div className="min-w-0 space-y-11">
           <div>

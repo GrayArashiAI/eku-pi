@@ -15,6 +15,7 @@ import {
   users,
 } from '../db/schema.js';
 import type { Gateway } from '../gateway/gateway.js';
+import type { EntitySessionManager } from '../pi/session-manager.js';
 import type { Clock } from '../util/clock.js';
 import { requireClearableText, requireNoSurroundingSpace } from '../util/http-error.js';
 import { readJson } from './http.js';
@@ -22,6 +23,7 @@ import { readJson } from './http.js';
 interface PeopleRouteDeps {
   handle: DatabaseHandle;
   gateway: Gateway;
+  sessionManager: EntitySessionManager;
   clock: Clock;
 }
 
@@ -81,12 +83,10 @@ export function registerPeopleRoutes(app: Hono, deps: PeopleRouteDeps): void {
     });
   });
 
-  const userExists = (id: string) =>
-    deps.handle.db.select({ id: users.id }).from(users).where(eq(users.id, id)).get() !== undefined;
-
   app.patch('/api/users/:id', async (c) => {
     const id = c.req.param('id');
-    if (!userExists(id)) return c.json({ error: '用户不存在' }, 404);
+    const existing = deps.handle.db.select().from(users).where(eq(users.id, id)).get();
+    if (!existing) return c.json({ error: '用户不存在' }, 404);
     const body = updateUserSchema.parse(await readJson(c));
     const patch: Partial<typeof users.$inferInsert> = { updatedAt: clock.now() };
     if (body.displayName !== undefined) {
@@ -107,6 +107,14 @@ export function registerPeopleRoutes(app: Hono, deps: PeopleRouteDeps): void {
     }
 
     deps.handle.db.update(users).set(patch).where(eq(users.id, id)).run();
+
+    // {{owner}} puts the owners' names into the prompt. Only a chat whose prompt comes out
+    // different starts a new session.
+    const { isOperator, displayName } = { ...existing, ...patch };
+    const isRenamed = displayName !== existing.displayName;
+    if (isOperator !== existing.isOperator || (isOperator && isRenamed)) {
+      deps.sessionManager.invalidate({ kind: 'all' });
+    }
     return c.json({ ok: true });
   });
 

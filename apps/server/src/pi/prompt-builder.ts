@@ -3,6 +3,7 @@ import { styleHabitPromptLines } from '../gateway/style-habits.js';
 import { RECALL_MEMORY_TOOL } from '../memory/note.js';
 import { SEND_MESSAGE_TOOL } from '../tools/send-message.js';
 import { STAY_SILENT_TOOL } from '../tools/stay-silent.js';
+import { fillPersonaVariables } from './persona-variables.js';
 
 export interface StickerCatalogEntry {
   shortCode: string;
@@ -12,6 +13,8 @@ export interface StickerCatalogEntry {
 export interface BuildChatSystemPromptInput {
   personaName: string;
   aliases: string[];
+  /** For {{owner}} in the character's texts. */
+  ownerNames: string[];
   systemPrompt: string;
   /** Origin, looks and likes; the last section. */
   background: string;
@@ -72,14 +75,16 @@ export const REPLY_PROMPT = `## 回复方式
  */
 export function buildChatSystemPrompt(input: BuildChatSystemPromptInput): string {
   const sections: string[] = [SPEAK_PROMPT];
+  const { personaName: name, aliases, ownerNames } = input;
+  const filled = (text: string) => fillPersonaVariables(text.trim(), { name, aliases, ownerNames });
 
-  const personaCore = input.systemPrompt.trim();
+  const personaCore = filled(input.systemPrompt);
   if (personaCore.length > 0) {
     sections.push(personaCore);
   } else {
-    const aliasText = input.aliases.length > 0 ? `（也叫 ${input.aliases.join('、')}）` : '';
+    const aliasText = aliases.length > 0 ? `（也叫 ${aliases.join('、')}）` : '';
     const scene = input.chatType === 'dm' ? '和对方一对一聊天' : '在 QQ 群里和大家一起聊天';
-    sections.push(`你是 ${input.personaName}${aliasText}，${scene}的朋友。`);
+    sections.push(`你是 ${name}${aliasText}，${scene}的朋友。`);
   }
 
   sections.push(REPLY_PROMPT);
@@ -107,9 +112,8 @@ export function buildChatSystemPrompt(input: BuildChatSystemPromptInput): string
     );
   }
 
-  if (input.background.trim().length > 0) {
-    sections.push(`## 背景资料\n${input.background.trim()}`);
-  }
+  const background = filled(input.background);
+  if (background.length > 0) sections.push(`## 背景资料\n${background}`);
 
   return sections.join('\n\n');
 }
