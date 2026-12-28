@@ -65,5 +65,5 @@ Please report vulnerabilities privately through the link above, not in a public 
 
 ## 部署时注意
 
-- 默认只有主机自己能打开后台。不要把 3000 端口直接开放到公网，请使用 HTTPS 反向代理，见 [README](./README.md#https-反向代理)。
+- 默认只有主机自己能打开后台。不要把 3000 端口直接开放到公网，请使用 HTTPS 反向代理，见[部署](./docs/deploy.md#https-反向代理)。
 - 使用 OIDC 时要设置允许的角色或账号，否则程序不会启动。设 `OIDC_ALLOW_ANY_ACCOUNT=true` 可以跳过这个限制，但这样提供方的所有账号都是管理员。

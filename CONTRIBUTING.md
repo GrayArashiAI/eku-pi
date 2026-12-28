@@ -12,7 +12,43 @@ pnpm install
 pnpm build
 ```
 
-本地运行的方法见 [README](./README.md#本地开发)。`packages/shared` 修改后要重新运行 `pnpm --filter @eku-pi/shared build`，因为后端和几个命令行测试使用它构建后的文件。
+本地运行的方法见[下文](#本地运行)。`packages/shared` 修改后要重新运行 `pnpm --filter @eku-pi/shared build`，因为后端和几个命令行测试使用它构建后的文件。
+
+## 本地运行
+
+`.env` 只供 Docker Compose 使用，`pnpm dev:server` 不会读取它，变量要写在 shell 里。先生成一个开发用的主密钥并保留下来，以后每次都用同一个：
+
+```bash
+export EKU_MASTER_KEY=<openssl rand -base64 32 的输出>
+AUTH_MODE=dev_bypass SANDBOX_TOKEN=local-dev-token-1234 pnpm dev:server
+```
+
+PowerShell：
+
+```powershell
+$env:EKU_MASTER_KEY = '<32 字节的 Base64>'
+$env:AUTH_MODE = 'dev_bypass'
+$env:SANDBOX_TOKEN = 'local-dev-token-1234'
+pnpm dev:server
+```
+
+再开一个终端运行 `pnpm dev:web`，打开 `http://localhost:5173`。后端不在 `http://127.0.0.1:3000` 时，用 `EKU_API_URL` 指定它的地址。
+
+- `dev_bypass` 不需要登录，只接受本机的访问，也不能和 `NODE_ENV=production` 一起用。
+- shell 里已有的 `GEMINI_API_KEY`、`OPENAI_API_KEY` 等变量会在首次启动时自动添加成服务，程序会用它们读取模型列表。不想这样就先清除这些变量。
+- 数据默认保存在仓库根目录的 `data/`。
+- 收到的视频需要 ffmpeg 和 ffprobe 处理，B 站工具需要 yt-dlp。找不到时只影响对应的功能。
+- 没有沙盒时，除 `bash` 和工作区文件外都能使用。运行沙盒的方法见[配置说明](./docs/configuration.md#在-docker-外运行沙盒)。
+
+## 目录结构
+
+- `apps/server`：后端，包括 API、登录、数据库、QQ 适配器、消息网关、对话和工具
+- `apps/web`：网页后台（React、Vite、Tailwind CSS）
+- `apps/sandbox`：沙盒里的执行服务，`bash` 由它通过 Landlock 辅助程序运行
+- `packages/shared`：前后端和沙盒共用的类型、校验规则和协议
+- `compose.yaml`：部署用的 Compose 文件；`compose.build.yaml` 让它从源码构建镜像
+- `examples`：可以导入后台的角色
+- `docker`：两个 Dockerfile；部署后这里还会有 `data`、`workspaces` 和 `secrets`
 
 ## 提交前
 
