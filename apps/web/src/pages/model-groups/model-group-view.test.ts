@@ -9,6 +9,7 @@ import {
   roleProviders,
   savedRoleModes,
   stepProblem,
+  takesThinkingLevel,
 } from './model-group-view.js';
 
 function provider(
@@ -126,6 +127,18 @@ describe('stepProblem', () => {
     ['main', 'a-chat', { ...openai, envConfigured: false }, '缺少环境变量'],
   ] as const)('%s with %s', (role, modelId, prov, text) => {
     expect(stepProblem(role, { modelId }, prov)?.text).toBe(text);
+  });
+});
+
+describe('takesThinkingLevel', () => {
+  it('is false only for a model known to have no level to set', () => {
+    const p = provider('p1', 'openai_compat', [
+      { modelId: 'fixed', category: 'llm' },
+      { modelId: 'levels', category: 'llm', supportsThinking: true },
+    ]);
+    const of = (modelId: string) => takesThinkingLevel({ modelId }, p);
+    expect([of('fixed'), of('levels'), of('gone'), of('')]).toEqual([false, true, true, true]);
+    expect(takesThinkingLevel({ modelId: 'fixed' }, undefined)).toBe(true);
   });
 });
 

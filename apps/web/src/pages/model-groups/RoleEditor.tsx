@@ -14,6 +14,7 @@ import {
   roleModels,
   roleProviders,
   stepProblem,
+  takesThinkingLevel,
 } from './model-group-view.js';
 import { type RoleMeta, THINKING_LEVELS } from './roles.js';
 
@@ -194,12 +195,18 @@ export function RoleEditor({
                   </div>
                   {role.showThinking && (
                     <div>
-                      <Select
-                        value={step.thinkingLevel ?? ''}
-                        options={THINKING_OPTIONS}
-                        ariaLabel="思考深度"
-                        onChange={(v) => setThinking(idx, v)}
-                      />
+                      {takesThinkingLevel(step, prov) ? (
+                        <Select
+                          value={step.thinkingLevel ?? ''}
+                          options={THINKING_OPTIONS}
+                          ariaLabel="思考深度"
+                          onChange={(v) => setThinking(idx, v)}
+                        />
+                      ) : (
+                        <p className="px-2 text-[13px] text-[var(--color-graphite)]">
+                          使用模型默认设置
+                        </p>
+                      )}
                     </div>
                   )}
                   <div className="flex justify-end gap-0.5">

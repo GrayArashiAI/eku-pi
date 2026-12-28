@@ -78,6 +78,14 @@ export function stepProblem(
   return null;
 }
 
+/** false once the step's model is known to run at its own thinking depth only. */
+export function takesThinkingLevel(
+  step: Pick<ModelFallbackStep, 'modelId'>,
+  provider: ProviderRow | undefined,
+): boolean {
+  return provider?.models.find((m) => m.modelId === step.modelId)?.supportsThinking ?? true;
+}
+
 /** The modes to save: a role with a single step has nothing to rotate. */
 export function savedRoleModes(
   roles: Partial<Record<string, ModelFallbackStep[]>>,

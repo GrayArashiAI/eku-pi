@@ -181,8 +181,8 @@ export function ModelEditor({
           <Switch
             checked={draft.supportsThinking}
             onChange={(checked) => onChange({ supportsThinking: checked })}
-            label="支持思考"
-            help="关闭后，模型组合里的思考深度对它不生效。"
+            label="可调思考深度"
+            help="关闭后，请求里不说明思考深度，使用模型的默认设置。"
           />
         </div>
       </div>

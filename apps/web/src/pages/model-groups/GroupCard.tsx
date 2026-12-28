@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button.js';
 import { Frame } from '../../components/ui/page.js';
 import { CodeValue, StatusDot, Tag } from '../../components/ui/status.js';
 import { visionLabel } from '../../components/vision-modes.js';
-import { optionNotes, stepProblem } from './model-group-view.js';
+import { optionNotes, stepProblem, takesThinkingLevel } from './model-group-view.js';
 import { ROLES } from './roles.js';
 
 /** A saved group: the models of every role that has some. */
@@ -97,9 +97,9 @@ export function GroupCard({
                         <span className="text-[13px] text-[var(--color-graphite)]">
                           · {prov?.name ?? '未知服务'}
                         </span>
-                        {role.showThinking && step.thinkingLevel && (
-                          <Tag>思考 {step.thinkingLevel}</Tag>
-                        )}
+                        {role.showThinking &&
+                          step.thinkingLevel &&
+                          takesThinkingLevel(step, prov) && <Tag>思考 {step.thinkingLevel}</Tag>}
                         {role.showVision && step.visionMode && (
                           <Tag>{visionLabel(step.visionMode)}</Tag>
                         )}
