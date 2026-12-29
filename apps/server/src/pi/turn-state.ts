@@ -98,9 +98,11 @@ export interface TurnState {
   timer: TimerHandle | null;
   /** When the armed timer fires; null while it is paused or stopped. */
   timerDeadline: number | null;
-  /** Time the timer had left when an external tool paused it; null unless paused. */
+  /** Time the timer had left when it was paused; null unless paused. */
   pausedRemainingMs: number | null;
-  /** External tool calls running now; the timer is paused while any is. */
+  /** What holds the timer now: external tool calls, and a send that waits for the owner. */
+  pauses: number;
+  /** External tool calls running now. */
   openSpans: number;
   /** When the current stretch of open external tool calls began; null with none open. */
   spanSince: number | null;
@@ -205,7 +207,7 @@ export function turnVisionMode(turn: TurnState, step: UsableStep): VisionMode {
   return turn.refusedPictures.has(step) ? 'disabled' : visionModeOf(step);
 }
 
-/** Ends both timers for good: an external tool that ends later does not restart the turn timer. */
+/** Ends both timers for good: a pause that ends later does not restart the turn timer. */
 export function stopTimer(turn: TurnState): void {
   turn.timer?.cancel();
   turn.timer = null;

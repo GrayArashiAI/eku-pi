@@ -1,10 +1,16 @@
-import { LIVE_ITEMS, type TranscriptItem, type TranscriptLive } from '@eku-pi/shared';
+import {
+  LIVE_ITEMS,
+  type SendApproval,
+  type TranscriptItem,
+  type TranscriptLive,
+} from '@eku-pi/shared';
 import { eq } from 'drizzle-orm';
 import type { DatabaseHandle } from '../db/database.js';
 import { EntityRepository, type EntityRow } from '../db/entities.js';
 import { MessageRepository, viewOf } from '../db/messages.js';
 import { personas } from '../db/schema.js';
 import type { EntityGatewaySnapshot } from '../gateway/gateway.js';
+import type { PendingSend } from '../gateway/send-approvals.js';
 import type { GatewayPhase } from '../gateway/state.js';
 import { waitingChat } from '../gateway/turn-input.js';
 import type { MessageViewBuilder } from '../messages/message-view.js';
@@ -32,6 +38,7 @@ export interface LiveTranscriptDeps {
   viewBuilder: MessageViewBuilder;
   isRunning: (entityId: string) => boolean;
   live: (entityId: string) => LiveSession;
+  pendingSend: (entityId: string) => PendingSend | null;
   gateway: (entityId: string) => Pick<EntityGatewaySnapshot, 'phase' | 'retrying'>;
   settings: AppSettingsService;
   clock: Clock;
@@ -45,6 +52,7 @@ export class LiveTranscript {
   private readonly sent = new Map<string, string>();
   private tail: { version: string; items: TranscriptItem[] } | null = null;
   private queue: { key: string; readAt: number; xml: string | null } | null = null;
+  private approval: SendApproval | null = null;
   private judged: {
     key: string;
     readAt: number;
@@ -88,6 +96,7 @@ export class LiveTranscript {
       waitingFor: queued === null ? null : this.waitingFor(entity.id),
       judgments: this.judgments(entity, tail, queued),
       ownerMessages: reader.unshownOwnerMessages(entity.id, tail.items),
+      approval: this.approvalOf(entity),
     };
     for (const [name, value] of Object.entries(parts)) {
       if (this.changed(name, value)) Object.assign(update, { [name]: value });
@@ -96,6 +105,14 @@ export class LiveTranscript {
       update.media = { ...update.media, ...reader.mediaOf([update.queued]) };
     }
     return update;
+  }
+
+  /** What a waiting message shows stays the same. */
+  private approvalOf(entity: EntityRow): SendApproval | null {
+    if (this.approval?.id !== this.deps.pendingSend(entity.id)?.id) {
+      this.approval = this.deps.reader.approvalOf(entity);
+    }
+    return this.approval;
   }
 
   private waitingFor(entityId: string): TranscriptLive['waitingFor'] {

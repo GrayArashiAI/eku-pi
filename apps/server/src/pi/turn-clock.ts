@@ -18,13 +18,13 @@ export class TurnClock {
   ) {}
 
   /**
-   * The full main-turn timeout for a new attempt; it starts paused when an external tool is
-   * running. A request in flight gets its own timer at its next start.
+   * The full main-turn timeout for a new attempt; it starts paused when something holds it. A
+   * request in flight gets its own timer at its next start.
    */
   startTimer(runtime: EntityRuntime, turn: TurnState): void {
     stopTimer(turn);
     turn.turnTimeoutMs = this.opts.settings.get().gateway.turnTimeoutSec * 1000;
-    if (turn.openSpans > 0) {
+    if (turn.pauses > 0) {
       turn.pausedRemainingMs = turn.turnTimeoutMs;
       return;
     }
@@ -45,10 +45,33 @@ export class TurnClock {
   }
 
   /**
-   * An external tool call's span. The first open span pauses the main-turn timer and the last
-   * one to end restarts it with the time it had left, so a slow tool never times the turn out;
-   * the wall time with any span open counts against the turn's external-tool budget instead,
-   * overlapping calls once. The span's signal aborts when that budget runs out.
+   * Holds the main-turn timer until the returned function is called. The last of several holds to
+   * end restarts it with the time it had left.
+   */
+  pause(runtime: EntityRuntime, turn: TurnState): () => void {
+    if (turn.timerDeadline !== null) {
+      turn.pausedRemainingMs = Math.max(0, turn.timerDeadline - this.clock.now());
+      turn.timer?.cancel();
+      turn.timer = null;
+      turn.timerDeadline = null;
+    }
+    turn.pauses += 1;
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      turn.pauses -= 1;
+      if (turn.pauses > 0) return;
+      const remaining = turn.pausedRemainingMs;
+      turn.pausedRemainingMs = null;
+      if (remaining !== null) this.armTimer(runtime, turn, remaining);
+    };
+  }
+
+  /**
+   * An external tool call's span. It pauses the main-turn timer, so a slow tool never times the
+   * turn out; the wall time with any span open counts against the turn's external-tool budget
+   * instead, overlapping calls once. The span's signal aborts when that budget runs out.
    */
   beginToolSpan(runtime: EntityRuntime | null, turnSignal: AbortSignal): ToolSpan {
     const turn = runtime?.turn;
@@ -59,16 +82,8 @@ export class TurnClock {
     if (used >= budgetMs) {
       throw new ToolBudgetExhaustedError(`External-tool budget of ${budgetMs} ms is used up`);
     }
-    if (turn.spanSince === null) {
-      // Pause: the timer keeps what it had left.
-      if (turn.timerDeadline !== null) {
-        turn.pausedRemainingMs = Math.max(0, turn.timerDeadline - now);
-        turn.timer?.cancel();
-        turn.timer = null;
-        turn.timerDeadline = null;
-      }
-      turn.spanSince = now;
-    }
+    const resume = this.pause(runtime, turn);
+    turn.spanSince ??= now;
     turn.openSpans += 1;
     const deadline = turn.spanSince + (budgetMs - turn.toolBudgetUsedMs);
     const expiry = new AbortController();
@@ -84,12 +99,11 @@ export class TurnClock {
         ended = true;
         timer.cancel();
         turn.openSpans -= 1;
-        if (turn.openSpans > 0 || turn.spanSince === null) return;
-        turn.toolBudgetUsedMs += this.clock.now() - turn.spanSince;
-        turn.spanSince = null;
-        const remaining = turn.pausedRemainingMs;
-        turn.pausedRemainingMs = null;
-        if (remaining !== null) this.armTimer(runtime, turn, remaining);
+        if (turn.openSpans === 0 && turn.spanSince !== null) {
+          turn.toolBudgetUsedMs += this.clock.now() - turn.spanSince;
+          turn.spanSince = null;
+        }
+        resume();
       },
     };
   }

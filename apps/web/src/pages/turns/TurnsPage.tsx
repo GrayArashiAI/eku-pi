@@ -87,6 +87,7 @@ export function TurnsPage({
   const shown = conversations.find((c) => c.entityId === shownId);
   const live = useLive(shownId);
   const running = (live ?? shown)?.running ?? false;
+  const approving = live ? live.approval !== null : (shown?.approving ?? false);
 
   // Without the live connection the list tells when there is something new.
   const revision = live ? undefined : shown?.revision;
@@ -179,7 +180,11 @@ export function TurnsPage({
           <h2 className="min-w-0 truncate font-medium">{shown?.name ?? '对话记录'}</h2>
           {running && (
             <span className="ml-auto pr-2">
-              <StatusDot tone="info" label="正在回复" />
+              {approving ? (
+                <StatusDot tone="warning" label="等你同意" />
+              ) : (
+                <StatusDot tone="info" label="正在回复" />
+              )}
             </span>
           )}
         </div>

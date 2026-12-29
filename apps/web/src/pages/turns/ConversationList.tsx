@@ -53,7 +53,9 @@ export function ConversationList({
                   </span>
                 )}
               </span>
-              {c.running ? (
+              {c.approving ? (
+                <StatusDot tone="warning" label={`${c.botName}等你同意发送`} />
+              ) : c.running ? (
                 <StatusDot tone="info" label={`${c.botName}正在回复`} />
               ) : (
                 <span className="block truncate text-[12px] leading-5 text-[var(--color-graphite)]">

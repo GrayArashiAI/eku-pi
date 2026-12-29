@@ -8,6 +8,8 @@ export interface TranscriptConversation {
   running: boolean;
   /** A message of the owner's waits for its turn. */
   waiting: boolean;
+  /** The running turn waits for the owner to approve a message to the chat. */
+  approving: boolean;
   /** When the newest recorded turn ended; null without one. */
   lastTurnAt: number | null;
   /** Her newest message in the chat, as one line. */
@@ -25,6 +27,8 @@ export interface TranscriptPage {
   judgments: TranscriptJudgments;
   /** What the owner wrote that no item shows yet; only on the newest page. */
   ownerMessages: OwnerMessage[];
+  /** What waits for the owner's word; only on the newest page. */
+  approval: SendApproval | null;
   /** Item keys to page from; null where nothing more follows in that direction. */
   olderCursor: string | null;
   newerCursor: string | null;
@@ -54,6 +58,12 @@ export interface TranscriptLive {
   judgments: TranscriptJudgments;
   /** What the owner wrote that no item shows yet. */
   ownerMessages: OwnerMessage[];
+  approval: SendApproval | null;
+}
+
+/** A message she wants to send to the chat while she answers the owner, as it would arrive. */
+export interface SendApproval extends Pick<TranscriptOwnMessage, 'text' | 'quote' | 'attachments'> {
+  id: string;
 }
 
 /** What the owner wrote to her in the web UI, until its turn ends. */

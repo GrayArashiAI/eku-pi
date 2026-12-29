@@ -128,10 +128,18 @@ function ToolDetails({ step, writing }: { step: ToolStep; writing: boolean }) {
   );
 }
 
+const ASKING = '等你同意';
+
 /** The state of a call, or how long it took. */
-function callState({ result, fromText }: ToolStep, running: boolean, writing: boolean): ReactNode {
+function callState(
+  { name, result, fromText }: ToolStep,
+  { running, writing, asking }: { running: boolean; writing: boolean; asking: boolean },
+): ReactNode {
   if (writing) return '正在生成';
-  if (result === null) return running ? '正在执行' : '已中止';
+  if (result === null) {
+    if (!running) return '已中止';
+    return asking && name === 'send_message' ? ASKING : '正在执行';
+  }
   if (result.bounced) return <StatusDot tone="warning" label="未发送" />;
   const took = result.durationMs ? formatDuration(result.durationMs) : undefined;
   return fromText ? ['自动转成发送', took].filter(Boolean).join(' · ') : took;
@@ -151,7 +159,8 @@ function ToolCall({
   const { name, args, result } = step;
   // What it sent stands right below it.
   const shown = alone && name === 'send_message' && (result?.messages ?? 0) > 0;
-  const writing = useContext(ChatEndContext).writing === step.id;
+  const end = useContext(ChatEndContext);
+  const writing = end.writing === step.id;
   return (
     <StepRow
       icon={TOOL_ICONS[name] ?? Wrench}
@@ -164,7 +173,7 @@ function ToolCall({
             : callSummary(args)
       }
       failed={result?.isError ? 'step' : undefined}
-      aside={callState(step, running, writing)}
+      aside={callState(step, { running, writing, asking: end.asking })}
       newest={newest}
     >
       <ToolDetails step={step} writing={writing} />
@@ -210,7 +219,7 @@ function SystemPrompt({
 
 /** What she thought and did without the chat seeing it; more than one step goes into one line. */
 export function WorkGroup({ steps, running }: { steps: readonly WorkStep[]; running: boolean }) {
-  const { writing } = useContext(ChatEndContext);
+  const { writing, asking } = useContext(ChatEndContext);
   const newest = useIsNewest(steps);
   const arrived = useArrived(steps[0]?.id ?? '');
   const written = steps.find((s) => s.id === writing);
@@ -220,7 +229,9 @@ export function WorkGroup({ steps, running }: { steps: readonly WorkStep[]; runn
       ? '正在思考'
       : '正在生成'
     : running && steps.some((s) => s.kind === 'tool' && s.result === null)
-      ? '正在执行'
+      ? asking
+        ? ASKING
+        : '正在执行'
       : '';
   const parts = [
     { key: 'done', text: done, className: '' },

@@ -70,6 +70,8 @@ export interface ChatEnd {
   output: string | null;
   /** The step the model is writing. */
   writing: string | null;
+  /** A message waits for the owner's word. */
+  asking: boolean;
   /** The view keeps to the end. Someone who scrolled up may be reading what would fold. */
   following: boolean;
 }
@@ -91,6 +93,7 @@ export const ChatEndContext = createContext<ChatEnd>({
   input: null,
   output: null,
   writing: null,
+  asking: false,
   following: true,
 });
 

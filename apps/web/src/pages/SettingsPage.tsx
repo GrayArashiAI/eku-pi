@@ -62,6 +62,13 @@ const REPLY_FIELDS: NumberFieldSpec[] = [
     step: 1,
     scale: 60,
   }),
+  gatewayField('sendApprovalWaitSec', {
+    label: '发送前等你同意（秒）',
+    help: '回答后台消息时，角色要往聊天里发消息，会先在「对话记录」里问你。超过这个时长还没有回答，又有别的消息要回复，就不发了。',
+    min: 10,
+    max: 3600,
+    step: 10,
+  }),
 ];
 
 const CACHE_FIELD: NumberFieldSpec = {

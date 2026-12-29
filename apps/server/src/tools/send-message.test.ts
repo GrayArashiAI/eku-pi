@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   mediaItems,
   messageMedia,
+  messages,
   personaStickerPacks,
   stickerPacks,
   stickers,
 } from '../db/schema.js';
+import type { SendDecision, SendDraft } from '../gateway/send-approvals.js';
 import { omittedNote } from '../gateway/turn-input.js';
 import type { PreSendOutcome } from '../judgment/engine.js';
 import { MediaItemRepository } from '../media/repository.js';
@@ -45,6 +47,94 @@ const VIDEO_CARD: PreparedCard = {
 };
 
 describe('send_message', () => {
+  it('sends in a turn that answers the owner only what the owner lets through', async () => {
+    const h = setup();
+    h.addMediaItem(CONTENT_ID, 'ab/abcdef.png');
+    const said = h.insertIn(h.view1, {
+      userId: h.alice,
+      text: '看这个',
+      media: [{ ordinal: 0, kind: 'image', contentId: CONTENT_ID, status: 'ok', updatedAt: 0 }],
+    });
+    const asked: SendDraft[] = [];
+    let decision: SendDecision = 'refused';
+    h.setCtx(
+      h.makeCtx(
+        h.view1,
+        { ...said, userId: h.alice },
+        {
+          triggers: [],
+          trigger: null,
+          approve: async (draft) => {
+            asked.push(draft);
+            return decision;
+          },
+        },
+      ),
+    );
+    const message = {
+      text: '@u2 你看\n\n是不是',
+      at: ['u2'],
+      media_id: `#${CONTENT_ID.slice(0, 8)}`,
+    };
+    const refused = await h.send(message);
+    expect(asked).toEqual([
+      {
+        text: '@Bob 你看\n\n是不是',
+        quotes: null,
+        attachment: { kind: 'image', contentId: CONTENT_ID, text: null, url: null },
+      },
+    ]);
+    expect(refused).toMatchObject({ details: { sentMessageIds: [], bounced: true } });
+    expect(text(refused)).toBe(
+      '未发送：主人不同意把这条发到聊天里，不要再发。回答主人的话写在工具之外。',
+    );
+    // She still has to answer the owner.
+    expect(refused.terminate).toBeUndefined();
+
+    for (decision of ['expired', 'superseded'] as const) {
+      const res = await h.send(message);
+      expect(res).toMatchObject({ details: { bounced: true }, terminate: true });
+      expect(text(res)).toMatch(/^未发送：主人没有/);
+    }
+    decision = 'aborted';
+    expect((await h.send(message)).isError).toBe(true);
+    expect(h.adapter.outbound).toHaveLength(0);
+
+    decision = 'approved';
+    const sent = await h.send(message);
+    expect(sent.details.sentMessageIds).toHaveLength(3);
+    // A message that cannot go is not worth a question.
+    const before = asked.length;
+    expect((await h.send({ text: '好', at: ['u9'] })).isError).toBe(true);
+    expect(asked).toHaveLength(before);
+  });
+
+  it('asks the owner about a shared link and a quote', async () => {
+    const h = setup();
+    const said = h.insertIn(h.view1, { userId: h.alice, text: '推荐个视频' });
+    h.handle.db.update(messages).set({ msgIdx: 'REF' }).where(eq(messages.id, said.id)).run();
+    h.setCard({ ok: true, card: VIDEO_CARD });
+    let asked: SendDraft | null = null;
+    h.setCtx(
+      h.makeCtx(
+        h.view1,
+        { ...said, userId: h.alice },
+        {
+          approve: async (draft) => {
+            asked = draft;
+            return 'refused';
+          },
+        },
+      ),
+    );
+    await h.send({ card: VIDEO_URL, reply_to: `m${said.seq}` });
+    expect(asked).toEqual({
+      text: '',
+      quotes: said.id,
+      attachment: { kind: 'card', contentId: null, text: '纸箱猫', url: VIDEO_URL },
+    });
+  });
+
   it('resends media only from the group it was seen in', async () => {
     const h = setup();
     h.addMediaItem(CONTENT_ID, 'ab/abcdef.png');

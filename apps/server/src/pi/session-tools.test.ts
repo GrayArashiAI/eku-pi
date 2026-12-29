@@ -226,6 +226,32 @@ describe('web_search and fetch_url', () => {
     expect(h.keyPool.isInCooldown('prvA')).toBe(false);
   });
 
+  it('does not time a turn out while a message waits for the owner', async () => {
+    const clock = autoClock();
+    const h = setup({
+      providers: [{ id: 'prvA', script: [sendCall('大家好')] }],
+      main: ['prvA'],
+      clock,
+    });
+    setGateway(h, { turnTimeoutSec: 180 });
+    let approve: (() => void) | null = null;
+    const running = h.manager.runTurn({
+      ...h.turnInput(),
+      triggerType: 'owner',
+      triggers: [],
+      approveSend: () =>
+        new Promise((resolve) => {
+          approve = () => resolve('approved');
+        }),
+    });
+    await vi.waitFor(() => expect(approve).not.toBeNull());
+    await clock.advanceBy(3_600_000);
+    expect(h.adapter.outbound).toHaveLength(0);
+    (approve as (() => void) | null)?.();
+    expect((await running).outcome).toBe('completed');
+    expect(h.adapter.outbound).toHaveLength(1);
+  });
+
   it('still counts the model time before and after a tool against the turn', async () => {
     const clock = autoClock();
     const later = (ms: number) => new Promise<void>((resolve) => clock.setTimeout(resolve, ms));

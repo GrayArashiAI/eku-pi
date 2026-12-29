@@ -30,6 +30,7 @@ import {
   type PassiveReplyToken,
 } from '../db/messages.js';
 import { personaStickerPacks, stickers } from '../db/schema.js';
+import type { ApproveSend, SendDraft } from '../gateway/send-approvals.js';
 import { omittedNote } from '../gateway/turn-input.js';
 import type { TriggerRef, WakeupRef } from '../gateway/types.js';
 import type { PreSendOutcome } from '../judgment/engine.js';
@@ -272,6 +273,8 @@ export interface SendMessageToolContext {
   raiseSeenToSeq(seq: number): void;
   /** null when judgment is not configured for the entity: sends are not checked. */
   preSend: PreSendContext | null;
+  /** The owner decides about each message; null where nobody has to. */
+  approve: ApproveSend | null;
   /** A check blocked this call for good, unlike one that asks for a rewrite. */
   onBlock(): void;
   /**
@@ -338,12 +341,38 @@ function errorResult(text: string, details: SendMessageToolDetails) {
   return { content: [{ type: 'text' as const, text }], details, isError: true };
 }
 
-/** A call the pre-send check turned back: not an error, and the turn goes on. */
+/** A call that was turned back before it sent anything: not an error, and the turn goes on. */
 function bounceResult(text: string) {
   return {
     content: [{ type: 'text' as const, text }],
     details: { sentMessageIds: [], bounced: true },
   };
+}
+
+const ABORTED_TEXT = '本轮已中止，未发送。';
+
+/** null to send, or the result of a call whose message the owner did not let through. */
+async function askOwner(
+  approve: ApproveSend,
+  draft: SendDraft,
+  signal: AbortSignal = new AbortController().signal,
+) {
+  const decision = await approve(draft, signal);
+  switch (decision) {
+    case 'approved':
+      return null;
+    case 'refused':
+      return bounceResult(
+        '未发送：主人不同意把这条发到聊天里，不要再发。回答主人的话写在工具之外。',
+      );
+    // Something else waits for the turn to end.
+    case 'expired':
+      return { ...bounceResult('未发送：主人没有及时同意。'), terminate: true };
+    case 'superseded':
+      return { ...bounceResult('未发送：主人没有同意，又在后台发来了新的话。'), terminate: true };
+    case 'aborted':
+      return errorResult(ABORTED_TEXT, { sentMessageIds: [] });
+  }
 }
 
 /**
@@ -426,7 +455,7 @@ export function createSendMessageTool(deps: {
       );
     } catch (err) {
       if (signal?.aborted) {
-        return errorResult('本轮已中止，未发送。', { sentMessageIds: [] });
+        return errorResult(ABORTED_TEXT, { sentMessageIds: [] });
       }
       deps.logger.warn(
         { err, entityId: turn.entityId, turnId: turn.turnId },
@@ -746,6 +775,26 @@ export function createSendMessageTool(deps: {
             signal,
           );
           if (bounced) return bounced;
+        }
+        if (turn.approve) {
+          const attached = media?.row ?? card?.row;
+          const turnedDown = await askOwner(
+            turn.approve,
+            {
+              text: plainMentions(segments.join('\n\n'), targets),
+              quotes: replyTarget?.id ?? null,
+              attachment: attached
+                ? {
+                    kind: attached.kind,
+                    contentId: attached.contentId ?? null,
+                    text: card?.payload.title ?? attached.label ?? null,
+                    url: card?.payload.url ?? null,
+                  }
+                : null,
+            },
+            signal,
+          );
+          if (turnedDown) return turnedDown;
         }
 
         const sentMessageIds: string[] = [];

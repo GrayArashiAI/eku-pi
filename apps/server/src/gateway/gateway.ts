@@ -57,6 +57,7 @@ import { InboundStore, type IngestTxResult } from './ingest.js';
 import { EntityJudgmentQueue, type QueuedMessage } from './judgment-queue.js';
 import { OwnerInbox } from './owner-inbox.js';
 import { ReceiveScopeTracker } from './receive-scope.js';
+import { type PendingSend, SendApprovals } from './send-approvals.js';
 import {
   type ActiveRun,
   assumedSpeaker,
@@ -217,6 +218,7 @@ export class Gateway {
   private readonly configAlerts = new Map<string, string>();
   private readonly firedWakeups: FiredWakeups;
   private readonly ownerInbox = new OwnerInbox();
+  private readonly sendApprovals: SendApprovals;
   /** Judgment requests and turn segments in progress; see settled(). */
   private inFlight = 0;
   /** settled() calls waiting for inFlight to return to zero. */
@@ -283,6 +285,17 @@ export class Gateway {
       clock: this.clock,
       capabilitiesOf: (personaId) => this.personaCapabilities(personaId),
       alert: (...args) => this.alert(...args),
+    });
+    this.sendApprovals = new SendApprovals({
+      clock: this.clock,
+      waitMs: () => opts.settings.get().gateway.sendApprovalWaitSec * 1000,
+      isAwaited: (entityId) => {
+        const state = this.states.get(entityId);
+        return (
+          this.ownerInbox.hasQueued(entityId) ||
+          (state !== undefined && (state.triggers.length > 0 || state.wakeupPending))
+        );
+      },
     });
     this.receiveScopes = new ReceiveScopeTracker({
       handle: opts.handle,
@@ -399,6 +412,7 @@ export class Gateway {
     const message = this.ownerInbox.add(entityId, text, this.clock.now());
     const state = this.stateOf(entityId);
     if (state.phase === 'idle') this.fireOwner(entityId, state);
+    else this.sendApprovals.supersede(entityId);
     return message;
   }
 
@@ -410,6 +424,16 @@ export class Gateway {
   /** false when a turn already has the message, or there is none. */
   removeOwnerMessage(entityId: string, id: string): boolean {
     return this.ownerInbox.remove(entityId, id);
+  }
+
+  /** What she wants to say in the chat while she answers the owner, until the owner decides. */
+  pendingSend(entityId: string): PendingSend | null {
+    return this.sendApprovals.get(entityId);
+  }
+
+  /** false when the send no longer waits. */
+  decideSend(entityId: string, id: string, approved: boolean): boolean {
+    return this.sendApprovals.decide(entityId, id, approved);
   }
 
   /** Routes a stored inbound row as if it had just arrived (judgment:replay). */
@@ -450,6 +474,7 @@ export class Gateway {
       if (this.firedWakeups.settle(entityId, this.clock.now(), held).length === 0) return;
       const state = this.stateOf(entityId);
       state.wakeupPending = true;
+      this.sendApprovals.noteAwaited(entityId);
       if (state.phase === 'idle') {
         state.phase = 'waiting';
         this.schedule(entityId, state);
@@ -824,6 +849,7 @@ export class Gateway {
     }
     if (state.phase === 'chime') this.upgradeChime(entityId, state);
     this.pushTrigger(state, trigger);
+    this.sendApprovals.noteAwaited(entityId);
     if (state.phase === 'idle') state.phase = 'waiting';
     this.reschedule(entityId, state);
   }
@@ -869,7 +895,10 @@ export class Gateway {
               entity,
               messages: part.map((m) => ({ row: m.row, signal: m.signal })),
               chime,
-              allowChime: state.phase === 'idle' && state.triggers.length === 0 && !state.chime,
+              allowChime:
+                (state.phase === 'idle' || this.sendApprovals.isOverdue(entityId)) &&
+                state.triggers.length === 0 &&
+                !state.chime,
               recovered: part.some((m) => m.recovered),
               // The chat sees nothing of a turn that answers the owner.
               runningTurnStartedAt: state.run?.owner === null ? state.run.startedAt : null,
@@ -1028,7 +1057,8 @@ export class Gateway {
 
   /**
    * The request's chosen chime starts a wait while the entity is idle with nothing pending; the
-   * request's later messages already count toward it. Otherwise the chime is superseded.
+   * request's later messages already count toward it. A send the owner has left unapproved for
+   * too long makes way for it. Otherwise the chime is superseded.
    */
   private startChime(
     entityId: string,
@@ -1047,6 +1077,21 @@ export class Gateway {
     const cadence = outcome.cadences.get(userId);
     if (!cadence) throw new Error(`The on_message outcome has no cadence for ${userId}`);
     const wait = this.loadWaitConfig(entityId);
+    if (state.running && state.triggers.length === 0 && this.sendApprovals.isOverdue(entityId)) {
+      this.sendApprovals.noteAwaited(entityId);
+      void state.running
+        .then(() => {
+          if (this.stopped || this.isSuspended(entityId)) return;
+          const next = this.stateOf(entityId);
+          this.startChime(entityId, next, batch, outcome, this.clock.now());
+          this.reschedule(entityId, next);
+          this.release(entityId, next);
+        })
+        .catch((err: unknown) => {
+          this.logger.error({ err, entityId }, 'Failed to start a chime wait after a turn');
+        });
+      return;
+    }
     if (state.phase !== 'idle' || state.triggers.length > 0 || state.chime || !wait) {
       if (v.pointId !== null) {
         this.updatePoint(entityId, v.pointId, { chimeEnd: 'superseded' }, now);
@@ -1844,6 +1889,7 @@ export class Gateway {
         thinkingFloor: null,
         visibleMedia: [],
         recalledMemoryIds: [],
+        approveSend: this.sendApprovals.forTurn(entityId),
       });
       return { result, toSeq, cursorBefore: cursor, triggers: [], spoke: [] };
     } finally {

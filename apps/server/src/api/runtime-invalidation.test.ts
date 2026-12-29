@@ -204,6 +204,55 @@ describe('turns and runtime invalidation', () => {
     expect(h.services.gateway.ownerMessages(entityId)).toEqual([]);
   });
 
+  it('sends what the owner lets through from a turn that answers the owner', async () => {
+    const fake = createFakeLLMProvider({
+      providerId: FAKE_PROVIDER,
+      modelId: 'm1',
+      script: [
+        {
+          toolCalls: [{ name: 'send_message', arguments: { text: '大家好', continue: true } }],
+        },
+        sendCall('再说一句'),
+        { text: '知道了' },
+      ],
+    });
+    const h = await loggedIn({ fakes: [fake.registration] });
+    const chat = await seedChat(h);
+    const { entityId } = await addGroupEntity(h, chat, 'G_1');
+    const { gateway } = h.services;
+    const asked = async () => {
+      await vi.waitFor(() => expect(gateway.pendingSend(entityId)).not.toBeNull());
+      const page = await h.json<TranscriptPage>(`/api/transcript?entityId=${entityId}`);
+      return page.body.approval;
+    };
+    const answer = (id: string | undefined, approved: boolean) =>
+      h.request(`/api/entities/${entityId}/send-approvals/${id}`, 'POST', { approved });
+
+    await h.request(`/api/entities/${entityId}/owner-messages`, 'POST', { text: '打个招呼' });
+    const first = await asked();
+    expect(first).toMatchObject({ text: '大家好', quote: null, attachments: [] });
+    expect(chat.adapter.outbound).toEqual([]);
+    expect((await h.request(`/api/entities/${entityId}/send-approvals/x`, 'POST', {})).status).toBe(
+      400,
+    );
+    expect((await answer(first?.id, true)).status).toBe(200);
+    expect((await answer(first?.id, false)).status).toBe(409);
+
+    const second = await asked();
+    expect(second).toMatchObject({ text: '再说一句' });
+    expect((await answer(second?.id, false)).status).toBe(200);
+    await gateway.whenIdle(entityId);
+    expect(chat.adapter.outbound.map((m) => m.request.text)).toEqual(['大家好']);
+    const page = await h.json<TranscriptPage>(`/api/transcript?entityId=${entityId}`);
+    expect(page.body.approval).toBeNull();
+    const steps = page.body.items.flatMap((i) => i.steps);
+    expect(steps.filter((s) => s.kind === 'tool').map((s) => s.result?.bounced)).toEqual([
+      false,
+      true,
+    ]);
+    expect(steps.at(-1)).toMatchObject({ kind: 'text', text: '知道了' });
+  });
+
   it('shows a turn step by step while it runs and once it is over', async () => {
     const fake = createFakeLLMProvider({
       providerId: FAKE_PROVIDER,
@@ -264,6 +313,7 @@ describe('turns and runtime invalidation', () => {
     expect(await event()).toEqual({
       running: false,
       items: [],
+      approval: null,
       writing: [],
       // The chat had a message before she joined.
       queued: expect.stringContaining('大家好'),

@@ -22,6 +22,7 @@ const first: TranscriptLive = {
   media: { a: { contentId: 'a', kind: 'image', available: true } },
   judgments: {},
   ownerMessages: [],
+  approval: null,
 };
 
 describe('updated', () => {

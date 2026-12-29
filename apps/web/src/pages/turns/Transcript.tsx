@@ -35,6 +35,7 @@ import {
 import { MediaContext } from './media.js';
 import { PendingOwnerMessage } from './OwnerMessages.js';
 import { JudgmentsContext } from './ReasonLine.js';
+import { SendApprovalBlock } from './SendApproval.js';
 import { TurnBlock } from './TurnBlock.js';
 
 /** This close to the end, the view follows what comes in. */
@@ -190,6 +191,7 @@ export function Transcript({
   }, [data, end?.items, end?.writing]);
   const pending = end?.ownerMessages ?? last?.ownerMessages ?? NO_MESSAGES;
   const queued = end?.queued ?? null;
+  const approval = running && !hasNextPage ? ((end ?? last)?.approval ?? null) : null;
   const media = useMemo(
     () => Object.assign({}, ...(data?.pages.map((p) => p.media) ?? []), end?.media),
     [data, end?.media],
@@ -207,17 +209,26 @@ export function Transcript({
   const writing = end?.writing.at(-1)?.id ?? null;
   const chatEnd = useMemo(
     (): ChatEnd => ({
-      ...(hasNextPage ? { input: null, output: null } : { input, output: newest.output }),
+      ...(hasNextPage
+        ? { input: null, output: null }
+        : // The message that waits shows what its call says.
+          { input, output: approval ? null : newest.output }),
       writing,
+      asking: approval !== null,
       following: atEnd,
     }),
-    [hasNextPage, input, newest.output, writing, atEnd],
+    [hasNextPage, input, newest.output, writing, approval, atEnd],
   );
 
   const liveSteps = useMemo(
     () =>
-      end ? new Set([...end.items.flatMap((i) => i.steps), ...end.writing].map((s) => s.id)) : null,
-    [end?.items, end?.writing],
+      end
+        ? new Set([
+            ...[...end.items.flatMap((i) => i.steps), ...end.writing].map((s) => s.id),
+            ...(end.approval ? [end.approval.id] : []),
+          ])
+        : null,
+    [end?.items, end?.writing, end?.approval],
   );
   const waiting = useMemo(
     () =>
@@ -501,6 +512,8 @@ export function Transcript({
                     <JumpContext value={jumps}>
                       {items.map((item, i) => {
                         const before = items[i - 1];
+                        const goesOn =
+                          running && item.turn === null && i === items.length - 1 && !hasNextPage;
                         const newDay = !before || formatDay(before.at) !== formatDay(item.at);
                         const label = [
                           ...(newDay ? [formatDay(item.at)] : []),
@@ -514,15 +527,16 @@ export function Transcript({
                               // Entries before a turn, such as a model switch, stay close to it.
                               className={item.turn === null && i < items.length - 1 ? 'mb-3' : ''}
                             >
-                              <TurnBlock
-                                item={item}
-                                running={
-                                  running &&
-                                  item.turn === null &&
-                                  i === items.length - 1 &&
-                                  !hasNextPage
-                                }
-                              />
+                              <TurnBlock item={item} running={goesOn}>
+                                {goesOn && approval && last && (
+                                  <SendApprovalBlock
+                                    key={approval.id}
+                                    entityId={last.entityId}
+                                    approval={approval}
+                                    live={end !== null}
+                                  />
+                                )}
+                              </TurnBlock>
                             </div>
                           </Fragment>
                         );

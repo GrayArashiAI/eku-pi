@@ -1,6 +1,7 @@
 import type { ThinkingLevel, TriggerReason, TriggerType, WakeupCreator } from '@eku-pi/shared';
 import type { ReplyTools } from '../judgment/engine.js';
 import type { VisibleMediaRef } from '../media/turn-media.js';
+import type { ApproveSend } from './send-approvals.js';
 
 export type TurnOutcome = 'completed' | 'error' | 'aborted' | 'timeout' | 'not_started';
 
@@ -90,6 +91,8 @@ export interface RunEntityTurnInput {
    * false when they stay for a later turn. Absent: such a send shows them in its result.
    */
   deliverNew?: () => Promise<boolean>;
+  /** Every message goes to the chat only after this agreed. Absent: they go at once. */
+  approveSend?: ApproveSend;
 }
 
 export interface RunEntityTurnResult {

@@ -65,6 +65,7 @@ describe('app settings schema', () => {
         initialContextMessages: 30,
         maxDeliveredMessages: 100,
         triggerMaxAgeSec: 600,
+        sendApprovalWaitSec: 60,
       },
       media: {
         downloadKinds: ['image', 'gif', 'video', 'audio'],
@@ -142,6 +143,7 @@ describe('app settings schema', () => {
       ['initialContextMessages', 0, 200],
       ['maxDeliveredMessages', 1, 500],
       ['triggerMaxAgeSec', 60, 86_400],
+      ['sendApprovalWaitSec', 10, 3600],
     ];
     for (const [key, min, max] of bounds) {
       const ok = (value: unknown) =>

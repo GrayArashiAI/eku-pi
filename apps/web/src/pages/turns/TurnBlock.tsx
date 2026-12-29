@@ -1,7 +1,7 @@
 import type { TranscriptItem, TranscriptStep, TranscriptTurn, TriggerType } from '@eku-pi/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Braces, MessageSquareOff, RotateCcw } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { TurnDetailResponse } from '../../api/responses.js';
 import { Button } from '../../components/ui/button.js';
@@ -158,10 +158,13 @@ function TurnParts({
 export const TurnBlock = memo(function TurnBlock({
   item,
   running,
+  children,
 }: {
   item: TranscriptItem;
   /** The turn is still going on. */
   running: boolean;
+  /** What the running turn waits for. */
+  children?: ReactNode;
 }) {
   const { turn, steps } = item;
   /** It ended while the owner looked. */
@@ -174,6 +177,7 @@ export const TurnBlock = memo(function TurnBlock({
     <section data-turn={turn?.id} className="scroll-mt-5">
       <Eased active={running} className="space-y-3">
         <TurnParts steps={steps} trigger={turn?.triggerType} running={running} />
+        {children}
         {turn?.error && !told && (
           <InlineBanner tone="destructive" title="这一轮出错了" detail={turn.error} />
         )}
@@ -184,7 +188,7 @@ export const TurnBlock = memo(function TurnBlock({
             <TurnFooter turn={turn} />
           </div>
         ) : running ? (
-          <RunningFooter since={input?.at ?? item.at} />
+          !children && <RunningFooter since={input?.at ?? item.at} />
         ) : (
           input && <StatusDot tone="neutral" label="没有结束记录" />
         )}

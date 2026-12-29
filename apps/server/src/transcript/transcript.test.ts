@@ -18,6 +18,7 @@ import {
   personas,
 } from '../db/schema.js';
 import { TurnSnapshotRepository } from '../db/turn-snapshots.js';
+import type { PendingSend } from '../gateway/send-approvals.js';
 import type { GatewayPhase } from '../gateway/state.js';
 import { MessageViewBuilder } from '../messages/message-view.js';
 import type { LiveSession } from '../pi/session-manager.js';
@@ -39,6 +40,7 @@ let phase: GatewayPhase;
 let retrying: boolean;
 let live: LiveSession;
 let ownerMessages: OwnerMessage[];
+let pendingSend: PendingSend | null;
 let showReasons: boolean;
 let viewBuilder: MessageViewBuilder;
 let reader: TranscriptReader;
@@ -81,6 +83,7 @@ beforeEach(() => {
   retrying = false;
   live = { session: null, receivedToSeq: null };
   ownerMessages = [];
+  pendingSend = null;
   showReasons = true;
   viewBuilder = new MessageViewBuilder(handle, DEFAULT_VIEW_OPTIONS);
   reader = new TranscriptReader({
@@ -89,6 +92,7 @@ beforeEach(() => {
     isRunning: () => running,
     live: () => live,
     ownerMessages: () => ownerMessages,
+    pendingSend: () => pendingSend,
     viewBuilder,
     timeZone: () => 'Asia/Shanghai',
     showReasons: () => showReasons,
@@ -270,6 +274,7 @@ describe('TranscriptReader.page', () => {
     expect(await pageOf({ limit: 5 })).toEqual({
       entityId: ENTITY,
       items: [],
+      approval: null,
       judgments: {},
       media: {},
       ownerMessages: [],
@@ -459,6 +464,56 @@ describe('TranscriptReader.conversations', () => {
     expect((await reader.conversations())[0]).toMatchObject({ waiting: false });
   });
 
+  it('shows a message that waits for the owner as the chat would show it', async () => {
+    seedSessions();
+    expect(await pageOf({ limit: 1 })).toMatchObject({ approval: null });
+    const { userId } = new IdentityRepository(handle).resolveOrCreateUser({
+      accountId: view.accountId,
+      platformUserId: 'open_1',
+      platformUsername: '小红',
+      now: NOW,
+    });
+    new IdentityRepository(handle).ensureMemberProfile({ groupId: view.groupId, userId, now: NOW });
+    const quoted = new MessageRepository(handle).insertMessage(
+      {
+        id: 'msg_1',
+        ...view,
+        userId,
+        platformMsgId: 'P1',
+        direction: 'in',
+        normalizedContent: '晚饭吃什么',
+        inferredToJson: '["self"]',
+        createdAt: NOW,
+      },
+      [],
+    );
+    pendingSend = {
+      id: 'apv_1',
+      at: NOW,
+      draft: {
+        text: '吃面',
+        quotes: 'msg_1',
+        attachment: { kind: 'sticker', contentId: 'c1', text: '开心', url: null },
+      },
+    };
+    const approval = {
+      id: 'apv_1',
+      text: '吃面',
+      quote: { messageId: `m${quoted.seq}`, authorName: '小红', text: '晚饭吃什么' },
+      attachments: [{ kind: 'sticker', contentId: 'c1', available: true, text: '开心', url: null }],
+    };
+    const newest = await pageOf({ limit: 1 });
+    expect(newest.approval).toEqual(approval);
+    // It stands at the end of the chat.
+    expect((await pageOf({ before: newest.olderCursor ?? '', limit: 1 })).approval).toBeNull();
+    const [asking] = await reader.conversations();
+    expect(asking?.approving).toBe(true);
+    pendingSend = null;
+    const [answered] = await reader.conversations();
+    expect(answered?.approving).toBe(false);
+    expect(answered?.revision).not.toBe(asking?.revision);
+  });
+
   it('changes the revision when the session grows, a turn ends or one starts', async () => {
     const lines = linesOf(['a1'], 0);
     writeSession('s.jsonl', lines.slice(0, 1));
@@ -517,6 +572,7 @@ describe('LiveTranscript', () => {
         isRunning: () => running,
         live: () => live,
         gateway: () => ({ phase, retrying }),
+        pendingSend: () => pendingSend,
         settings: new AppSettingsService(handle, clock),
         clock,
       },
@@ -660,6 +716,18 @@ describe('LiveTranscript', () => {
     // The turn has it now, but no item shows it yet.
     live = { session: null, receivedToSeq: seq };
     expect(await chat.next()).toEqual({ queued: null, waitingFor: null, judgments: {} });
+  });
+
+  it('tells of a message that waits for the owner, and when it no longer does', async () => {
+    const chat = open();
+    expect(await chat.next()).toMatchObject({ approval: null });
+    pendingSend = { id: 'apv_1', at: NOW, draft: { text: '早', quotes: null, attachment: null } };
+    expect(await chat.next()).toEqual({
+      approval: { id: 'apv_1', text: '早', quote: null, attachments: [] },
+    });
+    expect(await chat.next()).toEqual({});
+    pendingSend = null;
+    expect(await chat.next()).toEqual({ approval: null });
   });
 
   it('ends once the entity is gone', async () => {

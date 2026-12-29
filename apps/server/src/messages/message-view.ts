@@ -71,7 +71,7 @@ export function parseUserShortId(id: string): number | null {
 
 const idListSchema = z.array(z.string());
 const memberRoleSchema = z.enum(['owner', 'admin', 'member']);
-const attachmentKindSchema = z.enum([
+export const attachmentKindSchema = z.enum([
   'image',
   'gif',
   'video',

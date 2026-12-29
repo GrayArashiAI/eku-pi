@@ -200,6 +200,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
     handle: deps.handle,
     isRunning: (entityId: string) => deps.sessionManager.isRunning(entityId),
     live: (entityId: string) => deps.sessionManager.live(entityId),
+    pendingSend: (entityId: string) => deps.gateway.pendingSend(entityId),
   };
   const transcript = new TranscriptReader({
     ...chatNow,

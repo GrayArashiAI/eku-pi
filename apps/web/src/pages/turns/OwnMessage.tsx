@@ -102,10 +102,16 @@ function OwnAttachment({ attachment }: { attachment: TranscriptAttachment }) {
   );
 }
 
-const BUBBLES = 'flex flex-col items-start gap-1.5 max-w-[min(100%,720px)]';
-const BUBBLE = 'rounded-[var(--radius-overlay)] bg-[var(--color-paper)] shadow-raised px-3.5 py-2';
+export const BUBBLES = 'flex flex-col items-start gap-1.5 max-w-[min(100%,720px)]';
 
-function Sent({ message }: { message: TranscriptOwnMessage }) {
+/** What a message of hers says and shows; `waits` for one the chat has not got yet. */
+export function Sent({
+  message,
+  waits = false,
+}: {
+  message: Pick<TranscriptOwnMessage, 'text' | 'quote' | 'attachments'>;
+  waits?: boolean;
+}) {
   const { text, quote, attachments } = message;
   const visuals = attachments.filter(isVisual);
   const others = attachments.filter((a) => !isVisual(a));
@@ -113,7 +119,11 @@ function Sent({ message }: { message: TranscriptOwnMessage }) {
   return (
     <>
       {(quote || words || others.length > 0) && (
-        <div className={`${BUBBLE} max-w-full space-y-1.5`}>
+        <div
+          className={`max-w-full space-y-1.5 px-3.5 py-2 rounded-[var(--radius-overlay)] ${
+            waits ? 'bg-[var(--color-inset)]' : 'bg-[var(--color-paper)] shadow-raised'
+          }`}
+        >
           {quote && (
             <QuoteLine messageId={quote.messageId} author={quote.authorName} text={quote.text} />
           )}

@@ -923,6 +923,7 @@ export class EntitySessionManager implements TurnRunner {
           },
         }
       : null;
+    const { approveSend } = input;
     const sendCtx: SendMessageToolContext = {
       entityId: entity.id,
       turnId: input.turnId,
@@ -946,6 +947,16 @@ export class EntitySessionManager implements TurnRunner {
         turn.seenToSeq = Math.max(turn.seenToSeq, seq);
       },
       preSend,
+      approve: approveSend
+        ? async (draft, signal) => {
+            const resume = this.turnClock.pause(runtime, turn);
+            try {
+              return await approveSend(draft, signal);
+            } finally {
+              resume();
+            }
+          }
+        : null,
       onBlock: () => {
         turn.sendBlocked = true;
       },
@@ -980,6 +991,7 @@ export class EntitySessionManager implements TurnRunner {
       timer: null,
       timerDeadline: null,
       pausedRemainingMs: null,
+      pauses: 0,
       openSpans: 0,
       spanSince: null,
       toolBudgetUsedMs: 0,

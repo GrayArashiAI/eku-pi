@@ -44,6 +44,11 @@ export interface AppSettings {
      * turn does not count against it.
      */
     triggerMaxAgeSec: number;
+    /**
+     * A message to the chat from a turn that answers the owner waits this long for approval, and
+     * from then on until the chat needs a reply.
+     */
+    sendApprovalWaitSec: number;
   };
   media: {
     downloadKinds: DownloadableMediaKind[];
@@ -82,6 +87,7 @@ const fields = {
     // A minute at least: a turn that could not start is retried after half a minute, and the
     // retry checks the trigger's age again.
     triggerMaxAgeSec: intRange(60, 86_400),
+    sendApprovalWaitSec: intRange(10, 3600),
   },
   media: {
     downloadKinds: downloadKindsSchema,
@@ -108,6 +114,7 @@ export const appSettingsSchema: z.ZodType<AppSettings> = z.object({
       initialContextMessages: fields.gateway.initialContextMessages.default(30),
       maxDeliveredMessages: fields.gateway.maxDeliveredMessages.default(100),
       triggerMaxAgeSec: fields.gateway.triggerMaxAgeSec.default(600),
+      sendApprovalWaitSec: fields.gateway.sendApprovalWaitSec.default(60),
     })
     .prefault({}),
   media: z

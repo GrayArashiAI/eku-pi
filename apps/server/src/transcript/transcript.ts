@@ -4,7 +4,9 @@ import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import {
   type OwnerMessage,
   renderMentionText,
+  type SendApproval,
   type SerializableAttachment,
+  type SerializableQuote,
   showsMessage,
   type TranscriptAttachment,
   type TranscriptConversation,
@@ -23,10 +25,12 @@ import { EntityRepository, type EntityRow } from '../db/entities.js';
 import { MessageRepository, viewOf } from '../db/messages.js';
 import { entities, mediaItems, messages, turnSnapshots } from '../db/schema.js';
 import type { TurnSnapshotRow } from '../db/turn-snapshots.js';
+import type { PendingSend } from '../gateway/send-approvals.js';
 import { ownerText } from '../gateway/turn-input.js';
 import { judgmentsIn } from '../judgment/reasons.js';
 import { MediaItemRepository } from '../media/repository.js';
 import {
+  attachmentKindSchema,
   formatMessageId,
   type MessageViewBuilder,
   parseMessageId,
@@ -62,6 +66,7 @@ export interface TranscriptDeps {
   live: (entityId: string) => LiveSession;
   /** What the owner wrote that no turn has finished with. */
   ownerMessages: (entityId: string) => readonly OwnerMessage[];
+  pendingSend: (entityId: string) => PendingSend | null;
   viewBuilder: MessageViewBuilder;
   timeZone: () => string;
   /** Whether the owner wants to see why messages were answered or left. */
@@ -116,10 +121,12 @@ export class TranscriptReader {
         const active = entity.activePiSessionPath && path.basename(entity.activePiSessionPath);
         const size = active ? await this.sizeOf(entity.id, active) : 0;
         const pending = this.deps.ownerMessages(entity.id);
+        const asked = this.deps.pendingSend(entity.id);
         return {
           entityId: entity.id,
           running,
           waiting: pending.some((m) => m.status !== 'failed'),
+          approving: asked !== null,
           lastTurnAt: last?.createdAt ?? null,
           preview: this.previewOf(entity),
           revision: [
@@ -128,6 +135,7 @@ export class TranscriptReader {
             size,
             last?.id ?? '',
             ...pending.map((m) => `${m.id}-${m.status}`),
+            asked?.id ?? '',
           ].join(':'),
         };
       }),
@@ -465,6 +473,7 @@ export class TranscriptReader {
       judgments: this.judgmentsIn(entity, inputsOf(items)),
       olderCursor: more.older ? (items[0]?.key ?? null) : null,
       ownerMessages: more.newer ? [] : this.unshownOwnerMessages(entity.id, items),
+      approval: more.newer ? null : this.approvalOf(entity),
       newerCursor: more.newer ? (items[items.length - 1]?.key ?? null) : null,
     };
   }
@@ -496,6 +505,36 @@ export class TranscriptReader {
             ),
           ),
       );
+  }
+
+  /** The message that waits for the owner's word. */
+  approvalOf(entity: EntityRow): SendApproval | null {
+    const send = this.deps.pendingSend(entity.id);
+    if (!send) return null;
+    const { text, quotes, attachment } = send.draft;
+    const quoted = quotes === null ? null : this.messageRepo.getById(quotes);
+    // Her message as its row will be, for what it will show of the quoted one.
+    const [built] = quoted
+      ? this.deps.viewBuilder.build({ view: viewOf(entity), selfDisplayName: SELF }, [
+          { ...quoted, id: send.id, direction: 'out', refMessageId: quotes, inferredToJson: null },
+        ])
+      : [];
+    return {
+      id: send.id,
+      text,
+      quote: built?.quote
+        ? quoteView(built.quote, quoted ? formatMessageId(quoted.seq) : null)
+        : null,
+      attachments: attachment
+        ? [
+            {
+              ...attachment,
+              kind: attachmentKindSchema.parse(attachment.kind),
+              available: attachment.contentId !== null,
+            },
+          ]
+        : [],
+    };
   }
 
   /**
@@ -534,11 +573,7 @@ export class TranscriptReader {
               at: row.createdAt,
               text: row.rawContent,
               quote: quote
-                ? {
-                    messageId: quoted === null ? null : formatMessageId(quoted),
-                    authorName: quote.isSelf ? SELF : quote.authorName,
-                    text: renderMentionText(quote.text, quote.mentions, SELF),
-                  }
+                ? quoteView(quote, quoted === null ? null : formatMessageId(quoted))
                 : null,
               attachments: message.attachments.map(attachmentOf),
               recalled: message.recalled === true,
@@ -644,6 +679,17 @@ function turnOf(row: Snapshot): TranscriptTurn {
     outputTokens: row.outputTokens,
     estimatedCostUsd: row.estimatedCostUsd,
     durationMs: row.durationMs,
+  };
+}
+
+function quoteView(
+  quote: SerializableQuote,
+  messageId: string | null,
+): NonNullable<TranscriptOwnMessage['quote']> {
+  return {
+    messageId,
+    authorName: quote.isSelf ? SELF : quote.authorName,
+    text: renderMentionText(quote.text, quote.mentions, SELF),
   };
 }
 

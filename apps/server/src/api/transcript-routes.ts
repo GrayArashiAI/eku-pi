@@ -49,6 +49,8 @@ const ownerMessageSchema = z
   })
   .refine(({ text, files }) => text.trim() !== '' || files.length > 0, '内容不能为空');
 
+const sendApprovalSchema = z.strictObject({ approved: z.boolean() });
+
 export interface TranscriptRoutesDeps {
   transcript: TranscriptReader;
   messageSearch: MessageSearch;
@@ -156,6 +158,14 @@ export function registerTranscriptRoutes<E extends Env>(
   app.delete('/api/entities/:id/owner-messages/:messageId', (c) => {
     if (!gateway.removeOwnerMessage(c.req.param('id'), c.req.param('messageId'))) {
       throw new HttpError(409, '这条消息已经交给角色了');
+    }
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/entities/:id/send-approvals/:approvalId', async (c) => {
+    const { approved } = sendApprovalSchema.parse(await readJson(c));
+    if (!gateway.decideSend(c.req.param('id'), c.req.param('approvalId'), approved)) {
+      throw new HttpError(409, '这条消息已经不用确认了');
     }
     return c.json({ ok: true });
   });
