@@ -1,4 +1,9 @@
-import type { MessageJudgment, TranscriptJudgments, TranscriptMedia } from '@eku-pi/shared';
+import {
+  type MessageJudgment,
+  SELF_UID,
+  type TranscriptJudgments,
+  type TranscriptMedia,
+} from '@eku-pi/shared';
 import { Reply } from 'lucide-react';
 import { type ReactNode, useContext, useId, useState } from 'react';
 import { MemberAvatar, SelfAvatar } from '../../components/Avatar.js';
@@ -194,7 +199,7 @@ function Message({
   return (
     <MessageRow
       avatar={
-        m.uid === 'self' ? (
+        m.uid === SELF_UID ? (
           <SelfAvatar size={24} />
         ) : (
           <MemberAvatar uid={m.uid} name={m.from} size={24} />

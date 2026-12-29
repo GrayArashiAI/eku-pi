@@ -1,5 +1,5 @@
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
-import { serializeChatMessages } from '@eku-pi/shared';
+import { SELF_UID, serializeChatMessages } from '@eku-pi/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { Type } from 'typebox';
 import type { DatabaseHandle } from '../db/database.js';
@@ -22,7 +22,10 @@ const readChatSchema = Type.Object({
   query: Type.Optional(Type.String({ description: '关键词。' })),
   user_name: Type.Optional(Type.String({ description: '只看这位成员的消息，填名字或称呼。' })),
   uid: Type.Optional(
-    Type.String({ pattern: '^u[1-9][0-9]*$', description: '只看这位成员的消息，例如 u3。' }),
+    Type.String({
+      pattern: '^u(0|[1-9][0-9]*)$',
+      description: `只看这位成员的消息，例如 u3；${SELF_UID} 是你自己。`,
+    }),
   ),
   before: Type.Optional(
     Type.String({
@@ -154,9 +157,10 @@ export function createReadChatTool(deps: {
           isError: true,
         };
       }
+      const own = params.uid === SELF_UID;
       let userId: string | undefined;
       try {
-        if (params.uid !== undefined) userId = userIdByShortId(params.uid);
+        if (params.uid !== undefined && !own) userId = userIdByShortId(params.uid);
         else if (params.user_name !== undefined) userId = userIdByName(params.user_name);
       } catch (err) {
         if (!(err instanceof UserLookupError)) throw err;
@@ -168,9 +172,9 @@ export function createReadChatTool(deps: {
       }
 
       const query = params.query?.trim();
-      const isFiltered = Boolean(query) || userId !== undefined;
+      const isFiltered = Boolean(query) || own || userId !== undefined;
       const limit = params.limit ?? DEFAULT_LIMIT;
-      const search = { view: deps.view, query, userId };
+      const search = { view: deps.view, query, userId, own };
       const rows = msgRepo.searchInView({
         ...search,
         beforeSeq: params.before === undefined ? undefined : Number(params.before.slice(1)),

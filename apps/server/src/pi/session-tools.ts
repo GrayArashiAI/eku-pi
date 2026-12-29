@@ -164,12 +164,9 @@ export class SessionTools {
     const fromWeb = capabilities.fetchUrlEnabled && visible;
     const forwards =
       capabilities.mediaInspectEnabled && visible && adapter?.readForwardedRecord !== undefined;
+    const avatars = capabilities.groupInfoEnabled && visible;
     if (!capabilities.groupInfoEnabled || chat.chatType !== 'group') {
-      return {
-        fromWeb,
-        forwards,
-        groupInfo: { info: false, announcements: false, avatars: false },
-      };
+      return { fromWeb, forwards, groupInfo: { info: false, announcements: false, avatars } };
     }
     // Asked once per runtime: QQ grants each request to a bot by itself. Any failure but a refusal
     // may be gone by the time the tool is called.
@@ -183,7 +180,7 @@ export class SessionTools {
       groupInfo: {
         info: info !== undefined && !info.denied,
         announcements: announcements !== undefined && (announcements.ok || !announcements.denied),
-        avatars: visible,
+        avatars,
       },
     };
   }

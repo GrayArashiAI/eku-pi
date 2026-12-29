@@ -252,7 +252,7 @@ describe('buildTurnBatch', () => {
       [
         '<context>',
         '<msg id="m1" time="2026-12-18 23:38" from="小红" uid="u1">早</msg>',
-        '<msg id="m2" time="2026-12-18 23:39" from="我" uid="self">早呀</msg>',
+        '<msg id="m2" time="2026-12-18 23:39" from="我" uid="u0">早呀</msg>',
         '</context>',
         '<chat now="2026-12-18 23:40">',
         '<msg id="m3" time="2026-12-18 23:40" from="小明" uid="u2" at_you="yes">小助手今天吃什么</msg>',
@@ -903,7 +903,7 @@ describe('wakeups in the turn batch', () => {
       [
         '<chat now="2026-12-18 23:40">',
         '<msg id="m1" time="2026-12-18 23:38" from="小红" uid="u1">早</msg>',
-        '<msg id="m2" time="2026-12-18 23:39" from="我" uid="self">早呀</msg>',
+        '<msg id="m2" time="2026-12-18 23:39" from="我" uid="u0">早呀</msg>',
         '</chat>',
         '<wakeup id="w3" at="2026-12-18 23:15" by="我" late="25 分钟">提醒大家 &lt;今晚&gt; 八点 &amp; 开黑</wakeup>',
         '<wakeup id="w4" at="2026-12-18 23:39" by="主人">问阿光显卡修好没有</wakeup>',

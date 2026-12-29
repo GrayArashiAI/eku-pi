@@ -63,6 +63,8 @@ export interface ChatSearchParams {
   view: EntityViewKey;
   query?: string;
   userId?: string;
+  /** Only what the bot said. */
+  own?: boolean;
   fromTime?: number;
   toTime?: number;
   /** Only rows older than this one, neighbours of a hit included. */
@@ -636,6 +638,7 @@ export class MessageRepository {
         : (and(viewWhere(view), lt(messages.seq, params.beforeSeq)) as SQL);
     const conds: SQL[] = [inRange];
     if (params.userId !== undefined) conds.push(eq(messages.userId, params.userId));
+    if (params.own) conds.push(eq(messages.direction, 'out'));
     if (params.fromTime !== undefined) conds.push(gte(messages.createdAt, params.fromTime));
     if (params.toTime !== undefined) conds.push(lte(messages.createdAt, params.toTime));
 

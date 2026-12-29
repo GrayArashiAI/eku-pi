@@ -228,9 +228,7 @@ describe('Gateway scheduling', () => {
     await advance(2 * SEC);
     const call = env.runner.calls[0];
     expect(msgIds(call)).toEqual(['m4', 'm5', 'm6', 'm7', 'm8']);
-    expect(call?.userMessage).toContain(
-      '<msg id="m7" time="2026-12-18 16:00" from="我" uid="self">',
-    );
+    expect(call?.userMessage).toContain('<msg id="m7" time="2026-12-18 16:00" from="我" uid="u0">');
     expect(call?.turnNote).toBe(`<turn_note>${TURN_NOTES.at}</turn_note>`);
     expect(cursor()).toBe(8);
   });
@@ -258,9 +256,7 @@ describe('Gateway scheduling', () => {
     expect(env.runner.prepared).toEqual([env.entityId]);
     const call = env.runner.calls[0];
     expect(msgIds(call)).toEqual(['m4', 'm5', 'm6', 'm7', 'm8']);
-    expect(call?.userMessage).toContain(
-      '<msg id="m7" time="2026-12-18 16:00" from="我" uid="self">',
-    );
+    expect(call?.userMessage).toContain('<msg id="m7" time="2026-12-18 16:00" from="我" uid="u0">');
     expect(call?.turnNote).toBe(`<turn_note>${TURN_NOTES.at}</turn_note>`);
     expect(replyTarget(call)).toBe('m8');
     expect(cursor()).toBe(8);

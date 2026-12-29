@@ -1,5 +1,7 @@
 /** Reads the chat XML of a session back into messages, for display only. */
 
+import { SELF_UID } from '@eku-pi/shared';
+
 export interface MediaPart {
   type: 'media';
   /** What it is, as the chat text calls it: 图片, 表情, 卡片. */
@@ -16,7 +18,7 @@ export interface ChatMessage {
   id: string;
   time: string;
   from: string;
-  /** Such as `u3`; `self` for her own. */
+  /** Such as `u3`; SELF_UID for her own. */
   uid: string;
   isBot: boolean;
   callAs: string | null;
@@ -156,7 +158,8 @@ function parseMessages(xml: string): ChatMessage[] {
       id: attrs.id ?? '',
       time: attrs.time ?? '',
       from: attrs.from ?? '',
-      uid: attrs.uid ?? '',
+      // What sessions before 0.1.5 call her.
+      uid: attrs.uid === 'self' ? SELF_UID : (attrs.uid ?? ''),
       isBot: attrs.bot === 'yes',
       callAs: attrs.call_as ?? null,
       atYou: attrs.at_you === 'yes',

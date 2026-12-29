@@ -1100,7 +1100,7 @@ describe('memory entries', () => {
       {
         messageId: mine.id,
         seq: mine.seq,
-        xml: `<msg id="m${mine.seq}" time="2026-12-19 21:01" from="我" uid="self">大阪很好玩</msg>`,
+        xml: `<msg id="m${mine.seq}" time="2026-12-19 21:01" from="我" uid="u0">大阪很好玩</msg>`,
       },
       { messageId: orphan.id, seq: orphan.seq, xml: null },
     ]);

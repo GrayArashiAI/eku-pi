@@ -1,6 +1,7 @@
 import {
   type ChatType,
   type InputMediaRef,
+  SELF_UID,
   type SerializableAttachment,
   type SerializableMessage,
   type SerializeChatOptions,
@@ -72,8 +73,7 @@ const LEGEND_OPENING: Record<ChatType, string> = {
   dm: '下面是我和对方私聊里最近的消息，按时间顺序排列。',
 };
 
-const LEGEND_BODY =
-  '每条消息写成 <msg id="m编号" time="时间" from="显示名" uid="u编号">正文</msg>，from="我" uid="self" 的是我自己发的。call_as 是我对这个人的称呼，operator="yes" 表示发送者是我的主人，role="owner" 是群主，role="admin" 是群管理员，bot="yes" 表示发送者是机器人，at_you="yes" 表示这条消息真的 @ 了我，mentions="u编号" 是这条消息 @ 到的人（all 是全体成员），正文开头的 <quote id="m编号" from="显示名" uid="u编号">…</quote> 是它引用的消息的节选（没有 from 表示不知道是谁发的），[图片] 这类方括号是附件。';
+const LEGEND_BODY = `每条消息写成 <msg id="m编号" time="时间" from="显示名" uid="u编号">正文</msg>，from="我" uid="${SELF_UID}" 的是我自己发的。call_as 是我对这个人的称呼，operator="yes" 表示发送者是我的主人，role="owner" 是群主，role="admin" 是群管理员，bot="yes" 表示发送者是机器人，at_you="yes" 表示这条消息真的 @ 了我，mentions="u编号" 是这条消息 @ 到的人（all 是全体成员），正文开头的 <quote id="m编号" from="显示名" uid="u编号">…</quote> 是它引用的消息的节选（没有 from 表示不知道是谁发的），[图片] 这类方括号是附件。`;
 
 function judgmentLegend(chatType: ChatType): string {
   return `${LEGEND_OPENING[chatType]}${LEGEND_BODY}`;

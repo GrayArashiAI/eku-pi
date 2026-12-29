@@ -4,6 +4,7 @@ import {
   type MemoryCategory,
   type RejectedLine,
   type RejectReason,
+  SELF_UID,
   sanitizeDisplayName,
 } from '@eku-pi/shared';
 import { parseMessageId, parseUserShortId } from '../messages/message-view.js';
@@ -45,7 +46,6 @@ const OWNER_WORD = '主人';
 const OWNER_WORD_TAILS: ReadonlySet<string> = new Set(['公', '翁']);
 const HAN_RE = /^\p{Script=Han}$/u;
 const GROUP_ABOUT = '群';
-const SELF_UID = 'self';
 
 const OP_FIELDS = { 新增: 5, 改写: 6, 合并: 6, 删除: 3 } as const;
 type OpWord = keyof typeof OP_FIELDS;

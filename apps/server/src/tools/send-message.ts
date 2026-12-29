@@ -5,6 +5,7 @@ import {
   formatAbsoluteTimestamp,
   headOf,
   MENTION_TOKEN_RE,
+  SELF_UID,
   sliceEnd,
   stripMentionDelimiters,
   type TriggerType,
@@ -490,7 +491,9 @@ export function createSendMessageTool(deps: {
     }
     const targets = new Map<string, MentionTarget>();
     for (const raw of at) {
-      const shortId = parseUserShortId(raw.trim().replace(/^@/, ''));
+      const uid = raw.trim().replace(/^@/, '');
+      if (uid === SELF_UID) throw new ToolInputError(`${SELF_UID} 是你自己，不能 @。`);
+      const shortId = parseUserShortId(uid);
       if (shortId === null) throw new ToolInputError('at 里要填 uid，例如 u3');
       const target = findMentionTarget(deps.handle, turn.view, shortId);
       if (target === 'not_found') throw new ToolInputError(`找不到成员 ${raw}`);

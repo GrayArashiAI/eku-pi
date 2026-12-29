@@ -38,7 +38,7 @@ describe('parseBatch', () => {
     ]);
     expect(batch.context.map((m) => m.body)).toEqual([[{ type: 'text', text: '早 & 好' }]]);
     expect(batch.messages.map((m) => m.id)).toEqual(['m5', 'm6']);
-    expect(batch.messages[0]).toMatchObject({ uid: 'self', recalled: true, quote: null });
+    expect(batch.messages[0]).toMatchObject({ uid: 'u0', recalled: true, quote: null });
     expect(batch.messages[1]).toMatchObject({
       from: '小"明"',
       callAs: '主人',

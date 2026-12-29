@@ -34,7 +34,7 @@ const READING: readonly Ability[] = [
   { key: 'mediaInspectEnabled', help: '再看一遍聊天和合并转发里的图片、视频，找细节或回答追问。' },
   {
     key: 'groupInfoEnabled',
-    help: '看群简介、群公告和成员头像。群简介和公告要机器人有相应的 QQ 接口权限。',
+    help: '看群简介、群公告、成员和自己的头像。群简介和公告要机器人有相应的 QQ 接口权限。',
   },
   { key: 'joinNotices' },
   { key: 'leaveNotices' },

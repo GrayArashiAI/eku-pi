@@ -2,6 +2,7 @@ import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent
 import {
   cutText,
   formatAbsoluteTimestamp,
+  SELF_UID,
   sanitizeDisplayName,
   sanitizeUntrustedText,
 } from '@eku-pi/shared';
@@ -14,6 +15,7 @@ import type {
   GroupInfoResult,
 } from '../adapters/platform.js';
 import type { DatabaseHandle } from '../db/database.js';
+import { AccountRepository } from '../db/entities.js';
 import type { EntityViewKey } from '../db/messages.js';
 import { groupMemberProfiles, userMappings } from '../db/schema.js';
 import type { OpenedMedia } from '../media/opened-media.js';
@@ -28,7 +30,7 @@ export const GROUP_INFO_TOOL = 'group_info';
 export interface GroupInfoOffer {
   info: boolean;
   announcements: boolean;
-  /** A member's avatar can be opened and described. */
+  /** An avatar can be opened and described. */
   avatars: boolean;
 }
 
@@ -37,7 +39,7 @@ type Topic = 'info' | 'announcements' | 'avatar';
 const TOPICS: Record<Topic, string> = {
   info: 'info 是群名、人数和简介',
   announcements: 'announcements 是群公告',
-  avatar: 'avatar 是某位成员的头像，要填 uid',
+  avatar: 'avatar 是头像，要填 uid',
 };
 
 export type GroupInfoDetails =
@@ -65,7 +67,11 @@ function schemaFor(topics: readonly Topic[]) {
   return Type.Object({
     what,
     ...(topics.includes('avatar')
-      ? { uid: Type.Optional(Type.String({ description: '看谁的头像，例如 u3。' })) }
+      ? {
+          uid: Type.Optional(
+            Type.String({ description: `看谁的头像，例如 u3；${SELF_UID} 是你自己。` }),
+          ),
+        }
       : {}),
   });
 }
@@ -105,8 +111,8 @@ function announcementText(
 }
 
 /**
- * group_info: what the platform says about the group (its profile and announcements) and a
- * member's avatar, which is opened like a picture from the web.
+ * group_info: what the platform says about the group (its profile and announcements) and the
+ * avatar of a member or of the bot, which is opened like a picture from the web.
  */
 export function createGroupInfoTool(deps: {
   handle: DatabaseHandle;
@@ -125,6 +131,7 @@ export function createGroupInfoTool(deps: {
   time: ToolTime;
   logger: Logger;
 }): ToolDefinition<TSchema, GroupInfoDetails> {
+  const accounts = new AccountRepository(deps.handle);
   const topics: Topic[] = [
     ...(deps.offer.info ? (['info'] as const) : []),
     ...(deps.offer.announcements ? (['announcements'] as const) : []),
@@ -161,6 +168,13 @@ export function createGroupInfoTool(deps: {
   }
 
   async function avatar(rawUid: string | undefined, signal: AbortSignal | undefined) {
+    if (rawUid?.trim() === SELF_UID) {
+      // A bot learns its own openid from the first message that @s it.
+      const openid = accounts.getSelfMentionIds(deps.view.accountId).at(-1);
+      const url = openid && deps.avatarUrl(openid);
+      if (!url) return failed('还没有你自己的头像，等有人 @ 你一次才有。');
+      return openAvatar('你自己的头像', url, signal);
+    }
     const shortId = rawUid === undefined ? null : parseUserShortId(rawUid.trim());
     if (shortId === null) {
       return result('看头像要填 uid，例如 u3。', { ok: false, reason: 'arguments' });
@@ -188,27 +202,34 @@ export function createGroupInfoTool(deps: {
     if (!member) return result(`找不到成员 ${uid}。`, { ok: false, reason: 'arguments' });
     const url = member.avatarUrl ?? (member.openid && deps.avatarUrl(member.openid));
     if (!url) return failed(`还没有 ${uid} 的头像，等 TA 下次发言才有。`);
+    return openAvatar(`${uid} 的头像`, url, signal);
+  }
+
+  async function openAvatar(name: string, url: string, signal: AbortSignal | undefined) {
     const span = beginSpan(deps.time, signal);
     if (!span) return result(TOOL_BUDGET_TEXT, { ok: false, reason: 'tool_budget' });
     try {
       const opened = await deps.opener.open(url, 'image', deps.entityId, span);
       return opened.ok
-        ? result(`${uid} 的头像：${opened.line}`, { ok: true, what: 'avatar' })
-        : failed(`${uid} 的头像没有打开：${mediaFailureText(opened, 'image')}`);
+        ? result(`${name}：${opened.line}`, { ok: true, what: 'avatar' })
+        : failed(`${name}没有打开：${mediaFailureText(opened, 'image')}`);
     } finally {
       span.end();
     }
   }
 
-  const nouns = [
+  const about = [
     ...(deps.offer.info ? ['简介'] : []),
     ...(deps.offer.announcements ? ['公告'] : []),
-    ...(deps.offer.avatars ? ['成员头像'] : []),
+  ].join('、');
+  const looks = [
+    ...(about === '' ? [] : [`当前群的${about}`]),
+    ...(deps.offer.avatars ? ['成员和你自己的头像'] : []),
   ];
   return defineTool({
     name: GROUP_INFO_TOOL,
     label: '群资料',
-    description: `看当前群的${nouns.join('、')}。`,
+    description: `看${looks.join('，或者')}。`,
     parameters: schemaFor(topics) as TSchema,
     async execute(_toolCallId, params, signal) {
       const { what, uid } = params as { what: Topic; uid?: string };

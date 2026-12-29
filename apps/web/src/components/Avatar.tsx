@@ -1,3 +1,4 @@
+import { SELF_UID } from '@eku-pi/shared';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import type { AccountRow, EntityRow } from '../api/responses.js';
 
@@ -85,7 +86,7 @@ export function MemberAvatar({
   size?: AvatarSize;
 }) {
   const chat = useContext(ChatPeopleContext);
-  const isMember = chat !== null && uid !== '' && uid !== 'self';
+  const isMember = chat !== null && uid !== '' && uid !== SELF_UID;
   return (
     <Avatar
       src={isMember ? `/api/groups/${chat.groupId}/members/${uid}/avatar` : null}

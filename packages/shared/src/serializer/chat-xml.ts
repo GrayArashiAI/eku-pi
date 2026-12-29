@@ -50,10 +50,13 @@ export interface SerializableQuote {
   mentions: readonly SerializableMention[];
 }
 
+/** The bot's own uid in every chat; the members count from u1. */
+export const SELF_UID = 'u0';
+
 export interface SerializableMessage {
   /** Rendered as id="m{seq}". */
   seq: number;
-  /** 'self' for own messages, else 'u{n}'. */
+  /** 'u{n}'; SELF_UID for own messages. */
   uid: string;
   displayName: string;
   salutation?: string | null;
@@ -65,7 +68,7 @@ export interface SerializableMessage {
   mentions: readonly SerializableMention[];
   /** The bot took its own message back; the others no longer see it. */
   recalled?: boolean;
-  /** Main-session marks, from on_message judgment: uids and 'self'. */
+  /** Main-session marks, from on_message judgment, as uids. */
   inferredTo?: readonly string[];
   timestamp: Date;
   /** May contain mention tokens. */
@@ -400,7 +403,7 @@ function renderQuote(quote: SerializableQuote, selfDisplayName: string): string 
   } else if (quote.authorName !== null) {
     attrs.push(` from="${escapeXmlAttr(sanitizeDisplayName(quote.authorName))}"`);
   }
-  const uid = quote.isSelf ? 'self' : quote.uid;
+  const uid = quote.isSelf ? SELF_UID : quote.uid;
   if (uid !== null) attrs.push(` uid="${escapeXmlAttr(uid)}"`);
   const text = renderMentionText(quote.text, quote.mentions, selfDisplayName)
     .replace(/\s+/g, ' ')
@@ -440,7 +443,7 @@ export function serializeChatMessages(
         attrs.push(`call_as="${escapeXmlAttr(callAs)}"`);
       }
     }
-    attrs.push(`uid="${escapeXmlAttr(msg.isSelf ? 'self' : msg.uid)}"`);
+    attrs.push(`uid="${escapeXmlAttr(msg.isSelf ? SELF_UID : msg.uid)}"`);
     if (msg.isOperator) {
       attrs.push('operator="yes"');
     }

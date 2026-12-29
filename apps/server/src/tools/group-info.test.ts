@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GroupAnnouncementsResult, GroupInfoResult } from '../adapters/platform.js';
+import { AccountRepository } from '../db/entities.js';
 import { userMappings } from '../db/schema.js';
 import type { OpenMediaResult } from '../media/opened-media.js';
 import { AppSettingsService } from '../settings/app-settings.js';
@@ -79,14 +80,14 @@ function setup(
 describe('group_info', () => {
   it('offers only what can be looked up', () => {
     const { tool } = setup();
-    expect(tool.description).toBe('看当前群的简介、公告、成员头像。');
+    expect(tool.description).toBe('看当前群的简介、公告，或者成员和你自己的头像。');
     const properties = (t: typeof tool) => (t.parameters as { properties: object }).properties;
     expect(Object.keys(properties(tool))).toEqual(['what', 'uid']);
     expect(properties(tool)).toMatchObject({
       what: {
         anyOf: [{ const: 'info' }, { const: 'announcements' }, { const: 'avatar' }],
         description:
-          '要看什么：info 是群名、人数和简介；announcements 是群公告；avatar 是某位成员的头像，要填 uid。',
+          '要看什么：info 是群名、人数和简介；announcements 是群公告；avatar 是头像，要填 uid。',
       },
     });
     const noAvatar = setup({ offer: { info: true, announcements: false, avatars: false } }).tool;
@@ -215,5 +216,19 @@ describe('group_info', () => {
     fx.member({ nickname: '阿澄' });
     expect((await look('avatar', 'u1')).isError).toBe(false);
     expect(avatars).toEqual([{ url: 'https://avatars.example/p1', entityId: fx.entityId }]);
+  });
+
+  it('opens her own avatar once a message has named her openid', async () => {
+    const { fx, look, avatars } = setup({ avatarUrl: (id) => `https://avatars.example/${id}` });
+    expect(await look('avatar', 'u0')).toEqual({
+      text: '还没有你自己的头像，等有人 @ 你一次才有。',
+      isError: true,
+    });
+    new AccountRepository(fx.handle).addSelfMentionIds(fx.view.accountId, ['OLD', 'NEW'], NOW);
+    expect(await look('avatar', 'u0')).toEqual({
+      text: '你自己的头像：[图片 #abc 插画：白发少女]',
+      isError: false,
+    });
+    expect(avatars).toEqual([{ url: 'https://avatars.example/NEW', entityId: fx.entityId }]);
   });
 });

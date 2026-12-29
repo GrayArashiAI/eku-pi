@@ -290,7 +290,7 @@ describe('turns and the static prompt', () => {
     );
   });
 
-  it('offers what QQ answers this bot about the group, and nothing about it in a DM', async () => {
+  it('offers what QQ answers this bot about the group, and only avatars in a DM', async () => {
     const topics = async (
       answers: Pick<Partial<PlatformAdapter>, 'fetchGroupInfo' | 'fetchGroupAnnouncements'>,
       options: Partial<Parameters<typeof setup>[0]> = {},
@@ -311,17 +311,24 @@ describe('turns and the static prompt', () => {
         fetchGroupInfo: info,
         fetchGroupAnnouncements: async () => ({ ok: true, announcements: [], hasMore: false }),
       }),
-    ).toBe('看当前群的简介、公告、成员头像。');
+    ).toBe('看当前群的简介、公告，或者成员和你自己的头像。');
     expect(await topics({ fetchGroupInfo: info, fetchGroupAnnouncements: denied })).toBe(
-      '看当前群的简介、成员头像。',
+      '看当前群的简介，或者成员和你自己的头像。',
     );
     expect(await topics({ fetchGroupInfo: denied, fetchGroupAnnouncements: denied })).toBe(
-      '看当前群的成员头像。',
+      '看成员和你自己的头像。',
     );
     // A failure other than a refusal may be over by the time she asks.
     const failed = async () => ({ ok: false as const, denied: false, error: 'timeout' });
-    expect(await topics({ fetchGroupAnnouncements: failed })).toBe('看当前群的公告、成员头像。');
-    expect(await topics({ fetchGroupInfo: info }, { chatType: 'dm' })).toBeUndefined();
+    expect(await topics({ fetchGroupAnnouncements: failed })).toBe(
+      '看当前群的公告，或者成员和你自己的头像。',
+    );
+    expect(await topics({ fetchGroupInfo: info }, { chatType: 'dm' })).toBe(
+      '看成员和你自己的头像。',
+    );
+    expect(
+      await topics({ fetchGroupInfo: info }, { chatType: 'dm', describerAvailable: () => false }),
+    ).toBeUndefined();
   });
 
   it('asks the platform about the group anew when she looks', async () => {

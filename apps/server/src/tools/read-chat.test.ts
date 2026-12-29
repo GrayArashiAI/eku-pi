@@ -106,6 +106,7 @@ describe('read_chat and reply_to', () => {
     };
     expect(await refused({ text: '好', at: ['Bob'] })).toBe('at 里要填 uid，例如 u3');
     expect(await refused({ text: '好', at: ['u9'] })).toBe('找不到成员 u9');
+    expect(await refused({ text: '好', at: ['@u0'] })).toBe('u0 是你自己，不能 @。');
     expect(await refused({ text: '@u2 好', at: ['u1'] })).toBe('text 里写了 @u2，at 里也要填 u2');
     h.setCtx({ ...ctx, allowMention: false });
     expect(await refused({ text: '好', at: ['u2'] })).toBe('这里不能 @ 人，去掉 at 再发。');
@@ -193,6 +194,14 @@ describe('read_chat and reply_to', () => {
     const byUid = text(await h.readChat(h.view1, { uid: 'u2' }));
     expect(byUid).toContain('bob 说');
     expect(byUid).not.toContain('alice 说');
+
+    const trigger = h.insertIn(h.view1, { userId: h.bob, text: '你说呢', isAtBot: true });
+    h.setCtx(h.makeCtx(h.view1, { ...trigger, userId: h.bob }));
+    await h.send({ text: '她自己说' });
+    const own = text(await h.readChat(h.view1, { uid: 'u0' }));
+    expect(own).toContain('uid="u0">她自己说</msg>');
+    expect(own).not.toContain('bob 说');
+    expect(own).not.toContain('你说呢');
 
     const alicia = h.member('alicia', 'Alicia');
     h.insertIn(h.view1, { userId: alicia, text: 'alicia 说' });

@@ -1,6 +1,7 @@
 import {
   MENTION_TOKEN_RE,
   resolveMemberDisplayName,
+  SELF_UID,
   type SerializableAttachment,
   type SerializableMention,
   type SerializableMessage,
@@ -58,7 +59,10 @@ export function formatUserShortId(n: number): string {
   return `u${n}`;
 }
 
-/** Strict: 'u' plus a positive integer without leading zeros; anything else is null. */
+/**
+ * Strict: 'u' plus a positive integer without leading zeros; anything else is null, SELF_UID too,
+ * since the bot is no member.
+ */
 export function parseUserShortId(id: string): number | null {
   const match = USER_SHORT_ID_RE.exec(id);
   if (!match?.[1]) return null;
@@ -296,7 +300,7 @@ export class MessageViewBuilder {
       }
       return {
         ...base,
-        uid: 'self',
+        uid: SELF_UID,
         displayName: lookup.ctx.selfDisplayName,
         isSelf: true,
         isOperator: false,
@@ -330,12 +334,12 @@ export class MessageViewBuilder {
     };
   }
 
-  /** Stored marks as uids: users.id becomes u{n}, 'self' stays; null (never judged) adds nothing. */
+  /** Stored marks as uids; null (never judged) adds nothing. */
   private inferredToOf(lookup: Lookup, row: MessageRow): { inferredTo?: string[] } {
     if (row.inferredToJson === null) return {};
     return {
       inferredTo: marksOf(row).map((id) => {
-        if (id === SELF_MARK) return SELF_MARK;
+        if (id === SELF_MARK) return SELF_UID;
         const profile = lookup.profiles.get(id);
         if (!profile) {
           throw new Error(`Message ${row.id} marks user ${id}, who has no member profile`);

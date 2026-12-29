@@ -141,7 +141,7 @@ describe('MessageViewBuilder', () => {
     );
     expect(xml).toContain('><quote>很久以前的消息</quote>对</msg>');
     // Her own messages are quoted in the first person, like her rows.
-    expect(xml).toContain(`><quote id="m${own.seq}" from="我" uid="self">我说的</quote>收到</msg>`);
+    expect(xml).toContain(`><quote id="m${own.seq}" from="我" uid="u0">我说的</quote>收到</msg>`);
     const [, , quoteOfOwn] = builder.build({ view, selfDisplayName: '小助手' }, [
       reply,
       fallback,
@@ -179,12 +179,12 @@ describe('MessageViewBuilder', () => {
   it('marks her message once it was taken back', () => {
     const own = insert({ direction: 'out', platformMsgId: 'OUT', normalizedContent: '说错了' });
     const again = () => new MessageRepository(handle).findInViewBySeq(view, own.seq) ?? own;
-    expect(render([again()])).toContain('uid="self">说错了</msg>');
+    expect(render([again()])).toContain('uid="u0">说错了</msg>');
     new MessageRepository(handle).markRecalled(own.id, 5);
-    expect(render([again()])).toContain('uid="self" recalled="yes">说错了</msg>');
+    expect(render([again()])).toContain('uid="u0" recalled="yes">说错了</msg>');
   });
 
-  it('renders judgment marks as uids, keeps self, and leaves unjudged rows unmarked', () => {
+  it('renders judgment marks as uids and leaves unjudged rows unmarked', () => {
     const alice = member('alice', 'Alice');
     const bob = member('bob', 'Bob');
     const carol = member('carol', 'Carol');
@@ -201,9 +201,9 @@ describe('MessageViewBuilder', () => {
       judgedNobody,
       unjudged,
     ]);
-    expect(built.map((m) => m.inferredTo)).toEqual([['self', 'u3', 'u2'], [], undefined]);
+    expect(built.map((m) => m.inferredTo)).toEqual([['u0', 'u3', 'u2'], [], undefined]);
     const xml = render([marked, judgedNobody, unjudged]);
-    expect(xml).toContain('uid="u1" inferred_to="self,u3,u2">你们觉得呢</msg>');
+    expect(xml).toContain('uid="u1" inferred_to="u0,u3,u2">你们觉得呢</msg>');
     expect(xml.match(/inferred_to/g)).toHaveLength(1);
   });
 
@@ -259,10 +259,10 @@ describe('MessageViewBuilder', () => {
       sticker,
       photos,
     ]);
-    expect(self).toMatchObject({ uid: 'self', isSelf: true, isBot: true, displayName: '小助手' });
+    expect(self).toMatchObject({ uid: 'u0', isSelf: true, isBot: true, displayName: '小助手' });
     const xml = render([sticker, photos]);
     expect(xml).toContain(
-      `<msg id="m${sticker.seq}" time="2026-12-18 23:01" from="我" uid="self">[表情：开心]</msg>`,
+      `<msg id="m${sticker.seq}" time="2026-12-18 23:01" from="我" uid="u0">[表情：开心]</msg>`,
     );
     expect(xml).toContain('>看图 [图片：看不了] [图片 #cafebabe] [文件：报告.pdf]</msg>');
     expect(withPhotos?.attachments[0]).toEqual({ kind: 'image', describeState: 'unavailable' });

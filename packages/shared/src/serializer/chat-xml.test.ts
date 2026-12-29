@@ -6,6 +6,7 @@ import {
   renderAttachmentText,
   resolveGroupDisplayName,
   resolveMemberDisplayName,
+  SELF_UID,
   type SerializableMessage,
   type SerializeChatOptions,
   sanitizeDisplayName,
@@ -54,7 +55,7 @@ describe('unified XML chat serializer', () => {
         }),
         msg({
           seq: 15,
-          uid: 'self',
+          uid: SELF_UID,
           displayName: '小助手',
           isSelf: true,
           isBot: true,
@@ -93,7 +94,7 @@ describe('unified XML chat serializer', () => {
       [
         '<chat>',
         '<msg id="m12" time="2026-12-18 16:25" from="阿明" uid="u1" operator="yes" role="owner" at_you="yes">小助手今天怎么样</msg>',
-        '<msg id="m15" time="2026-12-18 16:26" from="我" uid="self">今天状态不错！</msg>',
+        '<msg id="m15" time="2026-12-18 16:26" from="我" uid="u0">今天状态不错！</msg>',
         '<msg id="m40" time="2026-12-17 23:55" from="小林" uid="u2" inferred_to="u1"><quote id="m12" from="阿明" uid="u1">小助手今天怎么样</quote>我也来凑个热闹 [动图 #5e6f7a8b：小猫开心挥手打招呼]</msg>',
         '</chat>',
       ].join('\n'),
@@ -148,10 +149,10 @@ describe('unified XML chat serializer', () => {
 
   it('marks a message the bot took back', () => {
     const xml = serializeChatMessages(
-      [msg({ seq: 7, uid: 'self', isSelf: true, text: '说错了', recalled: true })],
+      [msg({ seq: 7, uid: SELF_UID, isSelf: true, text: '说错了', recalled: true })],
       baseOptions,
     );
-    expect(xml).toContain('from="我" uid="self" recalled="yes">说错了</msg>');
+    expect(xml).toContain('from="我" uid="u0" recalled="yes">说错了</msg>');
   });
 
   it('strips stray mention delimiters from text, names and quotes', () => {
@@ -243,7 +244,7 @@ describe('unified XML chat serializer', () => {
       },
     });
     expect(serializeChatMessages([quoting], baseOptions)).toContain(
-      '<quote id="m8" from="我" uid="self">我没有手</quote>哈哈哈</msg>',
+      '<quote id="m8" from="我" uid="u0">我没有手</quote>哈哈哈</msg>',
     );
   });
 
@@ -302,9 +303,9 @@ describe('unified XML chat serializer', () => {
   });
 
   it('renders inferred addressees, self included, unless turned off', () => {
-    const marked = msg({ seq: 5, text: '你们觉得呢', inferredTo: ['self', 'u3'] });
+    const marked = msg({ seq: 5, text: '你们觉得呢', inferredTo: [SELF_UID, 'u3'] });
     expect(serializeChatMessages([marked], baseOptions)).toContain(
-      'uid="u1" inferred_to="self,u3">你们觉得呢</msg>',
+      'uid="u1" inferred_to="u0,u3">你们觉得呢</msg>',
     );
     expect(
       serializeChatMessages([marked], { ...baseOptions, includeInferredAddressees: false }),
@@ -317,12 +318,12 @@ describe('unified XML chat serializer', () => {
   it('renders the judgment input form: first person, no marks, no attachment ids', () => {
     const long = '装了新驱动之后游戏一开就闪退'.repeat(3);
     const rows = [
-      msg({ seq: 4514, uid: 'self', isSelf: true, isBot: true, text: '我也想去，可惜我没有手' }),
+      msg({ seq: 4514, uid: SELF_UID, isSelf: true, isBot: true, text: '我也想去，可惜我没有手' }),
       msg({
         seq: 4515,
         uid: 'u3',
         displayName: '小明',
-        inferredTo: ['self'],
+        inferredTo: [SELF_UID],
         text: '哈哈哈哈',
         quote: {
           seq: 4514,
@@ -353,8 +354,8 @@ describe('unified XML chat serializer', () => {
     expect(result).toBe(
       [
         '<chat now="2026-12-18 16:30">',
-        '<msg id="m4514" time="2026-12-18 16:25" from="我" uid="self">我也想去，可惜我没有手</msg>',
-        '<msg id="m4515" time="2026-12-18 16:25" from="小明" uid="u3"><quote id="m4514" from="我" uid="self">我也想去，可惜我没有手</quote>哈哈哈哈</msg>',
+        '<msg id="m4514" time="2026-12-18 16:25" from="我" uid="u0">我也想去，可惜我没有手</msg>',
+        '<msg id="m4515" time="2026-12-18 16:25" from="小明" uid="u3"><quote id="m4514" from="我" uid="u0">我也想去，可惜我没有手</quote>哈哈哈哈</msg>',
         `<msg id="m4516" time="2026-12-18 16:25" from="阿光" uid="u7">${long.slice(0, 29)}…</msg>`,
         '<msg id="m4517" time="2026-12-18 16:25" from="小明" uid="u3">[图片]</msg>',
         `<msg id="m4518" time="2026-12-18 16:25" from="阿光" uid="u7" at_you="yes">${long}</msg>`,
