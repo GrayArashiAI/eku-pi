@@ -321,8 +321,9 @@ export class MediaAnalyzer {
   }
 
   /**
-   * The first frame's signature, then the decode budget for animations. An animation over the
-   * budget keeps its signature, so it is still recognised by MD5 and by its first frame.
+   * The first frame's signature, then whether one frame of an animation fits the decode budget;
+   * its frames are never all needed at once. An animation over the budget keeps its signature,
+   * so it is still recognised by MD5 and by its first frame.
    */
   private async analyzeProbed(
     buf: Buffer,
@@ -352,7 +353,7 @@ export class MediaAnalyzer {
     const analysed: MediaAnalysis = { ...base, ...signature };
     if (probe.frames >= 2) {
       try {
-        assertDecodeBudget(probe, probe.frames, limits.decodeBudgetBytes);
+        assertDecodeBudget(probe, 1, limits.decodeBudgetBytes);
       } catch (err) {
         if (!(err instanceof DecodeBudgetError)) throw err;
         return { ...analysed, error: 'decode_budget', unsupported: true };

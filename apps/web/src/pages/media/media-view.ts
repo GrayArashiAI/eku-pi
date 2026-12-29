@@ -88,7 +88,7 @@ export const STATUS_TEXT: Record<DescribeStatus, string> = {
 
 /** MediaAnalysis['error'] as the owner reads it; an unknown code is shown as is. */
 export const ANALYSIS_ERROR_TEXT: Record<string, string> = {
-  decode_budget: '动图帧数太多，解码超出了限制',
+  decode_budget: '动图太大，解码超出了限制',
   pixel_limit: '图片像素太多',
   unreadable: '文件打不开',
   webp_convert_failed: '动态 WebP 转 GIF 失败',

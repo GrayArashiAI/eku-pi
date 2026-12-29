@@ -32,7 +32,7 @@ export interface PictureProbe {
   loop: number | null;
 }
 
-/** Decoding every frame would take more memory than decodeBudgetBytes. */
+/** The frames that must be decoded together would take more memory than decodeBudgetBytes. */
 export class DecodeBudgetError extends Error {
   override name = 'DecodeBudgetError';
 }
@@ -295,9 +295,76 @@ export async function animatedWebpToGif(
   );
 }
 
+/** Consecutive pages decoded together, from `first` to the last of the wanted `indices`. */
+interface FrameWindow {
+  first: number;
+  indices: number[];
+}
+
 /**
- * Decodes every frame once (within the budget), picks pickUniform(frames, count), flattens them
- * on white, fits the long side (never enlarging) and encodes each as JPEG.
+ * The wanted frames (ascending) in windows that each stay within the decode budget, so an
+ * animation too large to decode whole can still be read. Throws DecodeBudgetError when a single
+ * frame is over it.
+ */
+function frameWindows(
+  probe: PictureProbe,
+  indices: readonly number[],
+  limits: ImageLimits,
+): FrameWindow[] {
+  assertDecodeBudget(probe, 1, limits.decodeBudgetBytes);
+  const most = Math.floor(limits.decodeBudgetBytes / (probe.width * probe.frameHeight * 4));
+  const windows: FrameWindow[] = [];
+  for (const index of indices) {
+    const open = windows.at(-1);
+    if (open !== undefined && index - open.first < most) open.indices.push(index);
+    else windows.push({ first: index, indices: [index] });
+  }
+  return windows;
+}
+
+/** Decodes a window; the function returned opens one of its frames. */
+async function decodeWindow(
+  buf: Buffer,
+  probe: PictureProbe,
+  window: FrameWindow,
+  limits: ImageLimits,
+): Promise<(index: number) => Sharp> {
+  const { first, indices } = window;
+  const pages = (indices.at(-1) ?? first) - first + 1;
+  const strip = await run(
+    () =>
+      sharp(buf, {
+        page: first,
+        pages,
+        limitInputPixels: Math.floor(limits.decodeBudgetBytes / 4),
+      })
+        .timeout({ seconds: limits.timeoutSec })
+        .toColourspace('srgb')
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true }),
+    toDecodeBudget,
+  );
+  const { width, height, channels } = strip.info;
+  if (width !== probe.width || height !== probe.frameHeight * pages || channels !== 4) {
+    throw new ImageProcessError(
+      `Decoded ${width}×${height}×${channels}, expected ${pages} frames of ${probe.width}×${probe.frameHeight}×4`,
+    );
+  }
+  return (index) =>
+    sharp(strip.data, { raw: { width, height, channels: 4 } })
+      .timeout({ seconds: limits.timeoutSec })
+      .extract({
+        left: 0,
+        top: (index - first) * probe.frameHeight,
+        width,
+        height: probe.frameHeight,
+      });
+}
+
+/**
+ * The frames pickUniform(frames, count) picks, flattened on white, fitted to the long side
+ * (never enlarged) and encoded as JPEG each.
  */
 export async function sampleFrames(
   buf: Buffer,
@@ -305,40 +372,23 @@ export async function sampleFrames(
   opts: { count: number; longSide: number; jpegQuality: number },
   limits: ImageLimits,
 ): Promise<{ frames: Buffer[]; width: number; height: number }> {
-  assertDecodeBudget(probe, probe.frames, limits.decodeBudgetBytes);
-  const strip = await run(
-    () =>
-      openAnimated(buf, limits)
-        .flatten({ background: WHITE })
-        .toColourspace('srgb')
-        .raw()
-        .toBuffer({ resolveWithObject: true }),
-    toDecodeBudget,
-  );
-  const { width, height, channels } = strip.info;
-  if (width !== probe.width || height !== probe.frameHeight * probe.frames || channels !== 3) {
-    throw new ImageProcessError(
-      `Decoded ${width}×${height}×${channels}, expected ${probe.frames} frames of ${probe.width}×${probe.frameHeight}`,
-    );
-  }
   const frames: Buffer[] = [];
   let size: { width: number; height: number } | null = null;
-  for (const index of pickUniform(probe.frames, opts.count)) {
-    const out = await run(
-      () =>
-        sharp(strip.data, { raw: { width, height, channels: 3 } })
-          .timeout({ seconds: limits.timeoutSec })
-          .extract({ left: 0, top: index * probe.frameHeight, width, height: probe.frameHeight })
-          .resize(fitLongSide(opts.longSide))
-          .jpeg({ quality: opts.jpegQuality })
-          .toBuffer({ resolveWithObject: true }),
-      toDecodeBudget,
-    );
-    if (size !== null && (out.info.width !== size.width || out.info.height !== size.height)) {
-      throw new ImageProcessError('Sampled frames differ in size');
+  for (const window of frameWindows(probe, pickUniform(probe.frames, opts.count), limits)) {
+    const frameAt = await decodeWindow(buf, probe, window, limits);
+    for (const index of window.indices) {
+      const out = await run(
+        () =>
+          frameAt(index)
+            .flatten({ background: WHITE })
+            .resize(fitLongSide(opts.longSide))
+            .jpeg({ quality: opts.jpegQuality })
+            .toBuffer({ resolveWithObject: true }),
+        toDecodeBudget,
+      );
+      size = { width: out.info.width, height: out.info.height };
+      frames.push(out.data);
     }
-    size = { width: out.info.width, height: out.info.height };
-    frames.push(out.data);
   }
   if (size === null) throw new ImageProcessError('No frame was sampled');
   return { frames, width: size.width, height: size.height };
@@ -429,10 +479,8 @@ function fittedSize(width: number, height: number, longSide: number) {
 }
 
 /**
- * The frames pickByFps keeps, each fitted to `longSide` and held as PNG. The source is decoded
- * in windows of consecutive pages that each stay within the decode budget, so a GIF too large
- * to decode whole can still be compressed. A window ends at its last kept frame. null once the
- * deadline passes.
+ * The frames pickByFps keeps, each fitted to `longSide` and held as PNG. null once the deadline
+ * passes.
  */
 async function holdFrames(
   buf: Buffer,
@@ -443,59 +491,17 @@ async function holdFrames(
   limits: ImageLimits,
   clock: Pick<Clock, 'now'>,
 ): Promise<{ pngs: Buffer[]; width: number; height: number } | null> {
-  const frameBytes = probe.width * probe.frameHeight * 4;
-  const windowFrames = Math.floor(limits.decodeBudgetBytes / frameBytes);
-  if (windowFrames < 1) {
-    throw new DecodeBudgetError(
-      `One ${probe.width}×${probe.frameHeight} frame takes ${frameBytes} bytes, over ${limits.decodeBudgetBytes}`,
-    );
-  }
   const pngs: Buffer[] = [];
   let size: { width: number; height: number } | null = null;
-  for (let first = 0; first < probe.frames; first += windowFrames) {
-    const inWindow = indices.filter((i) => i >= first && i < first + windowFrames);
-    const last = inWindow.at(-1);
-    if (last === undefined) continue;
+  for (const window of frameWindows(probe, indices, limits)) {
     if (clock.now() >= deadline) return null;
-    const pages = last - first + 1;
-    const strip = await run(
-      () =>
-        sharp(buf, {
-          page: first,
-          pages,
-          limitInputPixels: Math.floor(limits.decodeBudgetBytes / 4),
-        })
-          .timeout({ seconds: limits.timeoutSec })
-          .ensureAlpha()
-          .raw()
-          .toBuffer({ resolveWithObject: true }),
-      toDecodeBudget,
-    );
-    const { width, height, channels } = strip.info;
-    if (width !== probe.width || height !== probe.frameHeight * pages || channels !== 4) {
-      throw new ImageProcessError(
-        `Decoded ${width}×${height}×${channels}, expected ${pages} frames of ${probe.width}×${probe.frameHeight}×4`,
-      );
-    }
-    for (const index of inWindow) {
+    const frameAt = await decodeWindow(buf, probe, window, limits);
+    for (const index of window.indices) {
       const out = await run(
         () =>
-          sharp(strip.data, { raw: { width, height, channels: 4 } })
-            .timeout({ seconds: limits.timeoutSec })
-            .extract({
-              left: 0,
-              top: (index - first) * probe.frameHeight,
-              width,
-              height: probe.frameHeight,
-            })
-            .resize(fitLongSide(longSide))
-            .png()
-            .toBuffer({ resolveWithObject: true }),
+          frameAt(index).resize(fitLongSide(longSide)).png().toBuffer({ resolveWithObject: true }),
         toDecodeBudget,
       );
-      if (size !== null && (out.info.width !== size.width || out.info.height !== size.height)) {
-        throw new ImageProcessError('Held frames differ in size');
-      }
       size = { width: out.info.width, height: out.info.height };
       pngs.push(out.data);
     }

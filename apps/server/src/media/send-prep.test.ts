@@ -17,6 +17,7 @@ import {
 import { VirtualClock } from '../util/virtual-clock.js';
 import { MediaAnalyzer } from './analyzer.js';
 import {
+  assertDecodeBudget,
   compressGif,
   DecodeBudgetError,
   type GifLadder,
@@ -24,7 +25,6 @@ import {
   type ImageLimits,
   imageLimits,
   probePicture,
-  sampleFrames,
 } from './image-ops.js';
 import { MediaFiles } from './media-files.js';
 import { MediaItemRepository } from './repository.js';
@@ -144,9 +144,9 @@ describe('compressGif', () => {
     const probe = await probePicture(gif, LIMITS);
     // Two 160×120 frames fit (153 600 bytes), the whole GIF does not.
     const tight: ImageLimits = { ...LIMITS, decodeBudgetBytes: 200_000 };
-    await expect(
-      sampleFrames(gif, probe, { count: 12, longSide: 160, jpegQuality: 85 }, tight),
-    ).rejects.toBeInstanceOf(DecodeBudgetError);
+    expect(() => assertDecodeBudget(probe, probe.frames, tight.decodeBudgetBytes)).toThrow(
+      DecodeBudgetError,
+    );
 
     const result = await compressGif(gif, probe, ladder(), tight, fixedClock);
     // Three kept frames at 160×120 take 230 400 bytes, so the first rung is skipped.

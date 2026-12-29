@@ -8,6 +8,13 @@
       "when": 1798381777653,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798558599903,
+      "tag": "0001_describe_long_gifs",
+      "breakpoints": true
     }
   ]
 }

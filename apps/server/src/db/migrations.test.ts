@@ -6,7 +6,7 @@ import { type DatabaseHandle, MIGRATIONS_FOLDER, openDatabase } from './database
 import { newId } from './ids.js';
 import { MessageRepository } from './messages.js';
 import * as schema from './schema.js';
-import { accounts, groups } from './schema.js';
+import { accounts, groups, mediaItems } from './schema.js';
 
 const NOW = 1_797_000_000_000;
 
@@ -138,6 +138,61 @@ describe('migrations', () => {
     };
     expect(applied.n).toBe(MIGRATION_COUNT);
     expect(ftsHits(handle, '还能搜到')).toEqual(['msg_reopen']);
+  });
+
+  it('describes GIFs again that were refused only for all their frames together', () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eku-pi-migrations-'));
+    const dbPath = path.join(tmpDir, 'eku-pi.db');
+    const before = openDatabase(dbPath);
+    const refused = (id: string, patch: Partial<typeof mediaItems.$inferInsert> = {}) =>
+      before.db
+        .insert(mediaItems)
+        .values({
+          contentId: id,
+          hashType: 'md5',
+          mediaKind: 'gif',
+          mimeType: 'image/gif',
+          byteSize: 1,
+          width: 480,
+          height: 640,
+          frameCount: 120,
+          analysisError: 'decode_budget',
+          describeStatus: 'unsupported',
+          lastSeenAt: NOW,
+          createdAt: NOW,
+          ...patch,
+        })
+        .run();
+    refused('new');
+    refused('described', { autoDescription: '一只猫' });
+    refused('failed', { describeFailedAt: NOW });
+    refused('huge', { width: 5000, height: 5000 });
+    refused('webp', { mimeType: 'image/webp' });
+    refused('broken', { analysisError: 'unreadable' });
+    const { entries } = JSON.parse(
+      fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: Array<{ tag: string; when: number }> };
+    const when = entries.find((e) => e.tag === '0001_describe_long_gifs')?.when;
+    before.sqlite.prepare('DELETE FROM __drizzle_migrations WHERE created_at >= ?').run(when);
+    before.close();
+
+    handle = openDatabase(dbPath);
+    const states = handle.db
+      .select({
+        id: mediaItems.contentId,
+        error: mediaItems.analysisError,
+        status: mediaItems.describeStatus,
+      })
+      .from(mediaItems)
+      .all();
+    expect(Object.fromEntries(states.map((s) => [s.id, [s.error, s.status]]))).toEqual({
+      new: [null, 'none'],
+      described: [null, 'ok'],
+      failed: [null, 'failed'],
+      huge: ['decode_budget', 'unsupported'],
+      webp: ['decode_budget', 'unsupported'],
+      broken: ['unreadable', 'unsupported'],
+    });
   });
 
   it('never rebuilds messages, which would drop the triggers of the FTS index', () => {

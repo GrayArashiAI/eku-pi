@@ -328,9 +328,30 @@ describe('picture analysis at download', () => {
     expect(links(md5(multi))).toEqual([]);
   });
 
-  it('marks a GIF over the decode budget unsupported, keeps the row and its first-frame dHash', async () => {
+  it('accepts a GIF whose frames are over the decode budget only together', async () => {
     setup();
+    // 1100×1000×4 bytes × 4 frames = 17.6 MB, over the 16 MiB budget.
     setMedia({ decodeBudgetBytes: 16_777_216 });
+    const gif = await animatedGif({
+      frames: [{ seed: 2 }, [255, 0, 0], [0, 255, 0], [0, 0, 255]],
+      delays: [100, 100, 100, 100],
+      width: 1100,
+      height: 1000,
+    });
+    await receive(gif);
+    await fx.files.idle();
+    expect(item(md5(gif))).toMatchObject({
+      frameCount: 4,
+      analysisError: null,
+      describeStatus: 'none',
+    });
+    const made = await fx.files.animationRenditions(md5(gif), { create: true });
+    expect(made).toMatchObject({ frames: 4 });
+  });
+
+  it('marks a GIF with a frame over the decode budget unsupported, keeps the row and its first-frame dHash', async () => {
+    setup();
+    setMedia({ decodeBudgetBytes: 4_000_000 });
     const gif = await animatedGif({
       frames: [{ seed: 2 }, [255, 0, 0], [0, 255, 0], [0, 0, 255]],
       delays: [100, 100, 100, 100],

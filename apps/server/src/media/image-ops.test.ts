@@ -102,7 +102,7 @@ describe('probePicture', () => {
 });
 
 describe('decode budget', () => {
-  it('refuses an animation over the budget before decoding its frames', async () => {
+  it('refuses frames that are over the budget together before decoding them', async () => {
     // 200×100×4 bytes per frame, 10 frames: 800 000 bytes.
     const gif = await animatedGif({ ...noiseFrames(10), width: 200, height: 100 });
     const probe = await probePicture(gif, LIMITS);
@@ -112,9 +112,10 @@ describe('decode budget', () => {
     );
     expect(() => assertDecodeBudget(probe, probe.frames, 800_000)).not.toThrow();
     // The message is ours, not libvips' pixel limit: nothing was decoded.
+    const underOneFrame = { ...LIMITS, decodeBudgetBytes: 79_999 };
     await expect(
-      sampleFrames(gif, probe, { count: 12, longSide: 512, jpegQuality: 85 }, limits),
-    ).rejects.toThrow(/Decoding 10 frames of 200×100/);
+      sampleFrames(gif, probe, { count: 12, longSide: 512, jpegQuality: 85 }, underOneFrame),
+    ).rejects.toThrow(/Decoding 1 frames of 200×100/);
     const webp = await animatedWebp({ ...noiseFrames(10), width: 200, height: 100 });
     await expect(
       animatedWebpToGif(webp, await probePicture(webp, LIMITS), limits),
@@ -264,6 +265,25 @@ describe('sampleFrames and contactSheet', () => {
     );
     expect(small.frames).toHaveLength(3);
     expect(small).toMatchObject({ width: 300, height: 200 });
+  });
+
+  it('samples an animation over the decode budget in windows, with the same frames', async () => {
+    const gif = await animatedGif({ ...noiseFrames(20), width: 200, height: 100 });
+    const probe = await probePicture(gif, LIMITS);
+    const sample = (decodeBudgetBytes: number) =>
+      sampleFrames(
+        gif,
+        probe,
+        { count: 6, longSide: 150, jpegQuality: 85 },
+        { ...LIMITS, decodeBudgetBytes },
+      );
+    const whole = await sample(20 * 80_000);
+    expect(whole.frames).toHaveLength(6);
+    // The six are different pictures, so a frame read from the wrong page would show.
+    expect(new Set(whole.frames.map((f) => f.toString('base64'))).size).toBe(6);
+    // Seven frames at a time, then one.
+    expect(await sample(7 * 80_000)).toEqual(whole);
+    expect(await sample(80_000)).toEqual(whole);
   });
 
   it('lays out a contact sheet sheetAcross(k) per row with a 4-pixel gap', async () => {
