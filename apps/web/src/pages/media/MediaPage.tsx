@@ -1,8 +1,14 @@
 import type { MediaDetailDto, MediaListResponse, MediaSummaryDto } from '@eku-pi/shared';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { type ReactNode, useEffect, useReducer, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { DetailPane, useDetailPager, useDetailPane } from '../../components/DetailPane.js';
+import { neighbours } from '../../components/detail-pane.js';
 import { Button, RefreshButton } from '../../components/ui/button.js';
 import { SearchInput } from '../../components/ui/input.js';
 import { Frame, PageHeader } from '../../components/ui/page.js';
@@ -125,8 +131,9 @@ export function MediaPage({ target }: { target?: string }) {
     return () => clearTimeout(timer);
   }, [searchDraft]);
 
+  const listKey = ['media-list', kind, state, cached, search];
   const listQ = useInfiniteQuery({
-    queryKey: ['media-list', kind, state, cached, search],
+    queryKey: listKey,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams();
       if (kind !== 'all') params.set('kind', kind);
@@ -156,6 +163,34 @@ export function MediaPage({ target }: { target?: string }) {
     warm: (item) => void qc.prefetchQuery(detailQuery(item.contentId)),
     list: listQ,
   });
+
+  /** The item after it opens in its place, so that several can be deleted in a row. */
+  const leave = (contentId: string) => {
+    const index = items.findIndex((item) => item.contentId === contentId);
+    const { previous, next } = neighbours(items, index, -1);
+    const instead = next ?? previous;
+    if (instead !== null) {
+      select(instead.contentId);
+    } else {
+      dispatch({ type: 'select', contentId: null });
+      if (pane.isOpen) pane.close();
+    }
+    qc.setQueryData<InfiniteData<MediaListResponse>>(listKey, (list) =>
+      list === undefined
+        ? list
+        : {
+            ...list,
+            pages: list.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((item) => item.contentId !== contentId),
+            })),
+          },
+    );
+    qc.removeQueries({ queryKey: ['media', contentId] });
+    void qc.invalidateQueries({ queryKey: ['media-list'] });
+    // Near copies may have shown its description.
+    void qc.invalidateQueries({ queryKey: ['media'] });
+  };
 
   const unconfigured = summary ? summary.entities - summary.describeConfiguredEntities : 0;
 
@@ -282,7 +317,12 @@ export function MediaPage({ target }: { target?: string }) {
                 />
               </Frame>
             ) : detailQ.data ? (
-              <DetailView key={detailQ.data.contentId} detail={detailQ.data} onSelect={select} />
+              <DetailView
+                key={detailQ.data.contentId}
+                detail={detailQ.data}
+                onSelect={select}
+                onDeleted={leave}
+              />
             ) : (
               <Frame>
                 <SkeletonRows rows={4} />

@@ -110,6 +110,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
     handle: deps.handle,
     cache: deps.mediaCache,
     describer: deps.describer,
+    files: deps.mediaFiles,
     video: deps.videoTool,
     settings: deps.settings,
     clock,

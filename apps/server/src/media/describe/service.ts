@@ -370,6 +370,17 @@ export class MediaDescriptionService {
     return 'queued';
   }
 
+  /** Drops the item's waiting job, for an item about to be deleted; false while a job runs. */
+  dropWaiting(contentId: string): boolean {
+    const job = this.jobs.get(contentId);
+    if (job === undefined) return true;
+    if (job.state === 'running') return false;
+    const at = this.queue.indexOf(job);
+    if (at >= 0) this.queue.splice(at, 1);
+    this.end(job);
+    return true;
+  }
+
   /**
    * An inspect question to the describer: not cached, not capped and outside the queue. One
    * deadline of inspectTimeoutMs covers the transcode it may wait for, the reading of the input

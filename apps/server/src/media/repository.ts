@@ -19,7 +19,15 @@ import {
 import { alias } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
 import type { DatabaseHandle } from '../db/database.js';
-import { mediaItems, mediaLinks, messageMedia, messages, stickers } from '../db/schema.js';
+import {
+  mediaItems,
+  mediaLinks,
+  mediaPendingUpdates,
+  messageMedia,
+  messages,
+  qqFileInfoCache,
+  stickers,
+} from '../db/schema.js';
 import type { MediaAnalysis, Rgb, StoredMedia } from './types.js';
 
 export type MediaItemRow = typeof mediaItems.$inferSelect;
@@ -406,6 +414,11 @@ export class MediaItemRepository {
   isUnusedRendition(contentId: string): boolean {
     const item = this.get(contentId);
     if (item?.origin !== 'rendition' || item.filePath === null) return false;
+    return !this.isReferenced(contentId);
+  }
+
+  /** Whether a link, a message_media row or a sticker refers to the content. */
+  private isReferenced(contentId: string): boolean {
     const db = this.handle.db;
     const linked = db
       .select({ from: mediaLinks.fromContentId })
@@ -422,7 +435,37 @@ export class MediaItemRepository {
       .from(stickers)
       .where(eq(stickers.contentId, contentId))
       .get();
-    return linked === undefined && attached === undefined && sticker === undefined;
+    return linked !== undefined || attached !== undefined || sticker !== undefined;
+  }
+
+  /**
+   * Deletes an item with its descriptions, its logs and the renditions only it has, and returns
+   * the files their rows named. Messages keep their attachments, which show as gone from then on.
+   */
+  deleteItem(contentId: string): Array<{ contentId: string; relativePath: string }> {
+    const db = this.handle.db;
+    return db.transaction(() => {
+      const renditions = this.linkTargets([contentId]);
+      const deleted: Array<{ contentId: string; relativePath: string }> = [];
+      const remove = (id: string) => {
+        const filePath = this.get(id)?.filePath;
+        db.delete(mediaItems).where(eq(mediaItems.contentId, id)).run();
+        db.delete(qqFileInfoCache).where(eq(qqFileInfoCache.contentId, id)).run();
+        if (filePath) deleted.push({ contentId: id, relativePath: filePath });
+      };
+      db.delete(mediaLinks).where(eq(mediaLinks.fromContentId, contentId)).run();
+      db.delete(mediaPendingUpdates).where(eq(mediaPendingUpdates.contentId, contentId)).run();
+      // A copy of its description is the copy's own from now on, so that others can reuse it.
+      db.update(mediaItems)
+        .set({ describedFrom: null })
+        .where(eq(mediaItems.describedFrom, contentId))
+        .run();
+      remove(contentId);
+      for (const id of renditions) {
+        if (this.get(id)?.origin === 'rendition' && !this.isReferenced(id)) remove(id);
+      }
+      return deleted;
+    });
   }
 
   /** Received videos not analysed yet that still have a file, oldest first. */

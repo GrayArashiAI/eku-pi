@@ -313,6 +313,23 @@ export class MediaFiles {
     return 'evicted';
   }
 
+  /** Whether something reads the content's file now, or makes a file from it. */
+  isInUse(contentId: string): boolean {
+    return (
+      this.isPinned(contentId) ||
+      [...this.flights.keys()].some((key) => key.startsWith(`${contentId}:`))
+    );
+  }
+
+  /** MediaItemRepository.deleteItem with the files; for content that is not in use. */
+  async remove(contentId: string): Promise<void> {
+    await Promise.all(
+      this.repo
+        .deleteItem(contentId)
+        .map((file) => this.deleteIfUnreferenced(file.contentId, file.relativePath)),
+    );
+  }
+
   /**
    * Deletes an object no media_items row has as its content (a converted WebP), once nothing
    * pins it.

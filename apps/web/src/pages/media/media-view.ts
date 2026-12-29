@@ -9,6 +9,13 @@ export const KIND_TEXT: Record<MediaListItemDto['mediaKind'], string> = {
   video: '视频',
 };
 
+/** An item as a question about it names it. */
+export const THIS_ITEM_TEXT: Record<MediaListItemDto['mediaKind'], string> = {
+  image: '这张图片',
+  gif: '这张动图',
+  video: '这个视频',
+};
+
 export const SOURCE_TEXT: Record<Source, string> = {
   manual: '描述',
   sticker: '表情包',
@@ -42,7 +49,7 @@ export const INITIAL_MEDIA_VIEW: MediaView = {
 };
 
 export type MediaViewAction =
-  { type: 'filter'; filters: Partial<MediaFilters> } | { type: 'select'; contentId: string };
+  { type: 'filter'; filters: Partial<MediaFilters> } | { type: 'select'; contentId: string | null };
 
 /**
  * A selection belongs to the list it was made in: a filter change drops it, so the detail pane

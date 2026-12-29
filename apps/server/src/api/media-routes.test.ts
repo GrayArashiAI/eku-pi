@@ -853,6 +853,76 @@ describe('media library describing again', () => {
   });
 });
 
+describe('media library deletion', () => {
+  it('deletes an item with its renditions and files, and leaves its messages', async () => {
+    const s = await seedLibrary();
+    const { mediaFiles, mediaStore } = s.h.services;
+    const items = new MediaItemRepository(s.h.handle);
+    const row = s.fx.say(s.fx.member({ nickname: '阿澄' }), {
+      at: Date.parse('2026-12-24T10:00:00Z'),
+      media: [{ kind: 'gif', contentId: s.gif }],
+    });
+    const renditions = items.listRenditions(s.gif).map((r) => r.contentId);
+    expect(renditions).toHaveLength(2);
+    const paths = [s.gif, ...renditions].map((id) =>
+      mediaStore.resolvePath(mediaFiles.item(id)?.filePath ?? ''),
+    );
+    expect(paths.every((p) => fs.existsSync(p))).toBe(true);
+
+    const url = `/api/media/${s.gif}`;
+    expect((await s.h.json(url, 'DELETE')).status).toBe(200);
+    expect(paths.filter((p) => fs.existsSync(p))).toEqual([]);
+    expect([s.gif, ...renditions].filter((id) => items.get(id) !== undefined)).toEqual([]);
+    expect((await s.h.json(url)).status).toBe(404);
+    expect((await s.h.json(url, 'DELETE')).status).toBe(404);
+    const listed = await s.h.json<MediaListResponse>('/api/media');
+    expect(ids(listed.body.items)).toEqual(s.order.filter((id) => id !== s.gif));
+
+    const [view] = new MessageViewBuilder(s.h.handle, DEFAULT_VIEW_OPTIONS).build(
+      { view: s.fx.view, selfDisplayName: '艾可' },
+      [row],
+    );
+    expect(view?.attachments).toMatchObject([{ kind: 'gif', describeState: 'unavailable' }]);
+  });
+
+  it('keeps a file another item is made into, and the text a near copy took over', async () => {
+    const s = await seedLibrary();
+    const items = new MediaItemRepository(s.h.handle);
+    const sheet = items.listRenditions(s.gif).find((r) => r.relation === 'frame_sheet');
+    items.upsertLink(s.video, 'frame_sheet', sheet?.contentId ?? '', 0);
+    // Without the owner's description, the copy takes over what a model wrote about the picture.
+    describedBy(s.h, s.manual, { kind: 'photo', description: '一只猫', ocrText: '' });
+    items.setManualDescription(s.manual, null);
+    items.copyAutoDescription(s.manualCopy, s.manual, 0);
+
+    expect((await s.h.json(`/api/media/${s.gif}`, 'DELETE')).status).toBe(200);
+    expect(items.get(sheet?.contentId ?? '')?.filePath).not.toBeNull();
+    expect((await s.h.json(`/api/media/${s.manual}`, 'DELETE')).status).toBe(200);
+    expect(items.get(s.manualCopy)).toMatchObject({
+      autoDescription: '一只猫',
+      describedFrom: null,
+    });
+  });
+
+  it('refuses the picture of a sticker, and an item something is working on', async () => {
+    const s = await seedLibrary();
+    expect(await s.h.json(`/api/media/${s.sticker}`, 'DELETE')).toMatchObject({
+      status: 409,
+      body: { error: '表情包在用这张图，先到「表情包」里删除那个表情' },
+    });
+    // A near copy is only recognised as the sticker.
+    expect((await s.h.json(`/api/media/${s.stickerCopy}`, 'DELETE')).status).toBe(200);
+
+    const release = s.h.services.mediaFiles.pin(s.video);
+    expect(await s.h.json(`/api/media/${s.video}`, 'DELETE')).toMatchObject({
+      status: 409,
+      body: { error: '正在处理它，过一会儿再删除' },
+    });
+    release();
+    expect((await s.h.json(`/api/media/${s.video}`, 'DELETE')).status).toBe(200);
+  });
+});
+
 describe('media files and thumbnails', () => {
   it('serves linked renditions and first-frame thumbnails', async () => {
     const s = await seedLibrary();

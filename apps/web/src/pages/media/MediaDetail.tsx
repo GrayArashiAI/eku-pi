@@ -1,15 +1,26 @@
 import { type MediaDetailDto, type RenditionRelation, VISUAL_KIND_LABELS } from '@eku-pi/shared';
+import { useMutation } from '@tanstack/react-query';
 import { ImageOff } from 'lucide-react';
 import { useState } from 'react';
+import { apiFetch } from '../../api/client.js';
 import { DetailFrame } from '../../components/DetailPane.js';
 import { RecordedModel } from '../../components/ModelName.js';
+import { Button } from '../../components/ui/button.js';
+import { ConfirmDialog } from '../../components/ui/dialog.js';
 import { Fact, Facts, Frame } from '../../components/ui/page.js';
-import { CodeValue, Num, StatusDot, Tag } from '../../components/ui/status.js';
+import { CodeValue, InlineBanner, Num, StatusDot, Tag } from '../../components/ui/status.js';
 import { SegmentedToggle } from '../../components/ui/toggle.js';
 import { formatBytes, formatShortDateTime } from '../format.js';
 import { LogsTable } from './DescribeLogs.js';
 import { DescribeAgain, DescriptionEditor, DescriptionState } from './DescriptionEditor.js';
-import { ANALYSIS_ERROR_TEXT, id8, KIND_TEXT, STATUS_TEXT, sizeText } from './media-view.js';
+import {
+  ANALYSIS_ERROR_TEXT,
+  id8,
+  KIND_TEXT,
+  STATUS_TEXT,
+  sizeText,
+  THIS_ITEM_TEXT,
+} from './media-view.js';
 
 const RELATION_TEXT: Record<RenditionRelation, string> = {
   anim_video: '动图转成的视频',
@@ -246,18 +257,39 @@ function Appearances({ detail }: { detail: MediaDetailDto }) {
 export function DetailView({
   detail,
   onSelect,
+  onDeleted,
 }: {
   detail: MediaDetailDto;
   onSelect: (contentId: string) => void;
+  onDeleted: (contentId: string) => void;
 }) {
+  const [asking, setAsking] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const deleteMut = useMutation({
+    mutationFn: () => apiFetch(`/api/media/${detail.contentId}`, { method: 'DELETE' }),
+    onSuccess: () => onDeleted(detail.contentId),
+    onError: (err) => setRefusal(err.message),
+    onSettled: () => setAsking(false),
+  });
+  const ask = () => {
+    const isSticker = detail.sticker?.via === 'md5';
+    setRefusal(isSticker ? '表情包在用这张图，先到「表情包」里删除那个表情' : null);
+    setAsking(!isSticker);
+  };
   return (
     <>
       <DetailFrame
         status={<DescriptionState detail={detail} />}
+        action={
+          <Button size="sm" variant="ghost" onClick={ask}>
+            删除
+          </Button>
+        }
         title={`${KIND_TEXT[detail.mediaKind]} #${id8(detail.contentId)}`}
         description={`${formatBytes(detail.byteSize)} · 最近出现 ${formatShortDateTime(detail.lastSeenAt)}`}
       >
         <div className="space-y-5">
+          {refusal !== null && <InlineBanner tone="destructive" title={refusal} />}
           <Preview detail={detail} />
           <DescriptionEditor detail={detail} />
           {detail.description === null &&
@@ -286,6 +318,15 @@ export function DetailView({
       >
         <LogsTable logs={detail.logs} />
       </Frame>
+      <ConfirmDialog
+        open={asking}
+        title={`删除${THIS_ITEM_TEXT[detail.mediaKind]}？`}
+        description="文件和描述会一起删除，找不回来。对话记录里会显示「文件已清理」。以后再收到时重新保存。"
+        confirmLabel="删除"
+        busy={deleteMut.isPending}
+        onConfirm={() => deleteMut.mutate()}
+        onClose={() => setAsking(false)}
+      />
     </>
   );
 }

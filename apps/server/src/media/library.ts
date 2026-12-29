@@ -19,6 +19,7 @@ import { startOfLocalDay } from '../util/zoned-time.js';
 import type { MediaCache } from './cache.js';
 import { MediaDescribeLogRepository, type MediaDescribeLogRow } from './describe/log-repository.js';
 import type { DescribeAgainResult, MediaDescriptionService } from './describe/service.js';
+import type { MediaFiles } from './media-files.js';
 import {
   describeStatusSchema,
   LIBRARY_KINDS,
@@ -146,8 +147,9 @@ export class MediaLibrary {
       cache: Pick<MediaCache, 'usage'>;
       describer: Pick<
         MediaDescriptionService,
-        'isAvailable' | 'requeueUncovered' | 'describeAgain'
+        'isAvailable' | 'requeueUncovered' | 'describeAgain' | 'dropWaiting'
       >;
+      files: Pick<MediaFiles, 'isInUse' | 'remove'>;
       video: Pick<VideoTool, 'available'>;
       settings: AppSettingsService;
       clock: Clock;
@@ -224,16 +226,37 @@ export class MediaLibrary {
     const item = this.items.get(contentId);
     if (item === undefined || !isLibraryItem(item)) return false;
     this.items.setManualDescription(contentId, text);
-    if (text === null && item.manualDescription !== null) {
-      const cfg = visualMatchConfig(this.opts.settings.get().media);
-      const sig = visualSigOf(item);
-      this.opts.describer.requeueUncovered(
-        (other) =>
-          other.contentId === contentId ||
-          (other.mediaKind !== 'video' && visualDistance(visualSigOf(other), sig, cfg) !== null),
-      );
-    }
+    if (text === null && item.manualDescription !== null) this.describeWithout(item);
     return true;
+  }
+
+  /**
+   * Deletes a library item with its descriptions and files. Messages keep the attachment, whose
+   * file is gone then; the same bytes arriving again make a new item. A sticker's picture stays,
+   * and so does an item that is being described or made into another file. null when the content
+   * is not a library item.
+   */
+  async remove(contentId: string): Promise<'removed' | 'sticker' | 'busy' | null> {
+    const item = this.items.get(contentId);
+    if (item === undefined || !isLibraryItem(item)) return null;
+    if (this.items.isStickerContent(contentId)) return 'sticker';
+    const { files, describer } = this.opts;
+    if (files.isInUse(contentId) || !describer.dropWaiting(contentId)) return 'busy';
+    const removed = files.remove(contentId);
+    if (item.manualDescription !== null) this.describeWithout(item);
+    await removed;
+    return 'removed';
+  }
+
+  /** Describes the item, and the near copies that showed its manual description, without it. */
+  private describeWithout(item: MediaItemRow): void {
+    const cfg = visualMatchConfig(this.opts.settings.get().media);
+    const sig = visualSigOf(item);
+    this.opts.describer.requeueUncovered(
+      (other) =>
+        other.contentId === item.contentId ||
+        (other.mediaKind !== 'video' && visualDistance(visualSigOf(other), sig, cfg) !== null),
+    );
   }
 
   /**

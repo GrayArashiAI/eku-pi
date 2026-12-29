@@ -191,6 +191,31 @@ describe('MediaDescriptionService queue', () => {
     for (const id of ids) expect(d.items.get(id)?.describeStatus).toBe('ok');
   });
 
+  it('drops a waiting job, and leaves one that runs', async () => {
+    const d = setup();
+    configure(d, { describeConcurrency: 1 });
+    d.transport.fallback = (req) => ({ ...defaultOutcome(req), delayMs: 1000 });
+    const pics = new Pictures(d);
+    const [running, waiting, last] = [
+      await pics.add('running', noiseImage(1)),
+      await pics.add('waiting', noiseImage(2)),
+      await pics.add('last', noiseImage(3)),
+    ];
+    d.receive([running, waiting, last]);
+    await calls(d, 1);
+
+    expect(d.describer.dropWaiting(running)).toBe(false);
+    expect(d.describer.dropWaiting(waiting)).toBe(true);
+    expect(d.describer.dropWaiting('0'.repeat(32))).toBe(true);
+    await d.clock.advanceBy(1000);
+    await calls(d, 2);
+    await d.clock.advanceBy(1000);
+    await d.settle();
+
+    expect(d.transport.calls.map((c) => pics.of(c))).toEqual(['running', 'last']);
+    expect(d.items.get(waiting)?.describeStatus).toBe('none');
+  });
+
   it('keeps videos waiting for their transcodes out of the slots a reply needs', async () => {
     const d = setup();
     configure(d, { describeConcurrency: 1 });

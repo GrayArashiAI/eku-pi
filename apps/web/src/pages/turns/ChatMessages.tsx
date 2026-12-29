@@ -54,7 +54,8 @@ function isShown(media: TranscriptMedia | undefined): media is TranscriptMedia {
 
 function Attachment({ part, large }: { part: MediaPart; large: boolean }) {
   const media = useMedia(part.ref);
-  const gone = media?.available === false;
+  // What was deleted from the library is not among the media at all.
+  const gone = part.ref !== null && media?.available !== true;
   if (!isShown(media)) return <AttachmentLine part={part} gone={gone} />;
   return (
     <MediaThumb

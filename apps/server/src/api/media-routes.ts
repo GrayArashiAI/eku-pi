@@ -48,6 +48,11 @@ const DESCRIBE_AGAIN_REFUSALS: Readonly<Record<Exclude<DescribeAgainResult, 'que
   no_model: '收到它的接入没有可用的看图模型',
 };
 
+const REMOVE_REFUSALS = {
+  sticker: '表情包在用这张图，先到「表情包」里删除那个表情',
+  busy: '正在处理它，过一会儿再删除',
+} as const;
+
 function parseCursor(cursor: string): { lastSeenAt: number; contentId: string } {
   const at = cursor.indexOf(':');
   const lastSeenAt = Number(cursor.slice(0, at));
@@ -150,6 +155,13 @@ export function registerMediaRoutes<E extends Env>(app: Hono<E>, deps: MediaRout
       return c.json({ error: '媒体不存在' }, 404);
     }
     return c.json(library.detail(contentId));
+  });
+
+  app.delete('/api/media/:contentId', async (c) => {
+    const result = await library.remove(c.req.param('contentId'));
+    if (result === null) return c.json({ error: '媒体不存在' }, 404);
+    if (result !== 'removed') return c.json({ error: REMOVE_REFUSALS[result] }, 409);
+    return c.json({ ok: true });
   });
 
   app.post('/api/media/:contentId/describe', (c) => {
