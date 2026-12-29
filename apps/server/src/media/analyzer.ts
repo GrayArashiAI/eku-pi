@@ -159,7 +159,7 @@ export class MediaAnalyzer {
           release: converted.release,
         };
       }
-      const analysis = unconverted(await this.analyzeProbed(buf, probe, limits), converted.error);
+      const analysis = unconverted(await this.analyzeProbed(buf, probe, limits));
       return prepared(stored, kindFor(analysis, stored.mediaKind), analysis);
     }
     const analysis = await this.analyzeProbed(buf, probe, limits);
@@ -404,7 +404,9 @@ export class MediaAnalyzer {
       }
       let gifBytes: Buffer;
       try {
-        gifBytes = await animatedWebpToGif(buf, probe, limits);
+        const { clock, settings } = this.opts;
+        const timeoutMs = settings.get().media.webpConvertTimeoutSec * 1000;
+        gifBytes = await animatedWebpToGif(buf, probe, limits, clock.now() + timeoutMs, clock);
       } catch (err) {
         if (err instanceof DecodeBudgetError) {
           return { value: { ok: false, error: 'decode_budget' }, held: null };
@@ -435,9 +437,9 @@ export class MediaAnalyzer {
   }
 }
 
-/** A WebP kept because it could not be converted: matched by its first frame, never described. */
-function unconverted(analysis: MediaAnalysis, error: WebpConvertError): MediaAnalysis {
-  return { ...analysis, error: analysis.error ?? error, unsupported: true };
+/** A WebP kept because it could not be converted: described as it is, but QQ takes no copy of it. */
+function unconverted(analysis: MediaAnalysis): MediaAnalysis {
+  return { ...analysis, error: analysis.error ?? 'webp_convert_failed' };
 }
 
 async function probeOrError(

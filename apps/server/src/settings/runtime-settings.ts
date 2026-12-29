@@ -62,6 +62,8 @@ export const FIXED_SETTINGS = {
     /** Size limit of a still picture, or of an animation's first frame, in megapixels. */
     stillMaxMegapixels: 100,
     imageProcessTimeoutSec: 10,
+    /** A received animated WebP that takes longer to convert to a GIF is kept as it is. */
+    webpConvertTimeoutSec: 30,
     /** Long side of the still pictures the main and judgment models see. */
     viewImageLongSide: 1536,
     /** Picture text past this length is cut wherever chat is rendered for a model. */

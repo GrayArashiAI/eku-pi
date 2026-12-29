@@ -203,7 +203,7 @@ describe('stickers and media', () => {
     const { media } = h.services.settings.get();
     h.services.settings.override({
       ...h.services.settings.get(),
-      media: { ...media, decodeBudgetBytes: 16_777_216, stillMaxMegapixels: 1 },
+      media: { ...media, webpConvertTimeoutSec: 0, stillMaxMegapixels: 1 },
     });
     const pack = await h.json<{ id: string }>('/api/sticker-packs', 'POST', {
       name: '动图',
@@ -227,19 +227,18 @@ describe('stickers and media', () => {
       });
     };
 
-    // 900×900×4 bytes × 6 frames = 19.4 MB, over the 16 MiB budget.
     const frames: AnimationSpec['frames'] = [{ seed: 1 }, { seed: 2 }, { seed: 3 }];
-    const many = [...frames, ...frames];
-    const size = { width: 900, height: 900 };
-    const delays = many.map(() => 100);
-    expect(await choose('budget', { frames: many, delays, ...size })).toMatchObject({
+    const delays = [100, 100, 100];
+    // There is no time to convert it.
+    expect(await choose('slow', { frames, delays })).toMatchObject({
       status: 400,
-      body: { error: '动图太大，解码会超过内存上限' },
+      body: { error: '动态 WebP 转 GIF 失败' },
     });
     // Its first frame alone is over the pixel limit.
-    expect(
-      await choose('pixels', { frames, delays: [100, 100, 100], width: 1100, height: 1000 }),
-    ).toMatchObject({ status: 400, body: { error: '图片太大，超过像素上限' } });
+    expect(await choose('pixels', { frames, delays, width: 1100, height: 1000 })).toMatchObject({
+      status: 400,
+      body: { error: '图片太大，超过像素上限' },
+    });
   });
 
   it('refuses pictures it cannot decode within the limits', async () => {
@@ -247,7 +246,7 @@ describe('stickers and media', () => {
     const media = h.services.settings.get().media;
     h.services.settings.override({
       ...h.services.settings.get(),
-      media: { ...media, decodeBudgetBytes: 16_777_216, stillMaxMegapixels: 10 },
+      media: { ...media, decodeBudgetBytes: 4_000_000, stillMaxMegapixels: 10 },
     });
     const pack = await h.json<{ id: string }>('/api/sticker-packs', 'POST', {
       name: '大图',
@@ -260,7 +259,7 @@ describe('stickers and media', () => {
         uploadId: await h.uploadFile('sticker', bytes),
       });
 
-    // 4 frames of 1100×1000 decode to 17.6 MB, over the 16 MiB budget.
+    // One frame of 1100×1000 decodes to 4.4 MB, over the budget.
     const big = await animatedWebp({
       frames: [
         [255, 0, 0],

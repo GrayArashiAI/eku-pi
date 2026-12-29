@@ -140,7 +140,7 @@ describe('migrations', () => {
     expect(ftsHits(handle, '还能搜到')).toEqual(['msg_reopen']);
   });
 
-  it('describes GIFs again that were refused only for all their frames together', () => {
+  it('describes animations again that were refused only for all their frames together', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eku-pi-migrations-'));
     const dbPath = path.join(tmpDir, 'eku-pi.db');
     const before = openDatabase(dbPath);
@@ -168,6 +168,7 @@ describe('migrations', () => {
     refused('failed', { describeFailedAt: NOW });
     refused('huge', { width: 5000, height: 5000 });
     refused('webp', { mimeType: 'image/webp' });
+    refused('unconverted', { mimeType: 'image/webp', analysisError: 'webp_convert_failed' });
     refused('broken', { analysisError: 'unreadable' });
     const { entries } = JSON.parse(
       fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
@@ -190,7 +191,8 @@ describe('migrations', () => {
       described: [null, 'ok'],
       failed: [null, 'failed'],
       huge: ['decode_budget', 'unsupported'],
-      webp: ['decode_budget', 'unsupported'],
+      webp: ['webp_convert_failed', 'none'],
+      unconverted: ['webp_convert_failed', 'none'],
       broken: ['unreadable', 'unsupported'],
     });
   });

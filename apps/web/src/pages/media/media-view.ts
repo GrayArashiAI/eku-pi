@@ -91,7 +91,7 @@ export const ANALYSIS_ERROR_TEXT: Record<string, string> = {
   decode_budget: '动图太大，解码超出了限制',
   pixel_limit: '图片像素太多',
   unreadable: '文件打不开',
-  webp_convert_failed: '动态 WebP 转 GIF 失败',
+  webp_convert_failed: '动态 WebP 转 GIF 失败，不能发送',
   too_long: '视频太长',
   ffmpeg_missing: '没有安装 ffmpeg',
 };

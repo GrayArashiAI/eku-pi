@@ -104,14 +104,6 @@ function openStill(buf: Buffer, limits: ImageLimits): Sharp {
   });
 }
 
-/** Opens every frame, within the decode budget. */
-function openAnimated(buf: Buffer, limits: ImageLimits): Sharp {
-  return sharp(buf, {
-    animated: true,
-    limitInputPixels: Math.floor(limits.decodeBudgetBytes / 4),
-  }).timeout({ seconds: limits.timeoutSec });
-}
-
 /**
  * What decoding a still holds at once. A baseline JPEG or a plain PNG is read in strips; a
  * progressive JPEG keeps two bytes for every coefficient and an interlaced PNG every sample,
@@ -267,21 +259,39 @@ function stdev(values: Buffer): number {
  * Floyd–Steinberg dithering; duplicate frames, the loop count and the delays players show
  * (playerDelays), rounded for GIF, are kept.
  * "Animated" is the container's animation flag, so a one-frame animation becomes a one-frame GIF.
+ * The frames are decoded in windows and held as PNGs, which the encoder reads one by one, so an
+ * animation of any length is converted. Throws DecodeBudgetError when the PNGs are over the
+ * budget, and ImageProcessError when `deadline` passes.
  */
 export async function animatedWebpToGif(
   buf: Buffer,
   probe: PictureProbe,
   limits: ImageLimits,
+  deadline: number,
+  clock: Pick<Clock, 'now'>,
 ): Promise<Buffer> {
   if (probe.format !== 'webp' || !isAnimatedWebp(buf)) {
     throw new Error(`Not an animated WebP: ${probe.format} with ${probe.frames} frames`);
   }
-  assertDecodeBudget(probe, probe.frames, limits.decodeBudgetBytes);
   const delays = probe.delaysMs;
   if (delays === null) throw new ImageProcessError('Animated WebP without frame delays');
+  const held = await holdFrames(
+    buf,
+    probe,
+    Array.from({ length: probe.frames }, (_, index) => index),
+    { longSide: Math.max(probe.width, probe.frameHeight), maxBytes: limits.decodeBudgetBytes },
+    deadline,
+    limits,
+    clock,
+  );
+  const leftMs = deadline - clock.now();
+  if (held === null || leftMs <= 0) throw new ImageProcessError('Out of time for the conversion');
+  const [first] = held.pngs;
   return run(
     () =>
-      openAnimated(buf, limits)
+      // A join takes two pictures or more.
+      (held.pngs.length === 1 ? sharp(first) : sharp(held.pngs, { join: { animated: true } }))
+        .timeout({ seconds: Math.ceil(leftMs / 1000) })
         .gif({
           reuse: false,
           dither: 1,
@@ -479,19 +489,20 @@ function fittedSize(width: number, height: number, longSide: number) {
 }
 
 /**
- * The frames pickByFps keeps, each fitted to `longSide` and held as PNG. null once the deadline
- * passes.
+ * The frames at `indices`, each fitted to `longSide` and held as PNG. null once the deadline
+ * passes. Throws DecodeBudgetError when the PNGs take more than `maxBytes`.
  */
 async function holdFrames(
   buf: Buffer,
   probe: PictureProbe,
   indices: readonly number[],
-  longSide: number,
+  { longSide, maxBytes }: { longSide: number; maxBytes?: number },
   deadline: number,
   limits: ImageLimits,
   clock: Pick<Clock, 'now'>,
 ): Promise<{ pngs: Buffer[]; width: number; height: number } | null> {
   const pngs: Buffer[] = [];
+  let heldBytes = 0;
   let size: { width: number; height: number } | null = null;
   for (const window of frameWindows(probe, indices, limits)) {
     if (clock.now() >= deadline) return null;
@@ -504,6 +515,10 @@ async function holdFrames(
       );
       size = { width: out.info.width, height: out.info.height };
       pngs.push(out.data);
+      heldBytes += out.data.byteLength;
+      if (maxBytes !== undefined && heldBytes > maxBytes) {
+        throw new DecodeBudgetError(`${pngs.length} frames held take ${heldBytes} bytes`);
+      }
     }
   }
   if (size === null) throw new ImageProcessError('No frame was kept');
@@ -536,7 +551,7 @@ export async function compressGif(
     buf,
     probe,
     kept.map((k) => k.index),
-    ladder.startLongSide,
+    { longSide: ladder.startLongSide },
     ladder.deadline,
     limits,
     clock,

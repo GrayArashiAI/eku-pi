@@ -30,6 +30,7 @@ import { storedOf } from './analyzer.js';
 import { writePreparedMedia } from './commit.js';
 import {
   animatedWebpToGif,
+  DecodeBudgetError,
   ImageProcessError,
   sampleFrames,
   visualSignature,
@@ -230,10 +231,29 @@ describe('animated WebP', () => {
     expect(objectExists(webpId, 'image/webp')).toBe(false);
   });
 
-  it('keeps a WebP over the decode budget unconverted, still signed by its first frame', async () => {
+  it('converts a WebP whose frames are over the decode budget only together', async () => {
     setup();
     setMedia({ decodeBudgetBytes: 16_777_216 });
     // 1100×1000×4 bytes × 4 frames = 17.6 MB, over the 16 MiB budget.
+    const webp = await animatedWebp({
+      frames: [{ seed: 1 }, [255, 0, 0], [0, 255, 0], [0, 0, 255]],
+      delays: [100, 100, 100, 100],
+      width: 1100,
+      height: 1000,
+    });
+    const { row } = await receive(webp);
+    await fx.files.idle();
+    expect(item(row.contentId as string)).toMatchObject({
+      mimeType: 'image/gif',
+      frameCount: 4,
+      analysisError: null,
+      describeStatus: 'none',
+    });
+  });
+
+  it('keeps a WebP it cannot convert, to be described from its own frames', async () => {
+    setup();
+    vi.mocked(animatedWebpToGif).mockRejectedValueOnce(new DecodeBudgetError('too much'));
     const webp = await animatedWebp({
       frames: [{ seed: 1 }, [255, 0, 0], [0, 255, 0], [0, 0, 255]],
       delays: [100, 100, 100, 100],
@@ -248,12 +268,14 @@ describe('animated WebP', () => {
       mimeType: 'image/webp',
       mediaKind: 'gif',
       frameCount: 4,
-      analysisError: 'decode_budget',
-      describeStatus: 'unsupported',
+      analysisError: 'webp_convert_failed',
+      describeStatus: 'none',
     });
     expect(item(webpId)?.dhashHex).toMatch(/^[0-9a-f]{16}$/);
     expect(vi.mocked(animatedWebpToGif)).toHaveBeenCalledTimes(1);
-    expect(links(webpId)).toEqual([]);
+    expect(await fx.files.animationRenditions(webpId, { create: true })).toMatchObject({
+      frames: 4,
+    });
     expect(objectExists(webpId, 'image/webp')).toBe(true);
   });
 
@@ -267,7 +289,7 @@ describe('animated WebP', () => {
     expect(first.row).toMatchObject({ status: 'ok', contentId: webpId });
     expect(item(webpId)).toMatchObject({
       analysisError: 'webp_convert_failed',
-      describeStatus: 'unsupported',
+      describeStatus: 'none',
     });
 
     const second = await receive(webp);
@@ -278,7 +300,9 @@ describe('animated WebP', () => {
       frameCount: 3,
       analysisError: null,
     });
-    expect(links(webpId)).toMatchObject([{ relation: 'gif_of_webp', toContentId: gifId }]);
+    expect(links(webpId)).toContainEqual(
+      expect.objectContaining({ relation: 'gif_of_webp', toContentId: gifId }),
+    );
     // The first message still shows the stored WebP.
     expect(fx.mediaRows(first.messageId)[0]?.contentId).toBe(webpId);
     expect(objectExists(webpId, 'image/webp')).toBe(true);

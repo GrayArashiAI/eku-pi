@@ -22,6 +22,7 @@ import {
   type ImageLimits,
   ImageProcessError,
   imageLimits,
+  type PictureProbe,
   PixelLimitError,
   probePicture,
   sampleFrames,
@@ -116,10 +117,6 @@ describe('decode budget', () => {
     await expect(
       sampleFrames(gif, probe, { count: 12, longSide: 512, jpegQuality: 85 }, underOneFrame),
     ).rejects.toThrow(/Decoding 1 frames of 200×100/);
-    const webp = await animatedWebp({ ...noiseFrames(10), width: 200, height: 100 });
-    await expect(
-      animatedWebpToGif(webp, await probePicture(webp, LIMITS), limits),
-    ).rejects.toBeInstanceOf(DecodeBudgetError);
   });
 
   it('signs and views a still larger than the animation budget allows', async () => {
@@ -186,6 +183,9 @@ describe('visualSignature', () => {
 });
 
 describe('animatedWebpToGif', () => {
+  const toGif = (webp: Buffer, probe: PictureProbe, limits = LIMITS) =>
+    animatedWebpToGif(webp, probe, limits, Date.now() + 30_000, Date);
+
   it('keeps the frame count, the rounded delays and the loop', async () => {
     const webp = await animatedWebp({
       frames: [{ seed: 1 }, { seed: 2 }, { seed: 4 }, { alphaSeed: 3 }],
@@ -194,7 +194,7 @@ describe('animatedWebpToGif', () => {
     });
     const probe = await probePicture(webp, LIMITS);
     expect(probe).toMatchObject({ format: 'webp', frames: 4 });
-    const gif = await animatedWebpToGif(webp, probe, LIMITS);
+    const gif = await toGif(webp, probe);
     const out = await probePicture(gif, LIMITS);
     expect(out).toMatchObject({
       format: 'gif',
@@ -210,7 +210,7 @@ describe('animatedWebpToGif', () => {
     const webp = withWebpFrameDurations(await animatedWebp(noiseFrames(4)), 0);
     const probe = await probePicture(webp, LIMITS);
     expect(probe.delaysMs).toEqual([0, 0, 0, 0]);
-    const gif = await animatedWebpToGif(webp, probe, LIMITS);
+    const gif = await toGif(webp, probe);
     expect((await probePicture(gif, LIMITS)).delaysMs).toEqual([100, 100, 100, 100]);
   });
 
@@ -218,7 +218,7 @@ describe('animatedWebpToGif', () => {
     const webp = await oneFrameAnimatedWebp({ seed: 5 });
     const probe = await probePicture(webp, LIMITS);
     expect(probe).toMatchObject({ format: 'webp', frames: 1, delaysMs: [100] });
-    const gif = await animatedWebpToGif(webp, probe, LIMITS);
+    const gif = await toGif(webp, probe);
     expect(await probePicture(gif, LIMITS)).toMatchObject({
       format: 'gif',
       width: 60,
@@ -229,15 +229,53 @@ describe('animatedWebpToGif', () => {
 
   it('refuses a picture that is not an animated WebP', async () => {
     const gif = await animatedGif(noiseFrames(3));
-    await expect(animatedWebpToGif(gif, await probePicture(gif, LIMITS), LIMITS)).rejects.toThrow(
+    await expect(toGif(gif, await probePicture(gif, LIMITS))).rejects.toThrow(
       /Not an animated WebP/,
     );
     const still = await sharp(await noiseImage(6))
       .webp()
       .toBuffer();
+    await expect(toGif(still, await probePicture(still, LIMITS))).rejects.toThrow(
+      /Not an animated WebP/,
+    );
+  });
+
+  it('converts an animation over the decode budget in windows, into the same GIF', async () => {
+    const webp = await animatedWebp({
+      frames: [
+        { seed: 1 },
+        { alphaSeed: 2 },
+        [200, 30, 30],
+        { alphaSeed: 3 },
+        { seed: 4 },
+        [30, 30, 200],
+      ],
+      delays: Array.from({ length: 6 }, () => 100),
+      width: 200,
+      height: 100,
+    });
+    const probe = await probePicture(webp, LIMITS);
+    expect(probe.frames).toBe(6);
+    const whole = await toGif(webp, probe);
+    // 200×100×4 bytes per frame: four frames at a time.
+    const windowed = await toGif(webp, probe, { ...LIMITS, decodeBudgetBytes: 4 * 80_000 });
+    expect(windowed.equals(whole)).toBe(true);
+    // What sharp makes of the whole file at once, so nothing is lost by holding the frames apart.
+    const direct = await sharp(webp, { animated: true })
+      .gif({ reuse: false, dither: 1, keepDuplicateFrames: true })
+      .toBuffer();
+    expect(windowed.equals(direct)).toBe(true);
+  });
+
+  it('gives up when the frames held are over the budget, or the time is over', async () => {
+    const webp = await animatedWebp({ ...noiseFrames(10), width: 200, height: 100 });
+    const probe = await probePicture(webp, LIMITS);
     await expect(
-      animatedWebpToGif(still, await probePicture(still, LIMITS), LIMITS),
-    ).rejects.toThrow(/Not an animated WebP/);
+      toGif(webp, probe, { ...LIMITS, decodeBudgetBytes: 80_000 }),
+    ).rejects.toBeInstanceOf(DecodeBudgetError);
+    await expect(
+      animatedWebpToGif(webp, probe, LIMITS, 1_000, { now: () => 1_000 }),
+    ).rejects.toBeInstanceOf(ImageProcessError);
   });
 });
 
