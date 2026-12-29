@@ -119,7 +119,12 @@ describe('toPiProviderConfig session header', () => {
 
 describe('toPiProviderConfig request bodies', () => {
   /** The body pi would send for a request with one tool, after `onPayload` of the caller. */
-  const bodyFor = async (baseUrl: string | null, modelId = 'gpt-5.4', text = 'hi') => {
+  const bodyFor = async (
+    baseUrl: string | null,
+    modelId = 'gpt-5.4',
+    text = 'hi',
+    reasoning: 'low' | 'medium' | 'high' | null = 'medium',
+  ) => {
     const handle = openDatabase(':memory:');
     try {
       handle.db
@@ -168,7 +173,7 @@ describe('toPiProviderConfig request bodies', () => {
           tools: [{ name: 'speak', description: 'Speaks.', parameters: Type.Object({}) }],
         },
         {
-          reasoning: 'medium',
+          ...(reasoning ? { reasoning } : {}),
           maxRetries: 0,
           onPayload: (payload) => ({ ...(payload as object), tool_choice: 'required' }),
           fetch: async (_url, init) => {
@@ -191,6 +196,43 @@ describe('toPiProviderConfig request bodies', () => {
       reasoning_effort: 'medium',
       tool_choice: 'required',
     });
+  });
+
+  it('switches thinking the way Alibaba Cloud does, and gives Qwen a budget', async () => {
+    const shared = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+    const workspace = 'https://ws-1.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1';
+    const thinking = async (...args: Parameters<typeof bodyFor>) => {
+      const { enable_thinking, thinking_budget, reasoning_effort } = (await bodyFor(...args)) ?? {};
+      return { enable_thinking, thinking_budget, reasoning_effort };
+    };
+    for (const address of [shared, workspace]) {
+      expect(await thinking(address, 'qwen3.7-plus', 'hi', 'low')).toEqual({
+        enable_thinking: true,
+        thinking_budget: 2048,
+      });
+    }
+    // Room for the answer stays below the output limit of 8192.
+    expect(await thinking(shared, 'qwen3.7-plus', 'hi', 'high')).toEqual({
+      enable_thinking: true,
+      thinking_budget: 7168,
+    });
+    expect(await thinking(shared, 'deepseek-v4.1-flash', 'hi', 'low')).toEqual({
+      enable_thinking: true,
+      reasoning_effort: 'low',
+    });
+    expect(await thinking(shared, 'glm-5.4', 'hi', 'low')).toEqual({ reasoning_effort: 'low' });
+    expect(await thinking('https://relay.example/v1', 'qwen3.7-plus', 'hi', 'low')).toEqual({
+      reasoning_effort: 'low',
+    });
+  });
+
+  it('turns thinking off at Alibaba Cloud where the model can do without', async () => {
+    const shared = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+    const off = async (modelId: string) =>
+      (await bodyFor(shared, modelId, 'hi', null))?.enable_thinking;
+    expect(await off('qwen3.7-plus')).toBe(false);
+    expect(await off('kimi-k3')).toBe(false);
+    expect(await off('glm-5.4')).toBeUndefined();
   });
 
   it('marks the batch rather than the turn note for Claude on OpenRouter', async () => {
@@ -277,6 +319,15 @@ describe('toPiProviderConfig models', () => {
       register('https://openrouter.ai/api/v1', { modelId, listedPricingJson })?.cost;
     expect(costOf('anthropic/claude-x')).toMatchObject({ input: 4, cacheRead: 1, cacheWrite: 5 });
     expect(costOf('google/gemini-x')).toMatchObject({ cacheWrite: 4 });
+  });
+
+  it('has no off level for a Qwen model that always thinks', () => {
+    const levels = (modelId: string) => {
+      const model = register('https://dashscope.aliyuncs.com/compatible-mode/v1', { modelId });
+      return model && 'thinkingLevelMap' in model ? model.thinkingLevelMap : undefined;
+    };
+    expect(levels('qwen3-next-80b-a3b-thinking')).toEqual({ off: null });
+    expect(levels('qwen3.7-plus')).toBeUndefined();
   });
 
   it('marks the cache only for Claude on OpenRouter', () => {

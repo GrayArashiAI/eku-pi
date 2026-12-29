@@ -293,7 +293,10 @@ export class ProviderCatalog {
 function withPublicAbilities(m: DiscoveredModel, service: PublicService | null): DiscoveredModel {
   if (!service || !m.guessed) return m;
   const next = { ...m };
-  const known = service.models?.get(m.modelId);
+  // The list may have a model without its dated releases.
+  const known =
+    service.models?.get(m.modelId) ??
+    service.models?.get(m.modelId.replace(/-\d{4}-\d{2}-\d{2}$/, ''));
   if (m.guessed.includes('visionMode')) {
     // A relay the list lacks serves models that other services in it have.
     const seesImages = known?.seesImages ?? service.seesImages(m.modelId);

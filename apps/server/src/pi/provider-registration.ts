@@ -27,6 +27,7 @@ import { markBeforeTurnNote } from './turn-note.js';
 
 export type ProviderModelRow = typeof providerModels.$inferSelect;
 type PiModelConfig = NonNullable<ProviderConfig['models']>[number];
+type PiChatModelConfig = Extract<PiModelConfig, { reasoning: boolean }>;
 
 /** pi's built-in default (core/defaults.js), not exported by the package. */
 export const PI_DEFAULT_THINKING_LEVEL: ThinkingLevel = 'medium';
@@ -90,6 +91,25 @@ function isAddressOf(baseUrl: string, domain: string): boolean {
   return hostname === domain || hostname.endsWith(`.${domain}`);
 }
 
+/**
+ * Alibaba Cloud turns the thinking of these models on and off with `enable_thinking`, and most of
+ * them think at length when told nothing. For an effort, Qwen reserves a budget by itself and
+ * refuses the request when our output limit is no larger, so it is told the budget instead.
+ */
+function alibabaThinking(modelId: string): Pick<PiChatModelConfig, 'compat' | 'thinkingLevelMap'> {
+  if (!/^(qwen|deepseek-v|kimi-k3)/i.test(modelId)) return {};
+  return {
+    compat: {
+      thinkingFormat: 'qwen',
+      ...(/^qwen/i.test(modelId)
+        ? { supportsReasoningEffort: false, thinkingTokenBudgetField: 'thinking_budget' }
+        : {}),
+    },
+    // These cannot answer without thinking, and refuse being told to.
+    ...(/thinking/i.test(modelId) ? { thinkingLevelMap: { off: null } } : {}),
+  };
+}
+
 /** `googleSearch` goes into the chat requests of a Google service; null for any other search. */
 export function toPiProviderConfig(
   provider: ResolvedStep['provider'],
@@ -101,6 +121,7 @@ export function toPiProviderConfig(
     provider.baseUrl ??
     (provider.kind === 'google' ? GOOGLE_DEFAULT_BASE_URL : OPENAI_DEFAULT_BASE_URL);
   const isOpenRouter = isAddressOf(baseUrl, 'openrouter.ai');
+  const isAlibaba = isAddressOf(baseUrl, 'aliyuncs.com');
   const headers = Object.fromEntries(
     Object.entries(provider.extraHeaders).map(([name, value]) => [
       name,
@@ -147,6 +168,7 @@ export function toPiProviderConfig(
           cacheWrite: (pricing.inputPerMillionUsd ?? 0) * (marksCache ? 1.25 : 1),
         },
         ...(marksCache ? { compat: { cacheControlFormat: 'anthropic' } } : {}),
+        ...(isAlibaba ? alibabaThinking(row.modelId) : {}),
       };
     }),
   };

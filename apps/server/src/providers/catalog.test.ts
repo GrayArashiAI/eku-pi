@@ -244,6 +244,49 @@ describe('abilities', () => {
     expect(abilities(h.model('unknown'))).toEqual(['on_demand', false, 128_000]);
   });
 
+  it('knows the models of an Alibaba Cloud workspace by its region, and dated releases', async () => {
+    const plus = (input: number) => ({
+      models: {
+        'qwen-plus': {
+          reasoning: true,
+          modalities: { input: ['text', 'image'] },
+          limit: { context: 1_000_000 },
+          cost: { input },
+        },
+      },
+    });
+    const listed = {
+      'alibaba-cn': { api: 'https://dashscope.aliyuncs.com/compatible-mode/v1', ...plus(1) },
+      alibaba: { api: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', ...plus(2) },
+    };
+    const synced = async (host: string) => {
+      const h = setup({
+        priceFetch: async () => Response.json(listed),
+        discover: async () => [
+          chatModel('qwen-plus', { guessed }),
+          chatModel('qwen-plus-2026-05-26', { guessed }),
+        ],
+      });
+      h.addProvider({ baseUrl: `https://${host}/compatible-mode/v1` });
+      await h.catalog.syncModels('prv1');
+      expect(abilities(h.model('qwen-plus-2026-05-26'))).toEqual(abilities(h.model('qwen-plus')));
+      expect(h.model('qwen-plus-2026-05-26').listedPricingJson).toBe('{}');
+      const model = h.model('qwen-plus');
+      return [...abilities(model), JSON.parse(model.listedPricingJson)];
+    };
+    const known = ['on_demand', true, 1_000_000];
+    expect(await synced('ws-1.cn-beijing.maas.aliyuncs.com')).toEqual([
+      ...known,
+      { inputPerMillionUsd: 1 },
+    ]);
+    expect(await synced('ws-1.ap-southeast-1.maas.aliyuncs.com')).toEqual([
+      ...known,
+      { inputPerMillionUsd: 2 },
+    ]);
+    // The list has no prices of this region.
+    expect(await synced('ws-1.ap-northeast-1.maas.aliyuncs.com')).toEqual([...known, {}]);
+  });
+
   it('goes by what most services say about pictures where the list lacks the service', async () => {
     const sees = { modalities: { input: ['text', 'image'] } };
     const blind = { modalities: { input: ['text'] } };

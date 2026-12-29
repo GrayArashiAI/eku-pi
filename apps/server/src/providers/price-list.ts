@@ -48,6 +48,30 @@ function comparable(address: string): string {
   return address.trim().toLowerCase().replace(/\/+$/, '').replace(/\/v1$/, '');
 }
 
+/** The address Alibaba Cloud gives one workspace in a region. */
+const ALIBABA_WORKSPACE_RE =
+  /^https:\/\/[^./]+\.([a-z0-9-]+)\.maas\.aliyuncs\.com(\/compatible-mode)$/;
+
+/** Regions whose shared address is in the catalog, with their own prices. */
+const ALIBABA_SHARED_ADDRESS: Record<string, string> = {
+  'cn-beijing': 'https://dashscope.aliyuncs.com',
+  'ap-southeast-1': 'https://dashscope-intl.aliyuncs.com',
+};
+
+/** A workspace's address has the models of its region's shared one, which the catalog lists. */
+function alibabaWorkspaceModels(
+  address: string,
+  byAddress: ReadonlyMap<string, PublicModels>,
+): PublicModels | null {
+  const [, region, path] = ALIBABA_WORKSPACE_RE.exec(address) ?? [];
+  if (region === undefined) return null;
+  const shared = ALIBABA_SHARED_ADDRESS[region];
+  if (shared !== undefined) return byAddress.get(`${shared}${path}`) ?? null;
+  // The models are the same everywhere, but the prices are not.
+  const abroad = byAddress.get(`${ALIBABA_SHARED_ADDRESS['ap-southeast-1']}${path}`);
+  return abroad ? new Map([...abroad].map(([id, m]) => [id, { ...m, pricing: null }])) : null;
+}
+
 function toPricing(cost: z.infer<typeof costSchema>): ModelPricing | null {
   if (cost === undefined) return null;
   const pricing: ModelPricing = {
@@ -113,7 +137,7 @@ export class PriceList {
       service.kind === 'google' ? 'google' : comparable(service.baseUrl ?? OPENAI_DEFAULT_BASE_URL);
     const { byAddress, sight } = await this.current();
     return {
-      models: byAddress.get(address) ?? null,
+      models: byAddress.get(address) ?? alibabaWorkspaceModels(address, byAddress),
       seesImages: (modelId) => {
         const lead = sight.get(modelName(modelId)) ?? 0;
         return lead === 0 ? null : lead > 0;
