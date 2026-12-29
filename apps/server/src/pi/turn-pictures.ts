@@ -10,7 +10,7 @@ import {
   type ToolImage,
   type TurnState,
   type TurnSteer,
-  visionModeOf,
+  turnVisionMode,
 } from './turn-state.js';
 
 /** The label before a picture's image: which message, which picture, and how a sheet reads. */
@@ -93,7 +93,7 @@ export class TurnPictures {
     return {
       entityId: runtime.entityId,
       view: turn.sendCtx.view,
-      visionMode: () => visionModeOf(runtime.activeStep),
+      visionMode: () => turnVisionMode(turn, runtime.activeStep),
       attachShownImage: (toolCallId, contentId) => {
         if (!this.autoAttached(runtime, turn).has(contentId)) return false;
         const image = turn.imageCache.get(contentId);
@@ -144,7 +144,7 @@ export class TurnPictures {
 
   /** Content ids whose images go with the turn's user messages for the active step. */
   private autoAttached(runtime: EntityRuntime, turn: TurnState): ReadonlySet<string> {
-    if (visionModeOf(runtime.activeStep) !== 'auto_current_turn') return new Set();
+    if (turnVisionMode(turn, runtime.activeStep) !== 'auto_current_turn') return new Set();
     return new Set(
       this.turnVisible(turn)
         .filter((r) => turn.imageCache.get(r.contentId))

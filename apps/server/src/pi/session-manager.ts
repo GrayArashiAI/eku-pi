@@ -112,6 +112,7 @@ import {
   type TurnState,
   type TurnSteer,
   timeoutMessage,
+  turnVisionMode,
   visionModeOf,
 } from './turn-state.js';
 import { TypingIndicator } from './typing-indicator.js';
@@ -967,6 +968,8 @@ export class EntitySessionManager implements TurnRunner {
       sentMessageIds: [],
       unclearSend: false,
       refusedBy: new Set(),
+      sentPictures: false,
+      refusedPictures: new Set(),
       calledTools: [],
       seenToSeq: input.viewMaxSeq,
       lastStatus: undefined,
@@ -1449,11 +1452,12 @@ export class EntitySessionManager implements TurnRunner {
         if (!turn) return { messages: transformed };
         // The turn's images go into request copies only, so the session file holds text and a
         // later turn sees the descriptions alone.
-        const mode = visionModeOf(active);
-        const messages = injectTurnImages(transformed, {
-          mode,
-          ...(await this.pictures.turnImageBlocks(turn, mode)),
-        });
+        const mode = turnVisionMode(turn, active);
+        const blocks = await this.pictures.turnImageBlocks(turn, mode);
+        turn.sentPictures =
+          mode !== 'disabled' &&
+          [...blocks.userBlocks.values(), ...blocks.toolBlocks.values()].some((b) => b.length > 0);
+        const messages = injectTurnImages(transformed, { mode, ...blocks });
         const note = this.pictures.missesUndescribedPicture(runtime, turn, mode)
           ? withMediaPendingNote(turn.turnNote)
           : turn.turnNote;
@@ -1727,6 +1731,26 @@ export class EntitySessionManager implements TurnRunner {
         { entityId: runtime.entityId, step: stepLabel(active) },
         'the model takes no required tool call; asking without it from now on',
       );
+      return askAgain();
+    }
+    // Whether a model sees pictures is often a guess. Without them she still has their
+    // descriptions, and inspect_media asks the model for pictures.
+    if (turn.sentPictures && classified.category === 'invalid_request') {
+      turn.refusedPictures.add(active);
+      const { modelId } = active.step;
+      this.alerts.record({
+        code: 'MODEL_REFUSED_PICTURE',
+        severity: 'info',
+        source: `provider:${active.provider.id}/${modelId}`,
+        title: `模型 ${modelId} 拒绝了原图，已自动改用文字描述`,
+        detail: {
+          entityId: runtime.entityId,
+          error: classified.message,
+          advice: '模型不能看图时，在「服务与密钥」里把它的「默认看图方式」改成「仅文字描述」',
+        },
+        now: this.clock.now(),
+        countInto: 'any',
+      });
       return askAgain();
     }
     // Recorded even after a send: the row's health does not depend on what the turn already did.

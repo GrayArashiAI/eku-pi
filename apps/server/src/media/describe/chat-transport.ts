@@ -58,11 +58,10 @@ export class ChatDescribeTransport implements DescribeTransport {
     });
     if (message.stopReason === 'error' || message.stopReason === 'aborted') {
       req.signal.throwIfAborted();
-      const reason = message.errorMessage ?? message.stopReason;
-      // OpenRouter answers 404 when no host of the model takes pictures. The address is right, and
-      // the chat goes on using it.
-      if (status === 404 && /image/i.test(reason)) throw new DescribeResponseError(reason);
-      throw Object.assign(new Error(reason), status !== undefined ? { status } : {});
+      throw Object.assign(
+        new Error(message.errorMessage ?? message.stopReason),
+        status !== undefined ? { status } : {},
+      );
     }
     if (message.stopReason !== 'stop') {
       throw new DescribeResponseError(`stop reason ${message.stopReason}`);

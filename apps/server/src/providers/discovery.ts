@@ -113,6 +113,10 @@ const listedModelSchema = z.looseObject({
     .looseObject({ input: z.array(z.string()) })
     .optional()
     .catch(undefined),
+  architecture: z
+    .looseObject({ input_modalities: z.array(z.string()) })
+    .optional()
+    .catch(undefined),
   capabilities: z
     .looseObject({
       vision: z.boolean().optional().catch(undefined),
@@ -136,9 +140,10 @@ const listedModelSchema = z.looseObject({
 function listedModel(row: z.infer<typeof listedModelSchema>): DiscoveredModel {
   const category = LISTED_TYPE_CATEGORY.get(row.type ?? '') ?? classifyModelCategory(row.id);
   const isChat = category === 'llm';
+  const inputs = row.modalities?.input ?? row.architecture?.input_modalities;
   const seesImages =
     row.capabilities?.vision ??
-    row.modalities?.input.some((kind) => kind === 'image' || kind.startsWith('image/'));
+    inputs?.some((kind) => kind === 'image' || kind.startsWith('image/'));
   const reasons =
     row.capabilities?.reasoning === true || /hy4|r1|thinking|glm-5|o1|o3|o4|reason/i.test(row.id);
   const contextWindow = row.context_length ?? row.context_window ?? row.limit?.context;

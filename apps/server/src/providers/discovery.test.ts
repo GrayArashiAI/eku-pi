@@ -113,6 +113,10 @@ describe('discoverProviderModels for an OpenAI-compatible service', () => {
     expect(await only({ id: 'claude-text', capabilities: { vision: false } })).toMatchObject({
       visionMode: 'disabled',
     });
+    // OpenRouter and llama.cpp.
+    expect(await only({ id: 'local', architecture: { input_modalities: ['text'] } })).toMatchObject(
+      { visionMode: 'disabled' },
+    );
   });
 
   it('leaves out a row without an ID and ignores fields of another form', async () => {

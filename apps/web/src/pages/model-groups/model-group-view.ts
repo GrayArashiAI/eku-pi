@@ -20,8 +20,15 @@ export function roleProviders(role: ModelRole, providers: readonly ProviderRow[]
 }
 
 /** The only model there is to pick; '' when the owner has to choose. */
-function onlyModel(models: readonly ProviderModelRow[]): string {
-  return models.length === 1 ? (models[0]?.modelId ?? '') : '';
+function onlyModel(role: ModelRole, provider: ProviderRow): string {
+  const [only, ...others] = roleModels(role, provider);
+  if (!only || others.length > 0 || !fitsUnpicked(role, only)) return '';
+  return only.modelId;
+}
+
+/** Whether a model nobody picked for the role may get it: for pictures its own setting decides. */
+function fitsUnpicked(role: ModelRole, model: ProviderModelRow): boolean {
+  return role !== 'media_describe' || model.visionMode !== 'disabled';
 }
 
 /**
@@ -40,7 +47,7 @@ export function nextRoleStep(
     );
   const provider = usable.find((p) => unused(p).length > 0) ?? usable[0];
   if (!provider) return null;
-  return { providerId: provider.id, modelId: onlyModel(roleModels(role, provider)) };
+  return { providerId: provider.id, modelId: onlyModel(role, provider) };
 }
 
 /** The model a step gets when its service changes: the same one where the new service has it. */
@@ -49,8 +56,8 @@ export function modelAfterProviderChange(
   provider: ProviderRow,
   modelId: string,
 ): string {
-  const models = roleModels(role, provider);
-  return models.some((m) => m.modelId === modelId) ? modelId : onlyModel(models);
+  const has = roleModels(role, provider).some((m) => m.modelId === modelId);
+  return has ? modelId : onlyModel(role, provider);
 }
 
 export interface StepProblem {
@@ -78,10 +85,7 @@ export function stepProblem(
   return null;
 }
 
-/**
- * Whether 主对话 does the work of a role without steps, as it has a model that fits it. Nobody
- * picked that model for pictures, so for those its own setting decides.
- */
+/** Whether 主对话 does the work of a role without steps, as it has a model that can. */
 export function mainStandsIn(
   role: ModelRole,
   { roles }: Pick<ModelGroupRow, 'roles'>,
@@ -91,8 +95,7 @@ export function mainStandsIn(
   return (roles.main ?? []).some((step) => {
     const provider = providers.find((p) => p.id === step.providerId);
     const model = provider?.models.find((m) => m.modelId === step.modelId);
-    if (!provider || !model || !modelFitsRole(role, provider.kind, model)) return false;
-    return role !== 'media_describe' || model.visionMode !== 'disabled';
+    return model && fitsUnpicked(role, model) && stepProblem(role, step, provider) === null;
   });
 }
 

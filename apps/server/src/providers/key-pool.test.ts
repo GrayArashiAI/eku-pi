@@ -113,6 +113,24 @@ describe('classifyProviderError', () => {
     expect(classifyProviderError(new Error('Request timed out')).category).toBe('timeout');
   });
 
+  it('tells a refused picture or model from a service that does not work', () => {
+    for (const [status, message] of [
+      [404, 'No endpoints found that support image input'],
+      [500, 'image input is not supported - hint: you may need to provide the mmproj'],
+      [500, 'Multimodal data provided, but model does not support multimodal requests.'],
+    ] as const) {
+      expect(classifyProviderError(httpError(status, message)).category).toBe('invalid_request');
+    }
+    for (const message of [
+      'The free tier of the model has been exhausted.',
+      'Model access denied.',
+      'Project `p` does not have access to model `gpt-x`',
+    ]) {
+      expect(classifyProviderError(httpError(403, message)).category).toBe('model_denied');
+    }
+    expect(classifyProviderError(httpError(403, 'Access denied.')).category).toBe('auth');
+  });
+
   it('reads the block code of a Decisions API 400 before the message', () => {
     const blocked = (code: string) =>
       Object.assign(httpError(400, 'Input blocked by safety settings'), { code });
@@ -260,6 +278,19 @@ describe('KeyPool.recordFailure', () => {
     expect(h.pool.isInCooldown('prvA')).toBe(true);
     expect(h.alertCodes()).toContain('PROVIDER_AUTH_FAILED');
     expect(h.alerts()[0]).toMatchObject({ title: '服务「prvA」拒绝了访问凭证', count: 1 });
+  });
+
+  it('names a denied model and leaves its service alone', () => {
+    const h = setup();
+    const denied = classifyProviderError(httpError(403, 'Model access denied.'));
+    h.pool.recordFailure(step, denied);
+    h.pool.markSuccess('prvA');
+    h.pool.recordFailure(step, denied);
+    expect(h.pool.isInCooldown('prvA')).toBe(false);
+    expect(h.modelRow('prvA').deprecatedAt).toBeNull();
+    expect(h.alerts()).toMatchObject([
+      { code: 'MODEL_DENIED', title: '服务「prvA」拒绝使用模型 m1', count: 2 },
+    ]);
   });
 
   it('cools down on an exhausted balance and raises its own alert', () => {

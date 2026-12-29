@@ -74,6 +74,10 @@ export interface TurnState {
   unclearSend: boolean;
   /** Services that turned the account down this turn, so their other models would refuse too. */
   refusedBy: Set<string>;
+  /** Whether the last request carried pictures of the turn. */
+  sentPictures: boolean;
+  /** Steps that refused a request with pictures, so the rest of the turn goes without. */
+  refusedPictures: Set<UsableStep>;
   calledTools: string[];
   seenToSeq: number;
   /** HTTP status of the current provider request; reset when a request starts. */
@@ -194,6 +198,11 @@ export function isAssistant(message: AgentMessage): message is AssistantMessage 
 
 export function visionModeOf(step: UsableStep): VisionMode {
   return effectiveVisionMode(step.model, step.step);
+}
+
+/** How the turn's requests on this step carry its pictures. */
+export function turnVisionMode(turn: TurnState, step: UsableStep): VisionMode {
+  return turn.refusedPictures.has(step) ? 'disabled' : visionModeOf(step);
 }
 
 /** Ends both timers for good: an external tool that ends later does not restart the turn timer. */

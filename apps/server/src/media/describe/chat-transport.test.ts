@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type DatabaseHandle, openDatabase } from '../../db/database.js';
 import { providerModels, providers } from '../../db/schema.js';
-import type { ResolvedStep } from '../../providers/key-pool.js';
+import { classifyProviderError, type ResolvedStep } from '../../providers/key-pool.js';
 import { VirtualClock } from '../../util/virtual-clock.js';
 import { ChatDescribeTransport } from './chat-transport.js';
 import { type DescribeRequest, DescribeResponseError } from './types.js';
@@ -173,11 +173,15 @@ describe('ChatDescribeTransport', () => {
     });
   });
 
-  it('takes a 404 about pictures as an unusable answer, so the chat keeps the model', async () => {
-    const h = await setup({ status: 404, error: 'No endpoints found that support image input' });
-    await expect(h.ask()).rejects.toBeInstanceOf(DescribeResponseError);
-    const gone = await setup({ status: 404, error: 'no such model' });
-    await expect(gone.ask()).rejects.toMatchObject({ status: 404 });
+  it('leaves the service to the chat when only the picture is refused', async () => {
+    for (const [status, error] of [
+      [404, 'No endpoints found that support image input'],
+      [500, 'image input is not supported - hint: you may need to provide the mmproj'],
+    ] as const) {
+      const h = await setup({ status, error });
+      const refusal: unknown = await h.ask().catch((err: unknown) => err);
+      expect(classifyProviderError(refusal).category).toBe('invalid_request');
+    }
   });
 
   it('refuses an answer cut off at the output limit', async () => {

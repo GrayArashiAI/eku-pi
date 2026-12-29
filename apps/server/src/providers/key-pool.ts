@@ -64,6 +64,7 @@ export type ProviderErrorCategory =
   | 'endpoint_not_found'
   // Fallback only: the request or the model is at fault, not the credential.
   | 'model_deprecated'
+  | 'model_denied'
   | 'invalid_request'
   | 'context_overflow'
   | 'content_filter'
@@ -140,6 +141,14 @@ export class CallerFailure extends Error {
 // sent ("This model's parameter 'x' is not supported") never retires a working model.
 const MODEL_DEPRECATED_RE =
   /model[_ -]?not[_ -]?found|no such model|unknown model|模型不存在|\bmodels?(?:\/\S+|\s+\S+)?\s+(?:(?:is|was|has been)\s+)?(?:not found|(?:does )?not exist|no longer (?:available|supported)|deprecated|decommissioned|retired)/i;
+// A 403 about one model, while the service's other models go on answering: 阿里云百炼 gives every
+// model a free quota of its own and lets the owner stop there, and access can be granted by model.
+const MODEL_DENIED_RE =
+  /free tier of the model|model access denied|access denied by api-key restrictions|not have access to model/i;
+// The model or its host takes no pictures, which some services answer with a 404 or a 500:
+// OpenRouter "No endpoints found that support image input", llama.cpp "image input is not
+// supported", Ollama "model does not support multimodal requests".
+const PICTURE_REFUSED_RE = /image input|multimodal/i;
 // Some services reject a bad key without 401/403: Gemini answers 400 API_KEY_INVALID.
 const INVALID_CREDENTIAL_RE =
   /api[_ ]?key[_ ](?:not[_ ]valid|invalid|expired)|invalid[_ ]api[_ ]?key|incorrect api key/i;
@@ -194,6 +203,7 @@ export function classifyProviderError(
       return { ...base, category: 'invalid_request' };
     }
   }
+  if (status === 403 && MODEL_DENIED_RE.test(message)) return { ...base, category: 'model_denied' };
   if (status === 401 || status === 403 || INVALID_CREDENTIAL_RE.test(message)) {
     return { ...base, category: 'auth' };
   }
@@ -205,6 +215,9 @@ export function classifyProviderError(
   const serverError = status !== undefined && status >= 500;
   if (!serverError && MODEL_DEPRECATED_RE.test(message)) {
     return { ...base, category: 'model_deprecated' };
+  }
+  if ((serverError || status === 404) && PICTURE_REFUSED_RE.test(message)) {
+    return { ...base, category: 'invalid_request' };
   }
   if (status === 404) return { ...base, category: 'endpoint_not_found' };
   if (hints?.assistant && isContextOverflow(hints.assistant, hints.contextWindow)) {
@@ -273,7 +286,8 @@ export class KeyPool {
    * Applies the cooldown table: only COOLDOWN_CATEGORIES cool the row down (never with
    * `cooldown: false`), a deprecation marks the model instead, and the categories the owner has
    * to fix by hand raise an alert, once per provider and category until markSuccess. The other
-   * cooldowns share one notice per provider and day, which counts them.
+   * cooldowns share one notice per provider and day, which counts them, and a denied model has
+   * one of its own.
    */
   recordFailure(
     step: { providerId: string; modelId: string },
@@ -322,6 +336,22 @@ export class KeyPool {
         .from(providers)
         .where(eq(providers.id, step.providerId))
         .get()?.name ?? step.providerId;
+    if (classified.category === 'model_denied') {
+      this.alerts.record({
+        code: 'MODEL_DENIED',
+        severity: 'warn',
+        source: `provider:${step.providerId}/${step.modelId}`,
+        title: `服务「${name}」拒绝使用模型 ${step.modelId}`,
+        detail: {
+          ...detail,
+          advice:
+            '可能是这个模型的免费额度用完了，或者没有它的使用权限；同一服务的其他模型不受影响',
+        },
+        now,
+        countInto: 'any',
+      });
+      return;
+    }
     const passing = PASSING_FAILURES[classified.category];
     if (passing !== undefined && options.cooldown) {
       this.alerts.record({

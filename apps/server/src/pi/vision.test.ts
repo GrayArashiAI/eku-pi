@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Message } from '@earendil-works/pi-ai';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { entities, mediaItems } from '../db/schema.js';
+import { alerts, entities, mediaItems } from '../db/schema.js';
 import { withMediaPendingNote } from '../gateway/turn-input.js';
 import type { SteerInput } from '../gateway/types.js';
 import type { CapturedLLMRequest, FakeLLMResponsePlan } from '../test-harness/fake-llm.js';
@@ -314,6 +314,64 @@ describe('vision', () => {
       `已附上 ${id8(older)} 的原图。`,
       NO_VISION_TOOL_NOTE,
     ]);
+  });
+
+  it('goes on without the pictures on a step that refuses them, asking the describer', async () => {
+    let still = '';
+    const h = setup({
+      providers: [
+        {
+          id: 'prvA',
+          visionMode: 'on_demand',
+          script: [
+            () => inspectCall(still, 'call_1'),
+            { status: 500, errorMessage: 'image input is not supported' },
+            () => inspectCall(still, 'call_2'),
+            sendCall('是只猫'),
+          ],
+        },
+        { id: 'prvB', script: [] },
+      ],
+      main: ['prvA', 'prvB'],
+      mediaDir: tempDir('eku-pi-media-'),
+      askAnswer: () => ({ ok: true, answer: '一只猫' }),
+    });
+    still = await h.storePicture(await noiseImage(5), 'image');
+    const result = await h.manager.runTurn(h.turnInput('看这张', { media: [still] }));
+    expect(h.snapshot(result.snapshotId)).toMatchObject({
+      outcome: 'completed',
+      providerId: 'prvA',
+    });
+
+    const [, refused, again, last] = h.requests('prvA');
+    expect([refused, again, last].map(imageCount)).toEqual([1, 0, 0]);
+    expect(shape(toolResult(again, 'call_1')).at(-1)).toBe(NO_VISION_TOOL_NOTE);
+    expect(shape(toolResult(last, 'call_2'))).toEqual([`${id8(still)}：一只猫`]);
+    // The service answers everything else, so it is neither blamed nor left.
+    expect(h.keyPool.isInCooldown('prvA')).toBe(false);
+    expect(
+      h.handle.db.select().from(alerts).where(eq(alerts.source, 'provider:prvA/m1')).all(),
+    ).toMatchObject([{ code: 'MODEL_REFUSED_PICTURE', severity: 'info' }]);
+  });
+
+  it('falls back when the step refuses the request without pictures too', async () => {
+    const refusal = { status: 400, errorMessage: '400: bad request' };
+    const h = setup({
+      providers: [
+        { id: 'prvA', visionMode: 'auto_current_turn', script: [refusal, refusal] },
+        { id: 'prvB', visionMode: 'auto_current_turn', script: [sendCall('看到了')] },
+      ],
+      main: ['prvA', 'prvB'],
+      mediaDir: tempDir('eku-pi-media-'),
+    });
+    const still = await h.storePicture(await noiseImage(6), 'image');
+    const input = h.turnInput('看这张', { media: [still], visible: true });
+    expect(h.snapshot((await h.manager.runTurn(input)).snapshotId)).toMatchObject({
+      outcome: 'completed',
+      providerId: 'prvB',
+    });
+    expect(h.requests('prvA').map(imageCount)).toEqual([1, 0]);
+    expect(h.requests('prvB').map(imageCount)).toEqual([1]);
   });
 
   it('gives a fallback step the picture an earlier step found in its user message', async () => {

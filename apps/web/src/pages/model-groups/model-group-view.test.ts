@@ -106,6 +106,16 @@ describe('the choices of a role', () => {
     expect(nextRoleStep('transcribe', all, [])).toBeNull();
   });
 
+  it('fills in no model for pictures that is marked as not seeing them', () => {
+    const blind = provider('blind', 'openai_compat', [{ modelId: 'text', category: 'llm' }]);
+    const seeing = provider('seeing', 'openai_compat', [
+      { modelId: 'eyes', category: 'llm', visionMode: 'on_demand' },
+    ]);
+    const filled = (p: ProviderRow) => nextRoleStep('media_describe', [p], [])?.modelId;
+    expect([filled(blind), filled(seeing)]).toEqual(['', 'eyes']);
+    expect(nextRoleStep('main', [blind], [])?.modelId).toBe('text');
+  });
+
   it('keeps the model on a service change when the new service has it', () => {
     expect(modelAfterProviderChange('decision', paid, 'gemini-decision-2')).toBe(
       'gemini-decision-2',
@@ -140,6 +150,8 @@ describe('mainStandsIn', () => {
     expect(mainStandsIn('compaction_summary', main('z-chat'), all)).toBe(true);
     expect(mainStandsIn('compaction_summary', main('gone'), all)).toBe(false);
     expect(mainStandsIn('compaction_summary', { roles: {} }, all)).toBe(false);
+    const off = [{ ...openai, enabled: false }];
+    expect(mainStandsIn('media_describe', main('a-chat'), off)).toBe(false);
   });
 
   it('leaves a role with steps alone', () => {
