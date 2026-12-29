@@ -83,7 +83,7 @@ describe('the choices of a role', () => {
   it('offers only models the role can use, by ID', () => {
     expect(ids(roleModels('main', openai))).toEqual(['a-chat', 'z-chat']);
     expect(ids(roleModels('decision', openai))).toEqual(['jev-1.16']);
-    expect(ids(roleModels('media_describe', google))).toEqual(['gemini-eyes']);
+    expect(ids(roleModels('media_describe', google))).toEqual(['gemini-eyes', 'gemini-text']);
     expect(ids(roleModels('web_search', tavily))).toEqual(['tavily-search']);
   });
 
@@ -134,7 +134,7 @@ describe('stepProblem', () => {
 describe('mainStandsIn', () => {
   const main = (modelId: string) => ({ roles: { main: [{ providerId: 'open', modelId }] } });
 
-  it('needs a main model that fits the role', () => {
+  it('needs a main model that fits the role, and for pictures one that sees them', () => {
     expect(mainStandsIn('media_describe', main('a-chat'), all)).toBe(true);
     expect(mainStandsIn('media_describe', main('z-chat'), all)).toBe(false);
     expect(mainStandsIn('compaction_summary', main('z-chat'), all)).toBe(true);

@@ -91,8 +91,8 @@ describe('discoverProviderModels for an OpenAI-compatible service', () => {
   });
 
   it('goes by the name when a row states no kind it knows', async () => {
-    expect(await only({ id: 'gpt-4o', object: 'model' })).toMatchObject({
-      displayName: 'gpt-4o',
+    expect(await only({ id: 'qwen-vl-max', object: 'model' })).toMatchObject({
+      displayName: 'qwen-vl-max',
       category: 'llm',
       visionMode: 'on_demand',
       contextWindow: 128_000,
@@ -110,6 +110,9 @@ describe('discoverProviderModels for an OpenAI-compatible service', () => {
         capabilities: { vision: true, reasoning: true },
       }),
     ).toMatchObject({ visionMode: 'on_demand', supportsThinking: true, contextWindow: 200_000 });
+    expect(await only({ id: 'claude-text', capabilities: { vision: false } })).toMatchObject({
+      visionMode: 'disabled',
+    });
   });
 
   it('leaves out a row without an ID and ignores fields of another form', async () => {

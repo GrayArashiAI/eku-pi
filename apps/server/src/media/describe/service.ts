@@ -22,7 +22,6 @@ import {
   messages,
 } from '../../db/schema.js';
 import type { DescriptionWaiter } from '../../judgment/media.js';
-import { effectiveVisionMode } from '../../pi/provider-registration.js';
 import {
   CallerFailure,
   classifyProviderError,
@@ -1168,11 +1167,9 @@ export class MediaDescriptionService {
       resolved: this.opts.keyPool.resolveSteps(steps),
       now: this.opts.clock.now(),
       alerted: this.alerted,
+      // The owner picked it for pictures, whatever its row says about them.
       accepts: (row, step) =>
-        this.transportFor(step.provider.kind, row.category) !== undefined &&
-        effectiveVisionMode(row, step.step) !== 'disabled'
-          ? null
-          : 'not_media_capable',
+        this.transportFor(step.provider.kind, row.category) ? null : 'not_media_capable',
     });
     const first = usable[0];
     if (first === undefined) return null;

@@ -239,7 +239,10 @@ describe('the main model without a model for pictures', () => {
   });
 
   it('stands in for listed models none of which can be used', async () => {
-    const { d, chat } = setup({ main: [describeStep('oa')], media_describe: [describeStep('gn')] });
+    const { d, chat } = setup({
+      main: [describeStep('oa')],
+      media_describe: [{ providerId: 'ga', modelId: 'gone' }],
+    });
     await received(d, await noiseImage(1), 'image');
     expect(chat.calls.map((c) => c.step)).toEqual([OA]);
   });

@@ -356,9 +356,9 @@ describe('MediaDescriptionService owner descriptions and reuse', () => {
 });
 
 describe('MediaDescriptionService chain', () => {
-  it('skips steps that cannot see, alerting once for each across jobs', async () => {
+  it('skips steps it cannot ask, alerting once for each across jobs', async () => {
     const d = setup();
-    d.useSteps([describeStep('oa'), describeStep('gn'), describeStep('ga')]);
+    d.useSteps([describeStep('oa'), describeStep('ga')]);
     const pics = new Pictures(d);
     const ids: string[] = [];
     for (let i = 1; i <= 3; i += 1) {
@@ -376,33 +376,25 @@ describe('MediaDescriptionService chain', () => {
         modelId: 'gemini-describe',
         reason: 'not_media_capable',
       },
-      {
-        role: 'media_describe',
-        providerId: 'gn',
-        modelId: 'gemini-describe',
-        reason: 'not_media_capable',
-      },
     ]);
     for (const id of ids) {
       expect(JSON.parse(d.items.get(id)?.describeHeadsJson ?? '')).toEqual([HEAD_GA]);
     }
   });
 
-  it('takes a step whose own vision mode is disabled as one that cannot see', async () => {
+  it('asks the model picked for pictures even when its row says that it sees none', async () => {
     const d = setup();
-    d.useSteps([describeStep('ga', { visionMode: 'disabled' }), describeStep('gb')]);
+    d.useSteps([describeStep('gn')]);
     const p = await d.storeMedia(await noiseImage(1), 'image');
     d.receive([p]);
     await d.settle();
 
-    expect(d.transport.calls.map((c) => c.step)).toEqual([GB]);
-    expect(d.items.get(p)?.describedStep).toBe(HEAD_GB);
-    expect(alertsOf(d, 'MODEL_STEP_UNUSABLE').map((a) => JSON.parse(a.detailJson))).toMatchObject([
-      { providerId: 'ga', reason: 'not_media_capable' },
-    ]);
+    expect(d.transport.calls.map((c) => c.step)).toEqual([stepKey('gn')]);
+    expect(d.items.get(p)?.describeStatus).toBe('ok');
+    expect(alertsOf(d, 'MODEL_STEP_UNUSABLE')).toEqual([]);
   });
 
-  it('describes nothing when no step can see, without an alert for the empty chain', async () => {
+  it('describes nothing when there is no step, without an alert for the empty chain', async () => {
     const d = setup();
     d.useSteps([]);
     const p = await d.storeMedia(await noiseImage(1), 'image');

@@ -78,7 +78,10 @@ export function stepProblem(
   return null;
 }
 
-/** Whether 主对话 does the work of a role without steps, as it has a model that fits it. */
+/**
+ * Whether 主对话 does the work of a role without steps, as it has a model that fits it. Nobody
+ * picked that model for pictures, so for those its own setting decides.
+ */
 export function mainStandsIn(
   role: ModelRole,
   { roles }: Pick<ModelGroupRow, 'roles'>,
@@ -88,7 +91,8 @@ export function mainStandsIn(
   return (roles.main ?? []).some((step) => {
     const provider = providers.find((p) => p.id === step.providerId);
     const model = provider?.models.find((m) => m.modelId === step.modelId);
-    return provider && model && modelFitsRole(role, provider.kind, model);
+    if (!provider || !model || !modelFitsRole(role, provider.kind, model)) return false;
+    return role !== 'media_describe' || model.visionMode !== 'disabled';
   });
 }
 

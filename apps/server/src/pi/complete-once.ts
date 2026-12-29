@@ -41,8 +41,11 @@ export async function completeOnce(
     onStatus: (status: number) => void;
   },
 ): Promise<AssistantMessage> {
-  const model = modelRuntime.getModel(step.provider.id, step.step.modelId);
-  if (!model) throw new Error(`Model ${stepLabel(step)} is not registered in pi`);
+  const registered = modelRuntime.getModel(step.provider.id, step.step.modelId);
+  if (!registered) throw new Error(`Model ${stepLabel(step)} is not registered in pi`);
+  // pi replaces the pictures with a note for a model registered without them, and its answer would
+  // be made up.
+  const model = { ...registered, input: ['text' as const, 'image' as const] };
   const level = clampThinkingLevel(model, req.thinkingLevel);
   return modelRuntime.completeSimple(
     model,

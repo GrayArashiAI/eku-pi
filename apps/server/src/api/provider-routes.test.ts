@@ -172,7 +172,7 @@ describe('providers and models', () => {
       .from(providerModels)
       .where(eq(providerModels.id, small.body.id))
       .get();
-    expect(row?.maxOutputTokens).toBe(8000);
+    expect(row).toMatchObject({ maxOutputTokens: 8000, visionMode: 'on_demand' });
 
     const patch = (body: Record<string, unknown>) =>
       h.request(`/api/models/${small.body.id}`, 'PATCH', body);

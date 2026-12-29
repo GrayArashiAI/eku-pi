@@ -1,4 +1,4 @@
-import type { ModelCategory, ModelRole, ProviderKind, VisionMode } from './domain.js';
+import type { ModelCategory, ModelRole, ProviderKind } from './domain.js';
 
 /** A service that does nothing but search, as the service kind of its own that it is. */
 export interface SearchService {
@@ -47,10 +47,12 @@ export function searchModelId(kind: ProviderKind): string | null {
 export interface RoleModel {
   modelId: string;
   category: ModelCategory;
-  visionMode: VisionMode;
 }
 
-/** Whether a model of a service of this kind can be asked for a model group role. */
+/**
+ * Whether a model of a service of this kind can be asked for a model group role. Whether it sees
+ * pictures is often only a guess, so for media_describe that is left to the owner who picks it.
+ */
 export function modelFitsRole(role: ModelRole, kind: ProviderKind, model: RoleModel): boolean {
   switch (role) {
     case 'main':
@@ -59,11 +61,7 @@ export function modelFitsRole(role: ModelRole, kind: ProviderKind, model: RoleMo
     case 'compaction_summary':
       return model.category === 'llm';
     case 'media_describe':
-      return (
-        (kind === 'google' || kind === 'openai_compat') &&
-        model.category === 'llm' &&
-        model.visionMode !== 'disabled'
-      );
+      return (kind === 'google' || kind === 'openai_compat') && model.category === 'llm';
     case 'decision':
       return (
         (kind === 'google' || kind === 'openai_compat' || kind === 'typesafe') &&

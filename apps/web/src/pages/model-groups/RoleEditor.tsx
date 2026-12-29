@@ -132,8 +132,7 @@ export function RoleEditor({
 
       {!available && !providersLoading && (
         <p className="text-[13px] text-[var(--color-graphite)]">
-          现有服务里没有能用于{role.label}的模型。
-          {role.noModelHint ?? '可以先同步模型，或到「服务与密钥」添加服务。'}
+          现有服务里没有能用于{role.label}的模型。可以先同步模型，或到「服务与密钥」添加服务。
         </p>
       )}
 

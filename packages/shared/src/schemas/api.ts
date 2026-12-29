@@ -173,7 +173,8 @@ export const createProviderModelSchema = z.strictObject({
   modelId: z.string().min(1).max(160),
   displayName: z.string().min(1).max(160).optional(),
   category: modelCategorySchema.default('llm'),
-  visionMode: visionModeSchema.default('disabled'),
+  // Absent: a chat model is taken for one that sees pictures.
+  visionMode: visionModeSchema.optional(),
   supportsThinking: z.boolean().default(false),
   // 0 is allowed because search, decision and transcribe rows have no context window.
   contextWindow: z.number().int().min(0).max(MAX_CONTEXT_WINDOW).default(128_000),

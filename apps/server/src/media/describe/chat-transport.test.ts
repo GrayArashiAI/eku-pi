@@ -148,6 +148,15 @@ describe('ChatDescribeTransport', () => {
     ]);
   });
 
+  it('sends the picture to a model whose row says that it sees none', async () => {
+    const h = await setup({ text: 'ok' }, { visionMode: 'disabled' });
+    await h.ask();
+    expect(h.seen[0]?.body.messages[0].content).toMatchObject([
+      { type: 'image_url' },
+      { type: 'text' },
+    ]);
+  });
+
   it('thinks as much as the step says, and little when it says nothing', async () => {
     const h = await setup({ text: 'ok' });
     await h.ask();

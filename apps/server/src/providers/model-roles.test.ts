@@ -57,23 +57,14 @@ describe('modelFitsRole', () => {
   it.each(TRANSPORTS)('accepts for %s what its transports accept', (role, transports) => {
     const accepted = STEPS.filter((s) => transports.some((t) => t.accepts(s)));
     expect(accepted.length).toBeGreaterThan(0);
-    expect(
-      STEPS.filter((s) => modelFitsRole(role, s.providerKind, { ...s, visionMode: 'on_demand' })),
-    ).toEqual(accepted);
-  });
-
-  it('needs a model that sees for describing pictures', () => {
-    const model = { modelId: 'gemini', category: 'llm' } as const;
-    expect(modelFitsRole('media_describe', 'google', { ...model, visionMode: 'disabled' })).toBe(
-      false,
-    );
+    expect(STEPS.filter((s) => modelFitsRole(role, s.providerKind, s))).toEqual(accepted);
   });
 
   it('takes chat models only for the roles that write text', () => {
     for (const role of ['main', 'memory_extract', 'memory_recall', 'compaction_summary'] as const) {
       expect(
         modelCategorySchema.options.filter((category) =>
-          modelFitsRole(role, 'openai_compat', { modelId: 'm', category, visionMode: 'disabled' }),
+          modelFitsRole(role, 'openai_compat', { modelId: 'm', category }),
         ),
       ).toEqual(['llm']);
     }

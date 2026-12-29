@@ -249,7 +249,7 @@ export function registerProviderRoutes(app: Hono, deps: ProviderRouteDeps): void
         modelId: body.modelId,
         displayName: body.displayName ?? body.modelId,
         category: body.category,
-        visionMode: body.visionMode,
+        visionMode: body.visionMode ?? (body.category === 'llm' ? 'on_demand' : 'disabled'),
         supportsThinking: body.supportsThinking,
         contextWindow: body.contextWindow,
         maxOutputTokens,

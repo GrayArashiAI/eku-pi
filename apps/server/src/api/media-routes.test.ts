@@ -399,7 +399,7 @@ describe('media library list', () => {
     });
     expect(usage.pinnedBytes).toBeGreaterThan(0);
 
-    // A Google model that can see, in the chat's model group.
+    // A model for pictures in the chat's model group.
     s.h.handle.db
       .insert(providers)
       .values({
@@ -436,13 +436,6 @@ describe('media library list', () => {
     expect((await summary()).describeConfiguredEntities).toBe(0);
     env.KEY_GG = 'key';
     expect((await summary()).describeConfiguredEntities).toBe(1);
-    // A model the owner set not to see images is not a describer.
-    s.h.handle.db
-      .update(providerModels)
-      .set({ visionMode: 'disabled' })
-      .where(eq(providerModels.id, 'pm_gg'))
-      .run();
-    expect((await summary()).describeConfiguredEntities).toBe(0);
   });
 });
 

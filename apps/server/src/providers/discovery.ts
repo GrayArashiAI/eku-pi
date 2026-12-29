@@ -129,7 +129,10 @@ const listedModelSchema = z.looseObject({
   cost: listedCostSchema.optional().catch(undefined),
 });
 
-/** What an OpenAI-compatible list says about a model; its name decides what the row leaves out. */
+/**
+ * What an OpenAI-compatible list says about a model. Its name decides what the row leaves out,
+ * except whether it sees pictures: most chat models do.
+ */
 function listedModel(row: z.infer<typeof listedModelSchema>): DiscoveredModel {
   const category = LISTED_TYPE_CATEGORY.get(row.type ?? '') ?? classifyModelCategory(row.id);
   const isChat = category === 'llm';
@@ -143,7 +146,7 @@ function listedModel(row: z.infer<typeof listedModelSchema>): DiscoveredModel {
     modelId: row.id,
     displayName: row.name ?? row.id,
     category,
-    visionMode: isChat && seesImages ? 'on_demand' : guessVisionMode(row.id, category),
+    visionMode: isChat && (seesImages ?? true) ? 'on_demand' : 'disabled',
     supportsThinking: isChat && reasons,
     contextWindow: contextWindow ?? 128_000,
     ...(row.cost ? { pricing: row.cost } : {}),
@@ -153,15 +156,6 @@ function listedModel(row: z.infer<typeof listedModelSchema>): DiscoveredModel {
       contextWindow,
     }),
   };
-}
-
-function guessVisionMode(modelId: string, category: ModelCategory): VisionMode {
-  if (category !== 'llm') return 'disabled';
-  const lower = modelId.toLowerCase();
-  if (lower.includes('gemini') || lower.includes('gpt-4o') || lower.includes('claude')) {
-    return 'on_demand';
-  }
-  return 'disabled';
 }
 
 /** A search, which has no context window and sees no pictures. */
@@ -239,7 +233,7 @@ export async function discoverProviderModels(input: DiscoveryInput): Promise<Dis
         modelId,
         displayName: m.displayName ?? modelId,
         category,
-        visionMode: guessVisionMode(modelId, category),
+        visionMode: category === 'llm' ? 'on_demand' : 'disabled',
         supportsThinking:
           category === 'llm' &&
           (Boolean(m.thinking) || lower.includes('gemini-3') || lower.includes('gemini-4')),
