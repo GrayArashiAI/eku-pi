@@ -14,7 +14,7 @@ import { exportStickerPack, importStickerPack } from '../transfer/sticker-pack.j
 import type { UploadStore } from '../uploads/upload-store.js';
 import type { Clock } from '../util/clock.js';
 import { HttpError } from '../util/http-error.js';
-import { readJson, readSizedBody } from './http.js';
+import { attachment, readJson, readSizedBody } from './http.js';
 
 export interface TransferRouteDeps {
   handle: DatabaseHandle;
@@ -27,18 +27,6 @@ export interface TransferRouteDeps {
 }
 
 const importStickerPackSchema = z.strictObject({ uploadId: z.string() });
-
-/**
- * A download named `{name}{ext}`, with `fallback` for clients that read only the ASCII name.
- * encodeURIComponent leaves ' ( ) * as they are, which the RFC 5987 value form does not allow.
- */
-function attachment(fallback: string, name: string, ext: string): string {
-  const encoded = encodeURIComponent(`${name}${ext}`).replace(
-    /['()*]/g,
-    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
-}
 
 function parseJsonBody(bytes: Buffer): unknown {
   try {
@@ -60,7 +48,7 @@ export function registerTransferRoutes(app: Hono, deps: TransferRouteDeps): void
     return new Response(jsonFileText(exportPersona(row)), {
       headers: {
         'content-type': 'application/json; charset=utf-8',
-        'content-disposition': attachment('persona.json', row.name, '.json'),
+        'content-disposition': attachment('persona.json', `${row.name}.json`),
       },
     });
   });
@@ -99,7 +87,7 @@ export function registerTransferRoutes(app: Hono, deps: TransferRouteDeps): void
     return new Response(exported.zip, {
       headers: {
         'content-type': 'application/zip',
-        'content-disposition': attachment('sticker-pack.zip', exported.name, '.zip'),
+        'content-disposition': attachment('sticker-pack.zip', `${exported.name}.zip`),
       },
     });
   });

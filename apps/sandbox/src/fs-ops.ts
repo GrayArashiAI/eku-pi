@@ -95,11 +95,11 @@ function toWorkspaceRelative(entityId: string, requestedPath: string): string {
   } else {
     relative = noDrive;
   }
-  const normalized = path.posix.normalize(`./${relative}`);
+  const normalized = path.posix.normalize(`./${relative}`).replace(/\/+$/, '');
   if (normalized === '..' || normalized.startsWith('../')) {
     throw new SandboxSecurityError(`path escapes the workspace: ${requestedPath}`);
   }
-  return normalized === '.' ? '' : normalized.replace(/\/+$/, '');
+  return normalized === '.' ? '' : normalized;
 }
 
 /**
@@ -319,12 +319,43 @@ export async function sandboxList(
   const target = resolveJailedDirectory(workspacesRoot, entityId, requestedPath);
   const found = await fsp.readdir(target, { withFileTypes: true });
   found.sort((a, b) => (a.name < b.name ? -1 : 1));
+  const entries = found.slice(0, MAX_LISTED_ENTRIES).map(async (entry) => {
+    // A directory without the x bit gives its names, but nothing about them.
+    const stat = await fsp.lstat(path.join(target, entry.name)).catch(() => null);
+    return {
+      name: entry.name,
+      isDirectory: entry.isDirectory(),
+      byteLength: stat?.isFile() ? stat.size : null,
+      modifiedAt: stat ? Math.trunc(stat.mtimeMs) : null,
+    };
+  });
   return {
-    entries: found
-      .slice(0, MAX_LISTED_ENTRIES)
-      .map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory() })),
+    entries: await Promise.all(entries),
     more: Math.max(0, found.length - MAX_LISTED_ENTRIES),
   };
+}
+
+/**
+ * Deletes a file, or a directory with everything in it. Only the directory it is in is resolved,
+ * so a symlink is deleted itself, never what it points to.
+ */
+export async function sandboxRemove(
+  workspacesRoot: string,
+  entityId: string,
+  requestedPath: string,
+  usage: WorkspaceUsage | undefined,
+): Promise<{ ok: true }> {
+  const relative = toWorkspaceRelative(entityId, requestedPath);
+  if (relative === '') {
+    throw new SandboxRequestError('the workspace itself cannot be deleted', 400);
+  }
+  const parent = resolveJailedDirectory(workspacesRoot, entityId, path.posix.dirname(relative));
+  try {
+    await fsp.rm(path.join(parent, path.posix.basename(relative)), { recursive: true });
+  } finally {
+    usage?.invalidate(entityId);
+  }
+  return { ok: true };
 }
 
 export async function sandboxMkdir(

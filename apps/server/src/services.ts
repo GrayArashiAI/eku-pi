@@ -56,6 +56,7 @@ import { ChatCompactionHandler } from './pi/compaction.js';
 import { invalidateProvider } from './pi/invalidate-provider.js';
 import { OneShotLlm } from './pi/one-shot.js';
 import { createSandboxClientFactory, SandboxHealthMonitor } from './pi/sandbox-ops.js';
+import type { WorkspaceFilesFactory } from './pi/sandbox-types.js';
 import { EntitySessionManager, type EntitySessionManagerOptions } from './pi/session-manager.js';
 import { ProviderCatalog } from './providers/catalog.js';
 import { ModelGroupDecisionClient } from './providers/decision/client.js';
@@ -157,6 +158,7 @@ export interface CoreServices {
   decisionClient: DecisionClient;
   judgment: JudgmentEngine;
   sandboxHealth: SandboxHealthMonitor;
+  openWorkspace: WorkspaceFilesFactory;
   memory: MemoryService;
   sessionManager: EntitySessionManager;
   catalog: ProviderCatalog;
@@ -796,6 +798,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     decisionClient,
     judgment,
     sandboxHealth,
+    openWorkspace: sandboxClientFactory,
     memory,
     sessionManager,
     catalog,

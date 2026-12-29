@@ -18,6 +18,7 @@ import {
   sandboxListResponseSchema,
   sandboxMkdirResponseSchema,
   sandboxReadResponseSchema,
+  sandboxRemoveResponseSchema,
   sandboxWriteResponseSchema,
 } from '@eku-pi/shared';
 import type { z } from 'zod';
@@ -29,6 +30,8 @@ import type {
   SandboxClient,
   SandboxClientFactory,
   SandboxHealth,
+  WorkspaceFiles,
+  WorkspaceFilesFactory,
 } from './sandbox-types.js';
 
 export interface SandboxRpcClientOptions {
@@ -39,11 +42,18 @@ export interface SandboxRpcClientOptions {
   bashLimits: SandboxBashLimits;
 }
 
+/** The sandbox gave no answer at all. */
+export class SandboxUnreachableError extends Error {
+  override name = 'SandboxUnreachableError';
+}
+
 /** Thrown for a non-2xx sandbox response; `code` follows Node's fs errors where one fits. */
 export class SandboxRpcError extends Error {
   constructor(
     message: string,
     readonly code: string | undefined,
+    /** The HTTP status of the sandbox's answer; null when it says so in an answer of 200. */
+    readonly status: number | null,
   ) {
     super(message);
     this.name = 'SandboxRpcError';
@@ -65,7 +75,7 @@ function abortedError(): Error {
 }
 
 /** Runs pi's file tools and bash inside the sandbox daemon of one entity. */
-export class SandboxRpcClient implements SandboxClient {
+export class SandboxRpcClient implements SandboxClient, WorkspaceFiles {
   private readonly fetchFn: FetchLike;
   private readonly baseUrl: string;
 
@@ -93,7 +103,7 @@ export class SandboxRpcClient implements SandboxClient {
       });
     } catch (err) {
       if (signal?.aborted) throw abortedError();
-      throw new Error(`sandbox request ${endpoint} failed: ${errorText(err)}`);
+      throw new SandboxUnreachableError(`sandbox request ${endpoint} failed: ${errorText(err)}`);
     }
     if (!res.ok) throw await this.errorFrom(endpoint, res);
     return responseSchema.parse(await res.json());
@@ -112,10 +122,11 @@ export class SandboxRpcClient implements SandboxClient {
       return new SandboxRpcError(
         `命令隔离不可用：${parsed?.reason ?? parsed?.error ?? '未知原因'}`,
         undefined,
+        res.status,
       );
     }
     const message = parsed?.error ?? `sandbox ${endpoint} failed with HTTP ${res.status}`;
-    return new SandboxRpcError(message, STATUS_CODES[res.status]);
+    return new SandboxRpcError(message, STATUS_CODES[res.status], res.status);
   }
 
   private async fetchFile(
@@ -133,22 +144,45 @@ export class SandboxRpcClient implements SandboxClient {
     return (await this.fetchFile(absolutePath)).data;
   }
 
-  private async isDirectory(absolutePath: string): Promise<boolean> {
+  async putFile(path: string, bytes: Buffer): Promise<void> {
+    await this.post(
+      '/rpc/write',
+      { entityId: this.opts.entityId, path, data: bytes.toString('base64'), encoding: 'base64' },
+      sandboxWriteResponseSchema,
+    );
+  }
+
+  async stat(path: string): Promise<{ isDirectory: boolean } | null> {
     const res = await this.post(
       '/rpc/access',
-      { entityId: this.opts.entityId, path: absolutePath, mode: 'exists' },
+      { entityId: this.opts.entityId, path, mode: 'exists' },
       sandboxAccessResponseSchema,
     );
-    return res.isDirectory === true;
+    return res.ok ? { isDirectory: res.isDirectory === true } : null;
+  }
+
+  list(path: string): Promise<SandboxListResponse> {
+    return this.post(
+      '/rpc/list',
+      { entityId: this.opts.entityId, path },
+      sandboxListResponseSchema,
+    );
+  }
+
+  async remove(path: string): Promise<void> {
+    await this.post(
+      '/rpc/remove',
+      { entityId: this.opts.entityId, path },
+      sandboxRemoveResponseSchema,
+    );
+  }
+
+  private async isDirectory(absolutePath: string): Promise<boolean> {
+    return (await this.stat(absolutePath))?.isDirectory === true;
   }
 
   private async listDirectory(absolutePath: string): Promise<Buffer> {
-    const res = await this.post(
-      '/rpc/list',
-      { entityId: this.opts.entityId, path: absolutePath },
-      sandboxListResponseSchema,
-    );
-    return Buffer.from(listingText(res), 'utf8');
+    return Buffer.from(listingText(await this.list(absolutePath)), 'utf8');
   }
 
   private async access(absolutePath: string, mode: 'read' | 'write'): Promise<void> {
@@ -161,6 +195,7 @@ export class SandboxRpcClient implements SandboxClient {
       throw new SandboxRpcError(
         mode === 'read' ? `cannot read ${absolutePath}` : `cannot write ${absolutePath}`,
         'ENOENT',
+        null,
       );
     }
   }
@@ -273,7 +308,7 @@ export function createSandboxClientFactory(opts: {
   authToken: string;
   fetchImpl?: FetchLike;
   bashLimits: SandboxBashLimits;
-}): SandboxClientFactory {
+}): SandboxClientFactory & WorkspaceFilesFactory {
   return ({ entityId }) =>
     new SandboxRpcClient({
       baseUrl: opts.baseUrl,

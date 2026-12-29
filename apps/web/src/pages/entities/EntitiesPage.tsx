@@ -23,11 +23,14 @@ import type { NavKey } from '../../nav.js';
 import { ConnectForm } from './ConnectForm.js';
 import { EntityEditor } from './EntityEditor.js';
 import { chatKind, RESET_CONFIRM_TEXT } from './entity-view.js';
+import { WorkspacePanel } from './WorkspacePanel.js';
 
 const AT_ONLY_HELP =
   'QQ 只把 @ 机器人的消息发过来。群主在手机 QQ 的机器人设置里打开「获取群内全部消息」后，这里会自动更新。';
 
 const ENABLED_HELP = '停用后不再判断和回复，消息照常记录。';
+
+type SheetContent = 'new' | { id: string; show: 'form' | 'files' };
 
 type Notice = { tone: 'success' | 'destructive'; title: string };
 
@@ -37,8 +40,8 @@ export function EntitiesPage({
   onNavigate: (tab: NavKey, target?: string) => void;
 }) {
   const qc = useQueryClient();
-  /** What the sheet holds: the form of a new chat, or the id of the one that is edited. */
-  const [form, setForm] = useState<'new' | { id: string } | null>(null);
+  /** What the sheet holds: the form of a new chat, or one chat's own form or files. */
+  const [form, setForm] = useState<SheetContent | null>(null);
   const [asking, setAsking] = useState<{
     kind: 'reset' | 'delete';
     id: string;
@@ -46,7 +49,7 @@ export function EntitiesPage({
   } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const pane = useDetailPane({ beside: false, onClose: () => setForm(null) });
-  const open = (next: 'new' | { id: string }) => {
+  const open = (next: SheetContent) => {
     setNotice(null);
     setForm(next);
     pane.show();
@@ -113,7 +116,7 @@ export function EntitiesPage({
     onSettled: () => setAsking(null),
   });
 
-  const editing = form !== null && form !== 'new' && entities.find((e) => e.id === form.id);
+  const picked = form !== null && form !== 'new' && entities.find((e) => e.id === form.id);
   const addButton = (
     <Button variant="primary" onClick={() => open('new')}>
       <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -227,8 +230,12 @@ export function EntitiesPage({
                       <RowMenu
                         label={`「${label}」`}
                         items={[
-                          { label: '编辑', onSelect: () => open({ id: ent.id }) },
+                          { label: '编辑', onSelect: () => open({ id: ent.id, show: 'form' }) },
                           { label: '对话记录', onSelect: () => onNavigate('turns', ent.id) },
+                          {
+                            label: '工作区文件',
+                            onSelect: () => open({ id: ent.id, show: 'files' }),
+                          },
                           {
                             label: '清空上下文…',
                             onSelect: () => setAsking({ kind: 'reset', id: ent.id, label }),
@@ -262,10 +269,13 @@ export function EntitiesPage({
               onDone={finish}
             />
           ) : (
-            editing && (
+            picked &&
+            (form.show === 'files' ? (
+              <WorkspacePanel entity={picked} />
+            ) : (
               <EntityEditor
-                key={editing.id}
-                entity={editing}
+                key={picked.id}
+                entity={picked}
                 entities={entities}
                 accounts={accounts}
                 groups={groups}
@@ -274,7 +284,7 @@ export function EntitiesPage({
                 onClose={pane.close}
                 onSaved={finish}
               />
-            )
+            ))
           )}
         </DetailPane>
       )}

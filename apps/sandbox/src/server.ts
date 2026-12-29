@@ -7,6 +7,7 @@ import {
   sandboxListRequestSchema,
   sandboxMkdirRequestSchema,
   sandboxReadRequestSchema,
+  sandboxRemoveRequestSchema,
   sandboxWriteRequestSchema,
 } from '@eku-pi/shared';
 import { type Context, Hono } from 'hono';
@@ -21,6 +22,7 @@ import {
   sandboxList,
   sandboxMkdir,
   sandboxReadFile,
+  sandboxRemove,
   sandboxWriteFile,
   type WorkspaceUsage,
 } from './fs-ops.js';
@@ -164,6 +166,14 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
     const req = await parseBody(c, sandboxMkdirRequestSchema);
     const result = await lock.run(req.entityId, () =>
       sandboxMkdir(root, req.entityId, req.path, opts.workspaceUsage),
+    );
+    return c.json(result);
+  });
+
+  app.post('/rpc/remove', async (c) => {
+    const req = await parseBody(c, sandboxRemoveRequestSchema);
+    const result = await lock.run(req.entityId, () =>
+      sandboxRemove(root, req.entityId, req.path, opts.workspaceUsage),
     );
     return c.json(result);
   });

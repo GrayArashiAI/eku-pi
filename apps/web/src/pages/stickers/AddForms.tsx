@@ -1,6 +1,6 @@
 import type { StickerUploadResponse } from '@eku-pi/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { StickerPackRow } from '../../api/responses.js';
 import { DetailFrame } from '../../components/DetailPane.js';
@@ -9,16 +9,12 @@ import { Field, FilePicker, Input, Textarea } from '../../components/ui/input.js
 import { Frame } from '../../components/ui/page.js';
 import { InlineBanner } from '../../components/ui/status.js';
 import { UploadStatus, useUpload } from '../../components/upload.js';
+import { useObjectUrl } from '../../components/use-object-url.js';
 import { type Notice, nextShortCode, uploadNotices } from './sticker-view.js';
 
 /** The chosen picture before it is uploaded, to look at while describing it. */
 function ChosenPicture({ file }: { file: File }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const made = URL.createObjectURL(file);
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
-  }, [file]);
+  const url = useObjectUrl(file);
   return (
     <div className="flex justify-center h-32 rounded-[var(--radius-control)] bg-[var(--color-paper)] shadow-raised p-2">
       {url !== null && <img src={url} alt="" className="max-w-full h-full object-contain" />}

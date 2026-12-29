@@ -340,7 +340,10 @@ describe('SandboxRpcClient against the sandbox app', () => {
       json(
         call.url.endsWith('/rpc/access')
           ? { ok: true, isDirectory: true, byteLength: 0 }
-          : { entries: [{ name: 'a', isDirectory: true }], more: 12 },
+          : {
+              entries: [{ name: 'a', isDirectory: true, byteLength: null, modifiedAt: 0 }],
+              more: 12,
+            },
       ),
     );
     const read = client(fetch).createReadOperations();

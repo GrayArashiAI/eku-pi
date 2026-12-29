@@ -14,7 +14,7 @@ export const UPLOAD_KEEP_MS = 60 * 60_000;
 export const UPLOAD_WAIT_MS = 20_000;
 
 /** What the file is for; it also says how large one may be. */
-export type UploadPurpose = 'sticker' | 'sticker_pack';
+export type UploadPurpose = 'sticker' | 'sticker_pack' | 'workspace_file';
 
 /** The file as the browser describes it. The same description goes on with the same upload. */
 export interface UploadedFileInfo {

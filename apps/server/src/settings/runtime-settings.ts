@@ -271,6 +271,8 @@ export const FIXED_SETTINGS = {
     maxZipBytes: 300_000_000,
     maxZipEntries: 1000,
     maxStickerBytes: 20_000_000,
+    /** What the sandbox reads unless it is told otherwise; a larger file could not be sent. */
+    maxWorkspaceFileBytes: 20_000_000,
     /** Declared uncompressed size of a whole sticker-pack archive. */
     maxUnpackedBytes: 300_000_000,
   },

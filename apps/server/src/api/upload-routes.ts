@@ -10,7 +10,7 @@ import { HttpError } from '../util/http-error.js';
 import { readJson, readSizedBody } from './http.js';
 
 const openUploadSchema = z.strictObject({
-  purpose: z.enum(['sticker', 'sticker_pack']),
+  purpose: z.enum(['sticker', 'sticker_pack', 'workspace_file']),
   name: z.string().max(1000),
   size: z.int().min(0),
   lastModified: z.number(),
@@ -22,8 +22,13 @@ export function registerUploadRoutes(
   deps: { uploads: UploadStore; settings: AppSettingsService },
 ): void {
   const maxBytes = (purpose: UploadPurpose): number => {
-    const { maxStickerBytes, maxZipBytes } = deps.settings.get().importExport;
-    return purpose === 'sticker' ? maxStickerBytes : maxZipBytes;
+    const { maxStickerBytes, maxZipBytes, maxWorkspaceFileBytes } =
+      deps.settings.get().importExport;
+    return {
+      sticker: maxStickerBytes,
+      sticker_pack: maxZipBytes,
+      workspace_file: maxWorkspaceFileBytes,
+    }[purpose];
   };
 
   app.post('/api/uploads', async (c) => {

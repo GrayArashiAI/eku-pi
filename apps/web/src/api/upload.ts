@@ -9,7 +9,7 @@ export interface UploadProgress {
 
 export interface UploadRequest {
   file: File;
-  purpose: 'sticker' | 'sticker_pack';
+  purpose: 'sticker' | 'sticker_pack' | 'workspace_file';
   /** What becomes of the file: this request with the upload's id in its body. */
   url: string;
   fields?: Record<string, unknown>;

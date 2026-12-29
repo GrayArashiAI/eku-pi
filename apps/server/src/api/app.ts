@@ -23,7 +23,7 @@ import type { VideoTool } from '../media/video-tool.js';
 import type { MemoryService } from '../memory/service.js';
 import type { MessageViewBuilder } from '../messages/message-view.js';
 import type { SafeFetcher } from '../net/safe-fetch.js';
-import type { SandboxHealth } from '../pi/sandbox-types.js';
+import type { SandboxHealth, WorkspaceFilesFactory } from '../pi/sandbox-types.js';
 import type { EntitySessionManager } from '../pi/session-manager.js';
 import { ModelSyncError, type ProviderCatalog } from '../providers/catalog.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
@@ -58,6 +58,7 @@ import { registerTranscriptRoutes } from './transcript-routes.js';
 import { registerTransferRoutes } from './transfer-routes.js';
 import { registerUploadRoutes } from './upload-routes.js';
 import { registerWakeupRoutes } from './wakeup-routes.js';
+import { registerWorkspaceRoutes, workspaceAccess } from './workspace-routes.js';
 
 export interface ServerAppDeps {
   config: AppConfig;
@@ -83,6 +84,7 @@ export interface ServerAppDeps {
   sendPrep: SendPreparer;
   uploads: UploadStore;
   sandboxHealth: SandboxHealth;
+  openWorkspace: WorkspaceFilesFactory;
   catalog: ProviderCatalog;
   logger: Logger;
   onStartAccount: (accountId: string) => Promise<void>;
@@ -230,6 +232,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
     },
     logger: deps.logger,
     gateway: deps.gateway,
+    workspaceAccess: (entity) => workspaceAccess(deps.handle, entity),
     entities: entityRepo,
     snapshots: new TurnSnapshotRepository(deps.handle),
   });
@@ -237,6 +240,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
   registerMemoryRoutes(app, deps);
   registerBilibiliRoutes(app, deps);
   registerWakeupRoutes(app, { wakeups: deps.wakeups, entities: entityRepo });
+  registerWorkspaceRoutes(app, { ...deps, entities: entityRepo });
   registerStaticApp(app, deps);
 
   return app;

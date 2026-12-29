@@ -1,13 +1,17 @@
-import { formatAbsoluteTimestamp, type WakeupDto } from '@eku-pi/shared';
+import { formatAbsoluteTimestamp, type WakeupDto, type WorkspaceFileAdded } from '@eku-pi/shared';
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Paperclip } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
+import { toWorkspace } from '../../api/workspace.js';
 import { DetailFrame } from '../../components/DetailPane.js';
 import { useUnsavedChanges } from '../../components/detail-sheet.js';
 import { Button } from '../../components/ui/button.js';
 import { Field, Input } from '../../components/ui/input.js';
 import { Select, type SelectOption } from '../../components/ui/select.js';
 import { InlineBanner } from '../../components/ui/status.js';
+import { UploadStatus, useUpload } from '../../components/upload.js';
+import { useFileDrop } from '../../components/use-file-drop.js';
 import { LOCAL_DATE_TIME, LOCAL_DATE_TIME_ERROR, wakeupPatch } from './wakeup-view.js';
 
 /** The time and the prompt of a new wakeup, or of the one that is edited. */
@@ -51,11 +55,36 @@ export function WakeupForm({
           : `已新建 ${row.label}，${formatAbsoluteTimestamp(new Date(row.fireAt), timeZone)} 唤醒`,
       ),
   });
-  const error = timeError ? LOCAL_DATE_TIME_ERROR : (saveMut.error?.message ?? null);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const { uploading, upload } = useUpload();
+  /** Files are in the workspace of the chat that was picked, which then stays the one. */
+  const [hasFiles, setHasFiles] = useState(false);
+  const attachMut = useMutation({
+    mutationFn: async (files: File[]) => {
+      for (const file of files) {
+        const added = await upload<WorkspaceFileAdded>(
+          toWorkspace(entityId, file, { existing: 'number' }),
+        );
+        if (added === null) return;
+        setHasFiles(true);
+        // What was typed in the meantime stays.
+        setDraft((now) => ({ ...now, prompt: `${now.prompt}工作区里的 ${added.path} ` }));
+      }
+    },
+  });
+  const attach = (files: File[]) => {
+    if (files.length > 0) attachMut.mutate(files);
+  };
+  const canAttach = entityId !== '' && !attachMut.isPending;
+  const drop = useFileDrop(canAttach ? attach : null);
+  const error = timeError
+    ? LOCAL_DATE_TIME_ERROR
+    : (saveMut.error?.message ?? attachMut.error?.message ?? null);
   const edit = (fields: Partial<typeof saved>) => {
-    setDraft({ ...draft, ...fields });
+    setDraft((now) => ({ ...now, ...fields }));
     setTimeError(false);
     saveMut.reset();
+    attachMut.reset();
   };
 
   return (
@@ -83,7 +112,7 @@ export function WakeupForm({
               value={entityId}
               options={entities}
               placeholder="还没有对话接入"
-              disabled={entities.length === 0}
+              disabled={entities.length === 0 || attachMut.isPending || hasFiles}
               onChange={setEntityId}
             />
           </Field>
@@ -101,15 +130,48 @@ export function WakeupForm({
             onChange={(e) => edit({ at: e.target.value })}
           />
         </Field>
-        <Field label="提示" hint="到点时角色会看到这句话">
-          <Input
-            aria-label="提示"
-            value={draft.prompt}
-            placeholder="如 提醒大家今晚八点开黑"
-            required
-            onChange={(e) => edit({ prompt: e.target.value })}
-          />
+        <Field
+          label="提示"
+          hint="到点时角色会看到这句话。加了附件的话，写清楚要拿它做什么，如 把工作区里的 新年.png 发出来。"
+        >
+          <div
+            {...drop.dropProps}
+            className={`flex gap-1.5 rounded-[var(--radius-control)] ${
+              drop.over ? 'outline-2 outline-offset-2 outline-[var(--color-ring)]' : ''
+            }`}
+          >
+            <Input
+              aria-label="提示"
+              value={draft.prompt}
+              placeholder="如 提醒大家今晚八点开黑"
+              required
+              onChange={(e) => edit({ prompt: e.target.value })}
+            />
+            <input
+              ref={pickerRef}
+              type="file"
+              multiple
+              tabIndex={-1}
+              aria-hidden="true"
+              className="hidden"
+              onChange={(e) => {
+                attach([...(e.target.files ?? [])]);
+                e.target.value = '';
+              }}
+            />
+            <Button
+              size="icon"
+              className="shrink-0"
+              aria-label="添加附件"
+              title="添加附件，也可以拖到输入框里"
+              disabled={!canAttach}
+              onClick={() => pickerRef.current?.click()}
+            >
+              <Paperclip className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+          </div>
         </Field>
+        {uploading && <UploadStatus state={uploading} working="已传完，正在放进工作区" />}
         {error && <InlineBanner tone="destructive" title={error} />}
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="ghost" onClick={onClose}>
@@ -118,7 +180,7 @@ export function WakeupForm({
           <Button
             type="submit"
             variant="primary"
-            disabled={entityId === '' || patch === null || saveMut.isPending}
+            disabled={entityId === '' || patch === null || saveMut.isPending || attachMut.isPending}
           >
             {wakeup ? '保存' : '新建'}
           </Button>

@@ -11,6 +11,7 @@ import { type ChatMessage, parseBatch, type Wakeup } from './chat-batch.js';
 import { JumpContext, QUEUE, type Reveal, useOnReveal, useRevealIn } from './jump.js';
 import { MoreButton } from './MoreButton.js';
 import { Eased, useNewInput } from './motion.js';
+import { OwnerText } from './OwnerText.js';
 import { JudgmentsContext, ReasonLine } from './ReasonLine.js';
 import { reasonsOf, reasonText } from './reasons.js';
 import { CopyButton, StepRow } from './StepRow.js';
@@ -146,7 +147,7 @@ function BatchParts({
           {wakeups.map((w) => (
             <WakeupMessage key={w.id} wakeup={w} />
           ))}
-          {rest !== '' && <MessageBody parts={[{ type: 'text', text: rest }]} large />}
+          {rest !== '' && <OwnerText text={rest} />}
         </div>
       )}
     </>

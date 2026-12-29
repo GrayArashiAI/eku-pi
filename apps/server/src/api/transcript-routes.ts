@@ -1,9 +1,14 @@
-import type { TranscriptLive, TranscriptMessagePlace } from '@eku-pi/shared';
+import {
+  type TranscriptLive,
+  type TranscriptMessagePlace,
+  type WorkspaceAccess,
+  withWorkspaceFiles,
+} from '@eku-pi/shared';
 import type { Env, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { EntityRepository } from '../db/entities.js';
+import type { EntityRepository, EntityRow } from '../db/entities.js';
 import type { TurnSnapshotRepository } from '../db/turn-snapshots.js';
 import type { Gateway } from '../gateway/gateway.js';
 import { parseMessageId } from '../messages/message-view.js';
@@ -36,9 +41,13 @@ const searchQuerySchema = z.strictObject({
   before: z.coerce.number().int().positive().optional(),
 });
 
-const ownerMessageSchema = z.strictObject({
-  text: z.string().refine((s) => s.trim() !== '', '内容不能为空'),
-});
+const ownerMessageSchema = z
+  .strictObject({
+    text: z.string(),
+    /** Files of the chat's workspace, by their paths. */
+    files: z.array(z.string().regex(/^[^\n]+$/)).default([]),
+  })
+  .refine(({ text, files }) => text.trim() !== '' || files.length > 0, '内容不能为空');
 
 export interface TranscriptRoutesDeps {
   transcript: TranscriptReader;
@@ -46,6 +55,7 @@ export interface TranscriptRoutesDeps {
   /** Follows one chat for one open page: what changed since the last call, undefined at the end. */
   watch: (entityId: string) => () => Promise<Partial<TranscriptLive> | undefined>;
   gateway: Gateway;
+  workspaceAccess: (entity: EntityRow) => WorkspaceAccess;
   entities: EntityRepository;
   snapshots: TurnSnapshotRepository;
   logger: Logger;
@@ -57,8 +67,10 @@ export interface TranscriptRoutesDeps {
  */
 export function registerTranscriptRoutes<E extends Env>(
   app: Hono<E>,
-  { transcript, messageSearch, watch, gateway, entities, snapshots, logger }: TranscriptRoutesDeps,
+  deps: TranscriptRoutesDeps,
 ): void {
+  const { transcript, messageSearch, watch, gateway, entities, snapshots, logger } = deps;
+
   app.get('/api/turns/:id', (c) => {
     const found = snapshots.getWithPrompt(c.req.param('id'));
     if (!found) return c.json({ error: '轮次记录不存在' }, 404);
@@ -128,12 +140,15 @@ export function registerTranscriptRoutes<E extends Env>(
   });
 
   app.post('/api/entities/:id/owner-messages', async (c) => {
-    const { text } = ownerMessageSchema.parse(await readJson(c));
+    const { text, files } = ownerMessageSchema.parse(await readJson(c));
     const entity = entities.get(c.req.param('id'));
     if (!entity) throw new HttpError(404, '对话接入不存在');
     if (!entity.enabled) throw new HttpError(409, '这个聊天已停用');
     if (!gateway.getAdapter(entity.accountId)) throw new HttpError(409, '机器人账号没有连接');
-    const message = gateway.sendOwnerMessage(entity.id, text);
+    if (files.length > 0 && deps.workspaceAccess(entity) === 'off') {
+      throw new HttpError(409, '角色没有工作区，拿不到文件。先在角色设定的「能力」里打开工作区');
+    }
+    const message = gateway.sendOwnerMessage(entity.id, withWorkspaceFiles(text, files));
     if (!message) throw new HttpError(409, '这个聊天正在清空上下文或修改，请稍后再试');
     return c.json(message, 201);
   });

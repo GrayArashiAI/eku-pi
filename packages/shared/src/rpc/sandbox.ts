@@ -66,7 +66,15 @@ export const sandboxListRequestSchema = z.strictObject({
 
 export const sandboxListResponseSchema = z.strictObject({
   /** What is in the directory, sorted by name and cut to what the sandbox lists at most. */
-  entries: z.array(z.strictObject({ name: z.string(), isDirectory: z.boolean() })),
+  entries: z.array(
+    z.strictObject({
+      name: z.string(),
+      isDirectory: z.boolean(),
+      /** null for anything but a file, and for one whose folder does not let it be measured. */
+      byteLength: z.number().int().nonnegative().nullable(),
+      modifiedAt: z.number().nullable(),
+    }),
+  ),
   /** Entries left out of the list. */
   more: z.number().int().nonnegative(),
 });
@@ -77,6 +85,14 @@ export const sandboxMkdirRequestSchema = z.strictObject({
 });
 
 export const sandboxMkdirResponseSchema = z.strictObject({ ok: z.literal(true) });
+
+/** Deletes a file, or a directory with everything in it. */
+export const sandboxRemoveRequestSchema = z.strictObject({
+  entityId: entityIdSchema,
+  path: sandboxPathSchema,
+});
+
+export const sandboxRemoveResponseSchema = z.strictObject({ ok: z.literal(true) });
 
 export const sandboxBashRequestSchema = z.strictObject({
   entityId: entityIdSchema,

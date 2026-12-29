@@ -230,18 +230,26 @@ describe('sandbox daemon', () => {
     const ws = path.join(root, ENT_A);
     fs.mkdirSync(path.join(ws, 'notes', 'deep'), { recursive: true });
     for (const name of ['b.txt', 'a.txt', '.hidden', '故事.md']) {
-      fs.writeFileSync(path.join(ws, name), '');
+      fs.writeFileSync(path.join(ws, name), name);
     }
     fs.writeFileSync(path.join(ws, 'notes', 'n.md'), '');
+    const at = new Date('2026-01-02T03:04:05Z');
+    for (const name of fs.readdirSync(ws)) fs.utimesSync(path.join(ws, name), at, at);
+    const file = (name: string, byteLength: number) => ({
+      name,
+      isDirectory: false,
+      byteLength,
+      modifiedAt: at.getTime(),
+    });
     const listed = {
       status: 200,
       body: {
         entries: [
-          { name: '.hidden', isDirectory: false },
-          { name: 'a.txt', isDirectory: false },
-          { name: 'b.txt', isDirectory: false },
-          { name: 'notes', isDirectory: true },
-          { name: '故事.md', isDirectory: false },
+          file('.hidden', 7),
+          file('a.txt', 5),
+          file('b.txt', 5),
+          { name: 'notes', isDirectory: true, byteLength: null, modifiedAt: at.getTime() },
+          file('故事.md', 9),
         ],
         more: 0,
       },
@@ -261,8 +269,45 @@ describe('sandbox daemon', () => {
     const res = await rpc('/rpc/list', { entityId: ENT_A, path: '.' });
     const { entries, more } = (await res.json()) as SandboxListResponse;
     expect(entries).toHaveLength(500);
-    expect(entries.at(-1)).toEqual({ name: 'd1499', isDirectory: true });
+    expect(entries.at(-1)).toMatchObject({ name: 'd1499', isDirectory: true });
     expect(more).toBe(3);
+  });
+
+  it('deletes a file or a whole directory, but nothing outside and not the workspace', async () => {
+    const remove = async (p: string) =>
+      (await rpc('/rpc/remove', { entityId: ENT_A, path: p })).status;
+    const ws = path.join(root, ENT_A);
+    fs.mkdirSync(path.join(ws, 'notes', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(ws, 'notes', 'n.md'), '');
+    fs.writeFileSync(path.join(ws, 'a.txt'), '');
+    fs.mkdirSync(path.join(root, ENT_B));
+    fs.writeFileSync(path.join(root, ENT_B, 'b.txt'), '');
+
+    expect(await remove('a.txt')).toBe(200);
+    expect(await remove('a.txt')).toBe(404);
+    expect(await remove(`/workspaces/${ENT_A}/notes/`)).toBe(200);
+    expect(fs.readdirSync(ws)).toEqual([]);
+    for (const p of ['.', './', 'x/..', `/workspaces/${ENT_A}`]) expect(await remove(p)).toBe(400);
+    expect(await remove(`../${ENT_B}/b.txt`)).toBe(403);
+    expect(await remove(`/workspaces/${ENT_B}/b.txt`)).toBe(403);
+    expect(fs.existsSync(ws)).toBe(true);
+    expect(fs.existsSync(path.join(root, ENT_B, 'b.txt'))).toBe(true);
+  });
+
+  it('deletes a symlink itself and never through one that leaves the workspace', async (ctx) => {
+    if (!canSymlink(root)) return ctx.skip();
+    const ws = path.join(root, ENT_A);
+    const other = path.join(root, ENT_B);
+    fs.mkdirSync(ws);
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'b.txt'), '');
+    fs.symlinkSync(other, path.join(ws, 'link'), 'dir');
+    const remove = async (p: string) =>
+      (await rpc('/rpc/remove', { entityId: ENT_A, path: p })).status;
+    expect(await remove('link/b.txt')).toBe(403);
+    expect(await remove('link')).toBe(200);
+    expect(fs.readdirSync(ws)).toEqual([]);
+    expect(fs.readdirSync(other)).toEqual(['b.txt']);
   });
 
   it('creates workspace directories with mode 0700', async () => {

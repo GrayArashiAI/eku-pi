@@ -30,9 +30,15 @@ afterEach(async () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-export async function harness(
-  opts: Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'> = {},
-): Promise<ServerHarness> {
+type FixtureOptions = Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'> & {
+  /** Nothing answers at the sandbox's address. */
+  sandboxDown?: boolean;
+};
+
+export async function harness({
+  sandboxDown = false,
+  ...opts
+}: FixtureOptions = {}): Promise<ServerHarness> {
   const workspacesRoot = path.join(tmpDir, 'workspaces');
   fs.mkdirSync(workspacesRoot, { recursive: true });
   const sandbox = createSandboxApp({
@@ -43,14 +49,17 @@ export async function harness(
   });
   const h = await createServerHarness({
     dataDir: tmpDir,
-    sandboxFetch: async (url, init) => sandbox.request(url, init),
+    sandboxFetch: async (url, init) => {
+      if (sandboxDown) throw new TypeError('fetch failed');
+      return sandbox.request(url, init);
+    },
     ...opts,
   });
   harnesses.push(h);
   return h;
 }
 
-export async function loggedIn(opts: Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'> = {}) {
+export async function loggedIn(opts: FixtureOptions = {}) {
   const h = await harness(opts);
   await h.login();
   return h;

@@ -1,6 +1,6 @@
 import type { TranscriptConversation } from '@eku-pi/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Paperclip } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { AccountRow, EntityRow } from '../../api/responses.js';
@@ -8,10 +8,13 @@ import { ChatPeopleContext, chatAvatar } from '../../components/Avatar.js';
 import { Button } from '../../components/ui/button.js';
 import { SearchInput } from '../../components/ui/input.js';
 import { EmptyState, InlineBanner, SkeletonRows, StatusDot } from '../../components/ui/status.js';
+import { useFileDrop } from '../../components/use-file-drop.js';
+import { Composer } from './Composer.js';
 import { type Conversation, ConversationList } from './ConversationList.js';
+import { attachFiles } from './draft.js';
 import { useLive } from './live.js';
 import { SearchResults, useSearchText } from './MessageSearch.js';
-import { Composer } from './OwnerMessages.js';
+import { WorkspaceContext } from './OwnerText.js';
 import { Transcript, useTranscript } from './Transcript.js';
 
 function listed(
@@ -101,6 +104,7 @@ export function TurnsPage({
     }
   }, [qc, shownId, revision]);
 
+  const drop = useFileDrop(shown?.enabled ? (files) => attachFiles(shown.entityId, files) : null);
   const [sent, setSent] = useState(0);
   const search = useSearchText();
   /** Counts how often what is open was opened anew, which goes to its message again. */
@@ -155,10 +159,19 @@ export function TurnsPage({
 
       {/* On a phone it keeps its size behind the list, so that nothing moves when it shows. */}
       <div
+        {...drop.dropProps}
         className={`flex flex-1 min-w-0 flex-col ${
           target === undefined ? 'max-md:invisible max-md:absolute max-md:inset-0' : ''
-        }`}
+        } md:relative`}
       >
+        {drop.over && (
+          <div className="absolute inset-0 z-20 grid place-items-center pointer-events-none bg-white/75">
+            <p className="flex items-center gap-2 h-10 px-4 rounded-full bg-[var(--color-paper)] text-[14px] font-medium shadow-floating animate-popover-enter">
+              <Paperclip className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              松开后添加到后台消息
+            </p>
+          </div>
+        )}
         <div className="md:hidden shrink-0 flex items-center gap-1.5 h-11 px-3 border-b border-[var(--color-hairline)]">
           <Button variant="ghost" size="icon" aria-label="返回对话列表" onClick={() => onOpen()}>
             <ArrowLeft className="w-4 h-4" strokeWidth={1.5} />
@@ -171,20 +184,22 @@ export function TurnsPage({
           )}
         </div>
         {(entityId !== undefined || turnId !== undefined) && (
-          <ChatPeopleContext value={shown ?? null}>
-            <Transcript
-              key={`${target ?? entityId} ${reopened}`}
-              query={transcriptQ}
-              live={live}
-              running={running}
-              personaId={shown?.personaId ?? null}
-              markedTurn={turnId}
-              markedMessage={messageId}
-              sent={sent}
-              onLatest={() => onOpen(turnId === undefined ? undefined : shownId)}
-              onOpenMessage={(turn, message) => onOpen(`${turn}/${message}`)}
-            />
-          </ChatPeopleContext>
+          <WorkspaceContext value={shownId ?? null}>
+            <ChatPeopleContext value={shown ?? null}>
+              <Transcript
+                key={`${target ?? entityId} ${reopened}`}
+                query={transcriptQ}
+                live={live}
+                running={running}
+                personaId={shown?.personaId ?? null}
+                markedTurn={turnId}
+                markedMessage={messageId}
+                sent={sent}
+                onLatest={() => onOpen(turnId === undefined ? undefined : shownId)}
+                onOpenMessage={(turn, message) => onOpen(`${turn}/${message}`)}
+              />
+            </ChatPeopleContext>
+          </WorkspaceContext>
         )}
         {shown && (
           <Composer

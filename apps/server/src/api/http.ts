@@ -83,6 +83,19 @@ export const noStoreJson: MiddlewareHandler = async (c, next) => {
 };
 
 /**
+ * The content-disposition of a download named `name`, with `fallback` for clients that read only
+ * the ASCII name. encodeURIComponent leaves ' ( ) * as they are, which the RFC 5987 value form
+ * does not allow.
+ */
+export function attachment(fallback: string, name: string): string {
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+/**
  * Sent with the web app's files. React and the components set inline styles; pictures chosen for
  * an upload are shown from blob: URLs and the page's icon is a data: URL. There is no HSTS: it
  * would also bind the owner's other services on the same host name to HTTPS.

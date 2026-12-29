@@ -179,6 +179,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     sendPrep: services.sendPrep,
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,
+    openWorkspace: services.openWorkspace,
     catalog: services.catalog,
     logger,
     onStartAccount: services.startAccount,
