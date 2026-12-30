@@ -41,7 +41,7 @@ export class VideoToolMissingError extends Error {
 export interface VideoTool {
   /** Runs `-version` on both binaries once per process; the result is cached. */
   available(): Promise<boolean>;
-  /** Throws for a file ffprobe cannot read or that has no video stream. */
+  /** Throws for a file ffprobe cannot read, that has no video stream or whose frames are too big. */
   probe(absPath: string, timeoutSec: number, signal?: AbortSignal): Promise<VideoProbe>;
   /** Writes an H.264/AAC MP4 to `output`; throws on failure, timeout or abort. */
   transcode(
@@ -68,6 +68,14 @@ export interface VideoTool {
 }
 
 const VERSION_CHECK_TIMEOUT_MS = 5000;
+
+/**
+ * A decoder holds several whole frames, so a file of a few hundred kilobytes with 12000×12000 frames
+ * takes gigabytes. An 8K frame has 33 million pixels.
+ */
+const FRAME_PIXELS_MAX = 40_000_000;
+/** Before the input of every command that decodes frames: the header of a file may name less. */
+const PIXEL_LIMIT = ['-max_pixels', String(FRAME_PIXELS_MAX)] as const;
 
 // A failure is reported with the end of stderr, where ffmpeg writes the reason.
 const STDERR_TAIL_BYTES = 4096;
@@ -127,6 +135,7 @@ export function transcodeArgs(input: string, output: string, opts: TranscodeOpti
     '-hide_banner',
     '-nostdin',
     '-y',
+    ...PIXEL_LIMIT,
     '-i',
     input,
     '-map',
@@ -171,6 +180,7 @@ export function frameSheetArgs(input: string, opts: FrameSheetOptions): string[]
     '-nostdin',
     '-loglevel',
     'error',
+    ...PIXEL_LIMIT,
     '-i',
     input,
     '-map',
@@ -241,10 +251,23 @@ export class FfmpegVideoTool implements VideoTool {
   async probe(absPath: string, timeoutSec: number, signal?: AbortSignal): Promise<VideoProbe> {
     const stdout = await this.run(
       this.opts.ffprobePath,
-      ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', absPath],
+      [
+        '-v',
+        'error',
+        ...PIXEL_LIMIT,
+        '-print_format',
+        'json',
+        '-show_format',
+        '-show_streams',
+        absPath,
+      ],
       { timeoutMs: timeoutSec * 1000, ...(signal ? { signal } : {}) },
     );
-    return parseProbeOutput(stdout.toString('utf8'));
+    const probe = parseProbeOutput(stdout.toString('utf8'));
+    if (probe.width * probe.height > FRAME_PIXELS_MAX) {
+      throw new Error(`Frames of ${probe.width}×${probe.height} are too big to decode`);
+    }
+    return probe;
   }
 
   async transcode(

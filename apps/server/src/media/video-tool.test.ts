@@ -145,6 +145,8 @@ describe('transcodeArgs', () => {
       '-hide_banner',
       '-nostdin',
       '-y',
+      '-max_pixels',
+      '40000000',
       '-i',
       '/in/a.mov',
       '-map',
@@ -349,7 +351,7 @@ describe('FfmpegVideoTool', () => {
     });
 
     /** A 3 s MPEG-4 Part 2 clip with a sine tone: not H.264, so it needs a transcode. */
-    function clip(name: string, size: string): string {
+    function clip(name: string, size: string, rate = 10): string {
       const file = path.join(dir, name);
       const made = spawnSync(
         FFMPEG,
@@ -361,7 +363,7 @@ describe('FfmpegVideoTool', () => {
           '-f',
           'lavfi',
           '-i',
-          `testsrc=duration=3:size=${size}:rate=10`,
+          `testsrc=duration=3:size=${size}:rate=${rate}`,
           '-f',
           'lavfi',
           '-i',
@@ -399,6 +401,24 @@ describe('FfmpegVideoTool', () => {
         videoCodec: 'h264',
       });
     });
+
+    it('reads no video whose frames would take too much memory', async () => {
+      const input = clip('huge.mp4', '6400x6400', 1);
+      await expect(tool.probe(input, 15)).rejects.toThrow(/too big to decode/);
+      // The limit holds without the probe too.
+      await expect(
+        tool.transcode(input, path.join(dir, 'huge-out.mp4'), { ...opts, timeoutSec: 60 }),
+      ).rejects.toThrow(/exited with/);
+      await expect(
+        tool.frameSheet(input, {
+          durationMs: 3000,
+          across: 2,
+          down: 2,
+          cellLongSide: 64,
+          timeoutSec: 60,
+        }),
+      ).rejects.toThrow();
+    }, 60_000);
 
     it('rounds an odd source height down to even', async () => {
       const input = clip('odd.mp4', '640x359');
