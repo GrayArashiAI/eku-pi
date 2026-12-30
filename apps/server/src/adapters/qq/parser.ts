@@ -689,7 +689,7 @@ export function parseQqMessage(input: {
     ...(avatarUrl !== null ? { avatarUrl } : {}),
     ...(author.member_nickname !== undefined ? { groupNickname: author.member_nickname } : {}),
     ...(memberRole !== undefined ? { memberRole } : {}),
-    isBotPlatform: author.bot ?? false,
+    ...(author.bot !== undefined ? { isBotPlatform: author.bot } : {}),
     isAtBot,
     ...(msgIdx !== undefined ? { msgIdx } : {}),
     ...(refMsgIdx !== undefined ? { refMsgIdx } : {}),

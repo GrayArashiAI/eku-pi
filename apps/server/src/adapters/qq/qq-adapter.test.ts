@@ -105,6 +105,14 @@ describe('parseQqMessage', () => {
     expect(event.selfMentionIds).toEqual([]);
   });
 
+  it('says whether the sender is a bot only where QQ does', () => {
+    const from = (author: Record<string, unknown>) =>
+      parse(groupPayload({ content: '早', author: { member_openid: 'ABC', ...author } }));
+    expect(from({ bot: true }).isBotPlatform).toBe(true);
+    expect(from({ bot: false }).isBotPlatform).toBe(false);
+    expect(from({})).not.toHaveProperty('isBotPlatform');
+  });
+
   it('reads is_you as an @ to the bot, keeps each where it stands and learns the id', () => {
     const event = parse(
       groupPayload({
@@ -1887,6 +1895,22 @@ describe('QqOfficialAdapter gateway connection', () => {
     expect(fx.received).toEqual([]);
     expect(fx.inbox()).toEqual([]);
     expect(account()?.wsLastSeq).toBe(1);
+    expect(unhandled).toEqual([]);
+    await adapter.stop();
+  });
+
+  it('connects again after a close that could not be recorded', async () => {
+    const adapter = fx.makeAdapter();
+    await adapter.start();
+    socketAt(0).dispatch('READY', { session_id: 'sess', user: { id: 'BOT' } }, 1);
+    fx.handle.sqlite.exec(
+      "CREATE TRIGGER fail_alert BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+    );
+    // An invalid session is a notice for the owner.
+    expect(() => socketAt(0).emit('close', 4006)).not.toThrow();
+    fx.handle.sqlite.exec('DROP TRIGGER fail_alert');
+    await fx.clock.advanceBy(1_500);
+    await until(() => fx.sockets.length === 2);
     expect(unhandled).toEqual([]);
     await adapter.stop();
   });

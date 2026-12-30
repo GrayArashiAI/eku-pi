@@ -412,7 +412,14 @@ export class QqOfficialAdapter implements PlatformAdapter {
         this.dropConnection(ws, err),
       );
     });
-    ws.on('close', (code) => this.handleClose(ws, code));
+    ws.on('close', (code) => {
+      try {
+        this.handleClose(ws, code);
+      } catch (err) {
+        // The status or the notice could not be written, and nobody else hears of it.
+        this.opts.logger.error({ err, accountId: this.accountId }, 'QQ close not recorded');
+      }
+    });
     ws.on('error', (err) => {
       this.opts.logger.warn({ err, accountId: this.accountId }, 'QQ WebSocket error');
       if (ws === this.ws) this.failure ??= connectionErrorText(err);
@@ -514,6 +521,8 @@ export class QqOfficialAdapter implements PlatformAdapter {
     }
 
     if (action === 'reidentify') {
+      // First, because a database that cannot be written must not end the retries.
+      this.scheduleReconnect(true);
       this.alerts.record({
         code: 'QQ_WS_SESSION_RESET',
         severity: 'warn',
@@ -522,7 +531,6 @@ export class QqOfficialAdapter implements PlatformAdapter {
         detail: { accountId: this.accountId, closeCode: code },
         now: this.clock.now(),
       });
-      this.scheduleReconnect(true);
       return;
     }
 
@@ -543,6 +551,9 @@ export class QqOfficialAdapter implements PlatformAdapter {
         })
         .then(() => {
           if (ws === this.ws) this.scheduleReconnect(false);
+        })
+        .catch((err: unknown) => {
+          this.opts.logger.error({ err, accountId: this.accountId }, 'QQ close not recorded');
         });
       return;
     }
