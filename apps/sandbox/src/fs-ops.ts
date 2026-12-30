@@ -558,26 +558,26 @@ async function measureTree(
     const current = pending.pop() as Buffer;
     let dir: fs.Dir;
     try {
-      // latin1 gives every byte of a name its own character.
-      dir = await fsp.opendir(current, { bufferSize: MEASURE_BATCH, encoding: 'latin1' });
+      // Node takes 'buffer' too, although its types leave it out. Any other encoding fails on a
+      // Buffer path where the file system does not report the types of its entries.
+      const encoding = 'buffer' as BufferEncoding;
+      dir = await fsp.opendir(current, { bufferSize: MEASURE_BATCH, encoding });
     } catch (err) {
       if (isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR')) continue;
       return { kind: 'unreadable', code: errnoOf(err) };
     }
     try {
       for (;;) {
-        const names: string[] = [];
+        const names: Buffer[] = [];
         while (names.length < MEASURE_BATCH) {
-          const entry = await dir.read();
+          const entry = (await dir.read()) as fs.Dirent<Buffer> | null;
           if (entry === null) break;
           names.push(entry.name);
         }
         if (names.length === 0) break;
         entries += names.length;
         if (entries > limits.maxEntries) return { kind: 'over', limit: 'entries' };
-        const paths = names.map((name) =>
-          Buffer.concat([current, Buffer.from(path.sep), Buffer.from(name, 'latin1')]),
-        );
+        const paths = names.map((name) => Buffer.concat([current, Buffer.from(path.sep), name]));
         const stats = await Promise.all(
           paths.map((p) =>
             fsp.lstat(p).catch((err: unknown) => {
