@@ -107,15 +107,16 @@ export function takesThinkingLevel(
   return provider?.models.find((m) => m.modelId === step.modelId)?.supportsThinking ?? true;
 }
 
-/** The modes to save: a role with a single step has nothing to rotate. */
+/** The modes to save, of every role that had one: a single step has nothing to rotate. */
 export function savedRoleModes(
   roles: Partial<Record<string, ModelFallbackStep[]>>,
   modes: Partial<Record<string, ModelFallbackMode>>,
 ): Record<string, ModelFallbackMode> {
   return Object.fromEntries(
-    Object.entries(modes).flatMap(([role, mode]) =>
-      mode === 'rotate' && (roles[role]?.length ?? 0) > 1 ? [[role, mode]] : [],
-    ),
+    Object.entries(modes).map(([role, mode]) => [
+      role,
+      mode === 'rotate' && (roles[role]?.length ?? 0) > 1 ? 'rotate' : 'fallback',
+    ]),
   );
 }
 

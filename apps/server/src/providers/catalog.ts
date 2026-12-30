@@ -1,4 +1,5 @@
 import {
+  cutText,
   DEFAULT_MAX_OUTPUT_TOKENS,
   defaultMaxOutputTokens,
   type ModelCategory,
@@ -23,6 +24,8 @@ import { type DiscoveredModel, discoverProviderModels } from './discovery.js';
 import type { PriceList, PublicService } from './price-list.js';
 
 type ProviderRow = typeof providers.$inferSelect;
+
+const MAX_REASON_CHARS = 500;
 
 /** The service's models cannot be listed or stored as it is set up; the message is for the owner. */
 export class ModelSyncError extends Error {
@@ -71,13 +74,7 @@ export class ProviderCatalog {
     const { handle } = this.opts;
     const row = handle.db.select().from(providers).where(eq(providers.id, providerId)).get();
     if (!row) throw new ModelSyncError('服务不存在');
-    const listed = await (this.opts.discover ?? discoverProviderModels)({
-      kind: row.kind as ProviderKind,
-      apiKey: this.listingKey(row),
-      baseUrl: row.baseUrl,
-      modelsUrl: row.modelsUrl,
-      extraHeaders: JSON.parse(row.extraHeadersJson) as Record<string, string>,
-    });
+    const listed = await this.listed(row);
     const known = await this.publicService(row);
     // A list may name a model twice, and a service has one row per id: the first entry counts.
     const byId = new Map<string, DiscoveredModel>();
@@ -128,6 +125,22 @@ export class ProviderCatalog {
     });
     this.opts.onChanged(providerId);
     return discovered.length;
+  }
+
+  private async listed(row: ProviderRow): Promise<DiscoveredModel[]> {
+    const apiKey = this.listingKey(row);
+    try {
+      return await (this.opts.discover ?? discoverProviderModels)({
+        kind: row.kind as ProviderKind,
+        apiKey,
+        baseUrl: row.baseUrl,
+        modelsUrl: row.modelsUrl,
+        extraHeaders: JSON.parse(row.extraHeadersJson) as Record<string, string>,
+      });
+    } catch (err) {
+      // A wrong address can answer with a whole web page.
+      throw new ModelSyncError(cutText(errorText(err), MAX_REASON_CHARS), { cause: err });
+    }
   }
 
   /** Stores the current public price of every model that has one. */

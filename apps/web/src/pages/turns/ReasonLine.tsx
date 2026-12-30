@@ -1,11 +1,16 @@
-import type { JudgmentLogDetail, MessageJudgment, TranscriptJudgments } from '@eku-pi/shared';
+import {
+  JUDGMENT_REASON_TEXTS,
+  type JudgmentLogDetail,
+  type MessageJudgment,
+  type TranscriptJudgments,
+} from '@eku-pi/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Braces } from 'lucide-react';
 import { createContext, useContext, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { Button } from '../../components/ui/button.js';
 import { InlineBanner } from '../../components/ui/status.js';
-import { adjustHref, reasonText } from './reasons.js';
+import { adjustHref } from './reasons.js';
 import { CodeWell } from './StepRow.js';
 
 /** What is known of the messages in the shown chat, and the character that answers them. */
@@ -39,7 +44,7 @@ export function ReasonLine({
   return (
     <div className="text-[13px] leading-5 text-[var(--color-graphite)]">
       <div className={`flex flex-wrap items-center gap-x-2 min-h-6 ${className}`}>
-        {reasonText(judgment.reason)}
+        {JUDGMENT_REASON_TEXTS[judgment.reason]}
         {href && (
           <a
             href={href}

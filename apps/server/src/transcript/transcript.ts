@@ -315,7 +315,7 @@ export class TranscriptReader {
       found = older ? [...items, ...found] : [...found, ...items];
     }
     return {
-      items: older ? found.slice(-limit) : found.slice(0, limit),
+      items: older ? found.slice(Math.max(0, found.length - limit)) : found.slice(0, limit),
       more: found.length > limit,
     };
   }

@@ -104,7 +104,7 @@ describe('startAutoAccounts', () => {
     const listed = await h.json<{ accounts: Array<{ id: string; status: string }> }>(
       '/api/accounts',
     );
-    expect(listed.body.accounts.find((a) => a.id === accountId)?.status).toBe('connected');
+    expect(listed.body.accounts.find((a) => a.id === accountId)?.status).toBe('connecting');
   });
 
   it.each([

@@ -1,6 +1,7 @@
 import {
   type ChimeDetail,
   formatAbsoluteTimestamp,
+  JUDGMENT_REASON_TEXTS,
   type JudgmentReason,
   type PreReplyDecision,
   type ThresholdRecord,
@@ -86,6 +87,40 @@ function shortOf({ effective, score }: ThresholdRecord): number {
 
 function withoutSpeaker({ base, share, cap }: ThresholdRecord): number {
   return effectiveThreshold({ base, share, speaker: 0, cap }).effective;
+}
+
+/**
+ * Why she answers the messages or leaves them, in words, with the turn that answers each one; also
+ * for those she has not answered yet. Messages without a judgment are missing.
+ */
+export function reasonTextsOf(
+  { db }: DatabaseHandle,
+  messageIds: readonly string[],
+): Map<string, { text: string | null; turnId: string | null }> {
+  const rows = db
+    .select({ point: judgmentPoints, thresholdsJson: judgmentLogs.thresholdsJson })
+    .from(judgmentPoints)
+    .leftJoin(judgmentLogs, eq(judgmentLogs.id, judgmentPoints.logId))
+    .where(inArray(judgmentPoints.messageId, [...messageIds]))
+    .all();
+  return new Map(
+    rows.map(({ point, thresholdsJson }) => {
+      // Written by the judgment engine.
+      const thresholds = JSON.parse(thresholdsJson ?? '{}') as Record<string, ThresholdRecord>;
+      const reason = reasonOf(point, thresholds);
+      const text = reason === null ? openText(point) : JUDGMENT_REASON_TEXTS[reason];
+      // The turn that found a message answered already is about others, or never began.
+      const turnId = point.decision === 'covered' ? null : point.turnId;
+      return [point.messageId, { text, turnId }];
+    }),
+  );
+}
+
+/** What reasonOf leaves open. */
+function openText({ decision, chimeEnd }: JudgedPoint): string | null {
+  if (decision === 'called' || decision === 'follow') return '该回，但没有开始回复。';
+  if (decision === 'chime' && chimeEnd === null) return '角色想插话，正在等时机。';
+  return null;
 }
 
 /** The requests that found messages answered already, by the ids of those messages. */

@@ -57,6 +57,9 @@ RUN case "$TARGETARCH" in \
  && mkdir -p /data && chown -R node:node /data
 
 COPY LICENSE THIRD_PARTY_NOTICES.md ./
+# The mode is also that of the folder this makes.
+COPY --chmod=755 docs/agent.md ./docs/
+COPY --chmod=755 docker/eku.sh /usr/local/bin/eku
 COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/packages/shared/package.json ./packages/shared/
@@ -73,6 +76,7 @@ USER node
 # The plugin builds on yt-dlp's internals, so an image whose yt-dlp cannot load it is not built.
 RUN yt-dlp -v --ignore-config --plugin-dirs apps/server/yt-dlp-plugins none: 2>&1 \
  | grep 'Extractor Plugins:.*BiliWbiSearch'
+RUN eku help > /dev/null
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \

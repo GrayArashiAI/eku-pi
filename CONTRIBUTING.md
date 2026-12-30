@@ -71,6 +71,7 @@ pnpm test
 - 测试数据必须是编造的。不要提交真实的聊天内容、群名、昵称、openid 或密钥。
 - 新增 B 站录制样本时，先用 `pnpm --filter @eku-pi/server bilibili:scrub-fixture` 整理，不要直接提交 yt-dlp 的输出，里面可能有登录信息。
 - 修改 `apps/server/src/db/schema.ts` 后，运行 `pnpm --filter @eku-pi/server db:generate`，把生成的 SQL 和 `meta/` 一起提交。已经提交过的迁移不要修改。全文索引、触发器这类 drizzle-kit 无法生成的内容，用 `pnpm --filter @eku-pi/server db:generate --custom` 创建空迁移后手写。
+- 新增或删除后台的接口后，更新 [docs/agent.md](./docs/agent.md) 里的接口列表，测试会检查有没有遗漏。`eku` 命令在本地用 `pnpm eku` 运行，`DATA_DIR` 要和后端的一样。
 - 沙盒容器里不能有密钥，也不能访问数据库。放宽隔离的改动要在 PR 里说明，并补充 `native/test.sh` 或对应的测试。
 - 升级 pnpm 时，同时修改 `package.json`、`docker/Dockerfile.app` 和 `docker/Dockerfile.sandbox`，再运行 `pnpm install` 更新锁文件。
 - 界面面向谁、每个页面的用途在 [apps/web/PRODUCT.md](./apps/web/PRODUCT.md)，样式和组件约定在 [apps/web/DESIGN.md](./apps/web/DESIGN.md)。

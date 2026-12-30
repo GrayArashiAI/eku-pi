@@ -59,7 +59,7 @@ export interface RunEntityTurnInput {
   triggers: readonly TriggerRef[];
   /**
    * modeOf(top reason of the triggers), 'wakeup' for a turn of wakeups alone, 'owner' for one the
-   * owner started in the web UI; written to the outbound rows' reply_mode.
+   * owner started outside the chat; written to the outbound rows' reply_mode.
    */
   triggerType: TriggerType;
   /**

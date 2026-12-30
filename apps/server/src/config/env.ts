@@ -286,6 +286,11 @@ export function prepareDataDirs(config: AppConfig): void {
   }
 }
 
+/** Where the server of this environment keeps its data. */
+export function dataDirOf(env: NodeJS.ProcessEnv = process.env): string {
+  return dataPaths(parseEnv(envSchema.pick({ DATA_DIR: true }), env).DATA_DIR).dataDir;
+}
+
 /** What the command line tools need: the data they read and the key of the provider secrets. */
 export interface ToolConfig {
   dbPath: string;

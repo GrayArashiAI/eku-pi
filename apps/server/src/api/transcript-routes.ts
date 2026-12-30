@@ -15,9 +15,9 @@ import { parseMessageId } from '../messages/message-view.js';
 import type { MessageSearch } from '../transcript/message-search.js';
 import type { TranscriptReader } from '../transcript/transcript.js';
 import { HttpError } from '../util/http-error.js';
-import { readJson, readQuery } from './http.js';
+import { positiveIntParam, readJson, readQuery } from './http.js';
 
-/** Turns per page. */
+/** Turns per page, unless fewer are asked for. */
 const PAGE_SIZE = 20;
 /** Messages per page of a search. */
 const SEARCH_PAGE_SIZE = 30;
@@ -27,11 +27,17 @@ const LIVE_TICK_MS = 250;
 const LIVE_PING_MS = 15_000;
 
 const id = z.string().min(1);
-const pageQuerySchema = z.union([
-  z.strictObject({ entityId: id, before: id.optional() }),
-  z.strictObject({ entityId: id, after: id }),
-  z.strictObject({ turnId: id }),
-]);
+const limit = positiveIntParam
+  .refine((n) => n <= PAGE_SIZE, { message: `最多 ${PAGE_SIZE}` })
+  .default(PAGE_SIZE);
+const pageQuerySchema = z.union(
+  [
+    z.strictObject({ entityId: id, before: id.optional(), limit }),
+    z.strictObject({ entityId: id, after: id, limit }),
+    z.strictObject({ turnId: id, limit }),
+  ],
+  { error: `要写 entityId（可以再加 before 或 after），或者写 turnId；limit 最多 ${PAGE_SIZE}` },
+);
 
 const placeQuerySchema = z.strictObject({ entityId: id, messageId: id });
 
@@ -87,8 +93,8 @@ export function registerTranscriptRoutes<E extends Env>(
     const q = pageQuerySchema.parse(readQuery(c));
     const page =
       'turnId' in q
-        ? await transcript.pageAround(q.turnId, PAGE_SIZE)
-        : await transcript.page(q.entityId, { ...q, limit: PAGE_SIZE });
+        ? await transcript.pageAround(q.turnId, q.limit)
+        : await transcript.page(q.entityId, q);
     if (!page) return c.json({ error: '找不到这段对话记录' }, 404);
     return c.json(page);
   });

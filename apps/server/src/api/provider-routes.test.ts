@@ -14,6 +14,30 @@ describe('providers and models', () => {
     ...over,
   });
 
+  it('takes a key by itself, and says what the service has against it', async () => {
+    const h = await loggedIn({
+      discoverModels: () => Promise.reject(new Error(`服务返回 401 ${'长'.repeat(600)}`)),
+    });
+    const add = (body: object) =>
+      h.json<{ id: string; error: string }>('/api/providers', 'POST', {
+        name: 'Example',
+        kind: 'openai_compat',
+        ...body,
+      });
+    const { status, body } = await add({ secret: 'sk-1' });
+    expect(status).toBe(201);
+    expect(h.handle.db.select().from(providers).all()).toMatchObject([{ secretSource: 'inline' }]);
+    expect((await add({})).status).toBe(400);
+
+    const refused = await h.json<{ error: string }>(
+      `/api/providers/${body.id}/sync-models`,
+      'POST',
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/^服务返回 401 长+…$/);
+    expect(refused.body.error).toHaveLength(500);
+  });
+
   it('never lists a secret and fills output limits from the window on sync', async () => {
     let catalog: DiscoveredModel[] = [
       discovered({ modelId: 'example/chat-v1' }),
@@ -250,6 +274,28 @@ describe('providers and models', () => {
     expect((await h.request('/api/models/mdl_missing', 'PATCH', { displayName: 'x' })).status).toBe(
       404,
     );
+  });
+
+  it('refuses an address with a password in it', async () => {
+    const h = await loggedIn();
+    const base = { name: 'Example', kind: 'openai_compat', secretSource: 'none' };
+    const address = 'https://api.example.com/v1/@org';
+    const created = await h.json<{ id: string }>('/api/providers', 'POST', {
+      ...base,
+      baseUrl: address,
+    });
+    expect(created.status).toBe(201);
+    for (const wrong of ['https://me:pass@api.example.com/v1', 'https://me@api.example.com']) {
+      for (const field of ['baseUrl', 'modelsUrl']) {
+        const made = await h.json('/api/providers', 'POST', { ...base, [field]: wrong });
+        expect([made.status, JSON.stringify(made.body)]).toEqual([
+          400,
+          expect.stringContaining('不能带用户名和密码'),
+        ]);
+        const path = `/api/providers/${created.body.id}`;
+        expect((await h.request(path, 'PATCH', { [field]: wrong })).status).toBe(400);
+      }
+    }
   });
 
   it('stores a key as sent and refuses padded keys and fields of another source', async () => {

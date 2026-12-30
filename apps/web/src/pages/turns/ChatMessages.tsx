@@ -1,4 +1,5 @@
 import {
+  JUDGMENT_REASON_TEXTS,
   type MessageJudgment,
   SELF_UID,
   type TranscriptJudgments,
@@ -14,7 +15,7 @@ import { JumpContext } from './jump.js';
 import { MoreButton } from './MoreButton.js';
 import { MediaThumb, useMedia } from './media.js';
 import { ReasonLine } from './ReasonLine.js';
-import { reasonText, wasLeft } from './reasons.js';
+import { wasLeft } from './reasons.js';
 import { splitLinks } from './text.js';
 
 export function LinkedText({ text }: { text: string }) {
@@ -219,7 +220,7 @@ function Message({
           {left && (
             <>
               <MoreButton
-                text={reasonText(left.reason)}
+                text={JUDGMENT_REASON_TEXTS[left.reason]}
                 open={whyOpen}
                 controls={whyId}
                 onToggle={() => setWhyOpen(!whyOpen)}

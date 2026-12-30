@@ -170,6 +170,8 @@ export class QqOfficialAdapter implements PlatformAdapter {
     this.outage = null;
     this.failure = null;
     const generation = ++this.runGeneration;
+    // The stored status is that of the last run.
+    this.updateAccountStatus('connecting', null);
 
     // Load persisted session_id, seq, and bot_platform_user_id for crash-safe Resume
     const acc = this.opts.handle.db

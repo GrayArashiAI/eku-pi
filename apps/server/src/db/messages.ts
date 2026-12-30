@@ -374,6 +374,28 @@ export class MessageRepository {
       .all();
   }
 
+  /** The newest `limit` rows from `fromTime` to `toTime`, both included, ascending. */
+  listInViewByTime(
+    view: EntityViewKey,
+    q: { fromTime: number | null; toTime: number | null; limit: number },
+  ): MessageRow[] {
+    requireNonNegativeInt('limit', q.limit);
+    return this.handle.db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          viewWhere(view),
+          q.fromTime === null ? undefined : gte(messages.createdAt, q.fromTime),
+          q.toTime === null ? undefined : lte(messages.createdAt, q.toTime),
+        ),
+      )
+      .orderBy(desc(messages.seq))
+      .limit(q.limit)
+      .all()
+      .reverse();
+  }
+
   /** The oldest `limit` rows with afterSeq < seq <= toSeq, ascending. */
   listAfterInView(
     view: EntityViewKey,

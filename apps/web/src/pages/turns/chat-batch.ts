@@ -56,7 +56,7 @@ export interface ChatBatch {
   replyTargets: ReadonlySet<string>;
   wakeups: Wakeup[];
   memories: RecalledMemory[];
-  /** Text outside the elements: what the owner wrote in the web UI. */
+  /** Text outside the elements: what the owner wrote outside the chat. */
   rest: string;
 }
 

@@ -84,19 +84,29 @@ export function needsServiceAddress(kind: ProviderKind): boolean {
 
 export const SERVICE_ADDRESS_MISSING = '这种服务必须填写接口地址';
 
+/** No request can be sent to an address with a password in it, and the error would show it. */
+const serviceAddressSchema = z
+  .string()
+  .url()
+  .refine((address) => !/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(address), {
+    message: '地址里不能带用户名和密码',
+  });
+
 export const createProviderSchema = z
   .strictObject({
     name: z.string().min(1).max(120),
     kind: providerKindSchema,
-    baseUrl: z.string().url().optional().nullable(),
-    modelsUrl: z.string().url().optional().nullable(),
+    baseUrl: serviceAddressSchema.optional().nullable(),
+    modelsUrl: serviceAddressSchema.optional().nullable(),
     extraHeaders: z.record(z.string(), z.string()).optional(),
     sessionHeader: sessionHeaderSchema.nullable().optional(),
-    secretSource: secretSourceSchema.default('env'),
+    /** Without it, what is given of the next two tells. */
+    secretSource: secretSourceSchema.optional(),
     envVarName: z.string().regex(ENV_VAR_NAME_REGEX).optional().nullable(),
     secret: z.string().optional(),
     enabled: z.boolean().default(true),
   })
+  .transform((d) => ({ ...d, secretSource: d.secretSource ?? (d.secret ? 'inline' : 'env') }))
   .refine(
     (d) => {
       if (d.secretSource === 'none') return true;
@@ -113,8 +123,8 @@ export const createProviderSchema = z
 export const updateProviderSchema = z.strictObject({
   name: z.string().min(1).max(120).optional(),
   kind: providerKindSchema.optional(),
-  baseUrl: z.string().url().optional().nullable(),
-  modelsUrl: z.string().url().optional().nullable(),
+  baseUrl: serviceAddressSchema.optional().nullable(),
+  modelsUrl: serviceAddressSchema.optional().nullable(),
   extraHeaders: z.record(z.string(), z.string()).optional(),
   sessionHeader: sessionHeaderSchema.nullable().optional(),
   secretSource: secretSourceSchema.optional(),
@@ -896,16 +906,19 @@ export const memoryLogDetailSchema: z.ZodType<MemoryLogDetail> = z.discriminated
 ]);
 
 /** Whom an owner entry is about: the whole chat, or one or more members (users.id). */
-export const memoryAboutInputSchema = z.union([
-  z.strictObject({ group: z.literal(true) }),
-  z.strictObject({
-    userIds: z
-      .array(z.string().min(1))
-      .min(1)
-      .max(20)
-      .refine((ids) => new Set(ids).size === ids.length, { message: 'userIds 不能重复' }),
-  }),
-]);
+export const memoryAboutInputSchema = z.union(
+  [
+    z.strictObject({ group: z.literal(true) }),
+    z.strictObject({
+      userIds: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(20)
+        .refine((ids) => new Set(ids).size === ids.length, { message: 'userIds 不能重复' }),
+    }),
+  ],
+  { error: 'about 要写成 {"group":true} 或 {"userIds":["usr_…"]}，最多 20 个人，不能重复' },
+);
 
 // Content is sanitized and measured against settings.memory.entryMaxChars by the route.
 export const createMemoryEntrySchema = z.strictObject({
@@ -987,7 +1000,10 @@ export const wakeupStatusReasonSchema = z.enum([
 export const wakeupCreatorSchema = z.enum(['agent', 'owner']) satisfies z.ZodType<WakeupCreator>;
 
 /** 'YYYY-MM-DD HH:mm' in the app time zone; whether the time exists there is checked later. */
-export const localDateTimeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+export const localDateTimeSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/, '时间要写成 2026-12-30T20:15')
+  .transform((time) => time.replace('T', ' '));
 
 // The prompt is checked against settings.wakeup.promptMaxChars by the service, not here.
 export const createWakeupSchema = z.strictObject({

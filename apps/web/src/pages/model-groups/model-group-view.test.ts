@@ -176,14 +176,19 @@ describe('takesThinkingLevel', () => {
 });
 
 describe('savedRoleModes', () => {
-  it('saves only the roles that rotate over more than one step', () => {
+  it('lets only a role with more than one step rotate', () => {
     const step = { providerId: 'p', modelId: 'm' };
     expect(
       savedRoleModes(
         { main: [step, step], decision: [step], web_search: [step, step] },
         { main: 'rotate', decision: 'rotate', web_search: 'fallback', transcribe: 'rotate' },
       ),
-    ).toEqual({ main: 'rotate' });
+    ).toEqual({
+      main: 'rotate',
+      decision: 'fallback',
+      web_search: 'fallback',
+      transcribe: 'fallback',
+    });
   });
 });
 

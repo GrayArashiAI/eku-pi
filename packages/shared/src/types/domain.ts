@@ -191,7 +191,7 @@ export interface PersonaMemoryConfig {
 
 export type ChatType = 'group' | 'dm';
 export type MemberRole = 'owner' | 'admin' | 'member';
-/** Why a turn started; 'owner': the owner wrote to her in the web UI. */
+/** Why a turn started; 'owner': the owner wrote to her outside the chat. */
 export type TriggerType = 'addressed' | 'follow' | 'chime' | 'wakeup' | 'owner';
 export type AlertSeverity = 'info' | 'warn' | 'error';
 

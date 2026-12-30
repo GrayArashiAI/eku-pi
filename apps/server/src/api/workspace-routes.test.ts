@@ -46,7 +46,8 @@ describe("a chat's workspace", () => {
       body: { path: '新年.png' },
     });
     await w.add('page.html', Buffer.from('<b>hi</b>'));
-    expect((await w.add('n.md', Buffer.from('hi'), { folder: 'z/notes' })).body.path).toBe(
+    // As she writes it: a leading slash would be the root of the sandbox for her.
+    expect((await w.add('n.md', Buffer.from('hi'), { folder: '/z/notes' })).body.path).toBe(
       'z/notes/n.md',
     );
     const { entries } = (await w.list()).body;

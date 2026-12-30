@@ -244,6 +244,8 @@ export class KeyPool {
    * every judgment request, so one alert stands for the whole outage until the provider resolves.
    */
   private readonly secretAlerted = new Set<string>();
+  /** Services that steps name and that do not exist, with an alert already raised. */
+  private readonly missingAlerted = new Set<string>();
   /**
    * Per provider, the categories of failure the owner has to fix by hand that are already
    * alerted. A rejected key fails every judgment request and every turn, so one alert stands for
@@ -393,6 +395,19 @@ export class KeyPool {
     });
   }
 
+  private alertMissing({ providerId, modelId }: ModelFallbackStep): void {
+    if (this.missingAlerted.has(providerId)) return;
+    this.missingAlerted.add(providerId);
+    this.alerts.record({
+      code: 'MODEL_STEP_UNUSABLE',
+      severity: 'warn',
+      source: `provider:${providerId}`,
+      title: `模型组合里的模型 ${modelId} 没有对应的服务，已经跳过`,
+      detail: { providerId, modelId },
+      now: this.clock.now(),
+    });
+  }
+
   resolveSteps(steps: readonly ModelFallbackStep[]): ResolvedStep[] {
     const resolved: ResolvedStep[] = [];
     for (const step of steps) {
@@ -402,7 +417,11 @@ export class KeyPool {
         .where(eq(providers.id, step.providerId))
         .get();
 
-      if (!prov?.enabled) continue;
+      if (!prov) {
+        this.alertMissing(step);
+        continue;
+      }
+      if (!prov.enabled) continue;
 
       let secret: string;
       try {

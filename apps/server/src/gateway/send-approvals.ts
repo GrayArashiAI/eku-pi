@@ -41,8 +41,8 @@ interface Question {
 }
 
 /**
- * What she wants to say in a chat while she answers the owner in the web UI. It goes out once the
- * owner agrees. The turn waits meanwhile, and with it every reply the chat needs, so after a while
+ * What she wants to say in a chat while she answers a 后台消息. It goes out once the owner agrees.
+ * The turn waits meanwhile, and with it every reply the chat needs, so after a while
  * the first of those ends the wait with a no.
  */
 export class SendApprovals {

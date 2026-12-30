@@ -20,4 +20,25 @@ describe('alerts', () => {
     alertRepo.acknowledge(alertId);
     expect(counts()).toEqual([0, 1, 0]);
   });
+
+  it('lists the last raised one first', () => {
+    const repo = new AlertRepository(handle);
+    const raise = (title: string, now: number) =>
+      repo.record({
+        code: 'MODEL_DEPRECATED',
+        severity: 'warn',
+        source: title,
+        title,
+        now,
+        countInto: 'unread',
+      });
+    raise('先', 1000);
+    raise('后', 2000);
+    raise('先', 3000);
+    const listed = repo.list({ limit: 2 });
+    expect(listed.map((a) => [a.title, a.count])).toEqual([
+      ['先', 2],
+      ['后', 1],
+    ]);
+  });
 });

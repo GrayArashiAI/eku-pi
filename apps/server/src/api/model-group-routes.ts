@@ -16,6 +16,11 @@ import type { Clock } from '../util/clock.js';
 import { HttpError } from '../util/http-error.js';
 import { readJson } from './http.js';
 
+/** A change names only the roles it is about; the others stay. */
+function withRoles(storedJson: string, changed: Record<string, unknown>): string {
+  return JSON.stringify({ ...JSON.parse(storedJson), ...changed });
+}
+
 interface ModelGroupRouteDeps {
   handle: DatabaseHandle;
   sessionManager: EntitySessionManager;
@@ -72,13 +77,18 @@ export function registerModelGroupRoutes(app: Hono, deps: ModelGroupRouteDeps): 
 
   app.patch('/api/model-groups/:id', async (c) => {
     const id = c.req.param('id');
+    // Before the row is read: another request can change it while the body still arrives.
+    const body = updateModelGroupSchema.parse(await readJson(c));
     const existing = deps.handle.db
-      .select({ optionsJson: modelGroups.optionsJson })
+      .select({
+        rolesJson: modelGroups.rolesJson,
+        roleModesJson: modelGroups.roleModesJson,
+        optionsJson: modelGroups.optionsJson,
+      })
       .from(modelGroups)
       .where(eq(modelGroups.id, id))
       .get();
     if (!existing) return c.json({ error: '模型组合不存在' }, 404);
-    const body = updateModelGroupSchema.parse(await readJson(c));
     // A role whose owner just saved its steps starts from the first one of them.
     if (body.roles !== undefined || body.roleModes !== undefined) {
       resetRolePositions(deps.handle, id);
@@ -88,8 +98,12 @@ export function registerModelGroupRoutes(app: Hono, deps: ModelGroupRouteDeps): 
       .set({
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
-        ...(body.roles !== undefined ? { rolesJson: JSON.stringify(body.roles) } : {}),
-        ...(body.roleModes !== undefined ? { roleModesJson: JSON.stringify(body.roleModes) } : {}),
+        ...(body.roles !== undefined
+          ? { rolesJson: withRoles(existing.rolesJson, body.roles) }
+          : {}),
+        ...(body.roleModes !== undefined
+          ? { roleModesJson: withRoles(existing.roleModesJson, body.roleModes) }
+          : {}),
         ...(body.options !== undefined
           ? {
               optionsJson: JSON.stringify({

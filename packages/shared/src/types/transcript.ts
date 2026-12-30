@@ -66,7 +66,7 @@ export interface SendApproval extends Pick<TranscriptOwnMessage, 'text' | 'quote
   id: string;
 }
 
-/** What the owner wrote to her in the web UI, until its turn ends. */
+/** What the owner wrote to her outside the chat, until its turn ends. */
 export interface OwnerMessage {
   id: string;
   text: string;

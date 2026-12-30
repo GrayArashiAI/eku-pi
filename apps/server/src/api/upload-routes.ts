@@ -16,7 +16,7 @@ const openUploadSchema = z.strictObject({
   lastModified: z.number(),
 });
 
-/** Files the pages send in pieces, before a request names one by its id. */
+/** Files that arrive in pieces, before a request names one by its id. */
 export function registerUploadRoutes(
   app: Hono,
   deps: { uploads: UploadStore; settings: AppSettingsService },

@@ -180,7 +180,7 @@ describe('ProviderCatalog.start', () => {
     const h = setup({
       env: { DEEPSEEK_API_KEY: 'sk-d', GEMINI_API_KEY: 'g' },
       discover: async ({ kind }) => {
-        if (kind === 'google') throw new Error('Model discovery failed (400)');
+        if (kind === 'google') throw new Error('服务返回 400');
         return [chatModel('deepseek-x')];
       },
     });

@@ -8,6 +8,7 @@ import type { SessdataStore } from '../bilibili/sessdata.js';
 import type { YtDlpRunner } from '../bilibili/yt-dlp.js';
 import type { SecretCipher } from '../config/crypto.js';
 import type { AppConfig } from '../config/env.js';
+import { cameThroughSocket } from '../control/local-socket.js';
 import type { DatabaseHandle } from '../db/database.js';
 import { EntityRepository } from '../db/entities.js';
 import { TurnSnapshotRepository } from '../db/turn-snapshots.js';
@@ -49,6 +50,7 @@ import { registerJudgmentRoutes } from './judgment-routes.js';
 import { registerMediaRoutes } from './media-routes.js';
 import { registerMemoryRoutes } from './memory-routes.js';
 import { registerModelGroupRoutes } from './model-group-routes.js';
+import { registerOpsRoutes } from './ops-routes.js';
 import { registerOverviewRoutes } from './overview-routes.js';
 import { registerPeopleRoutes } from './people-routes.js';
 import { registerPersonaRoutes } from './persona-routes.js';
@@ -65,6 +67,7 @@ import { registerWakeupRoutes } from './wakeup-routes.js';
 import { registerWorkspaceRoutes, workspaceAccess } from './workspace-routes.js';
 
 export interface ServerAppDeps {
+  startedAt: number;
   config: AppConfig;
   handle: DatabaseHandle;
   cipher: SecretCipher;
@@ -178,7 +181,11 @@ export function createServerApp(options: ServerAppDeps): Hono {
 
   // Everything registered from here on needs a login.
   app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/health' || c.req.path.startsWith('/api/auth/')) {
+    if (
+      c.req.path === '/api/health' ||
+      c.req.path.startsWith('/api/auth/') ||
+      cameThroughSocket(c)
+    ) {
       return next();
     }
     return deps.auth.requireAuthMiddleware(deps.getRemoteAddress)(c, next);
@@ -219,6 +226,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
     timeZone: () => deps.settings.get().timeZone,
     showReasons: () => deps.settings.get().transcript.showReasons,
   });
+  registerOpsRoutes(app, { ...deps, entities: entityRepo, transcript });
   registerTranscriptRoutes(app, {
     transcript,
     messageSearch: new MessageSearch({

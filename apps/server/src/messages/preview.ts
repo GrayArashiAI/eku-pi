@@ -16,11 +16,16 @@ export function ownMessagePreview(views: MessageViewBuilder, row: MessageRow): s
   return attachment ? `[${ATTACHMENT_NAMES[attachment.kind]}]` : null;
 }
 
-/** A message as one short line, with the names of what is attached to it. */
-export function messagePreview(message: SerializableMessage, selfDisplayName: string): string {
+/** What a message says, with the names of what is attached to it. */
+export function messageText(message: SerializableMessage, selfDisplayName: string): string {
   const text = renderMentionText(message.text, message.mentions, selfDisplayName);
-  const line = oneLine(
-    [text, ...message.attachments.map((a) => `[${ATTACHMENT_NAMES[a.kind]}]`)].join(' '),
-  );
+  return [text, ...message.attachments.map((a) => `[${ATTACHMENT_NAMES[a.kind]}]`)]
+    .filter((part) => part !== '')
+    .join(' ');
+}
+
+/** A message as one short line. */
+export function messagePreview(message: SerializableMessage, selfDisplayName: string): string {
+  const line = oneLine(messageText(message, selfDisplayName));
   return [...line].slice(0, PREVIEW_CHARS).join('');
 }

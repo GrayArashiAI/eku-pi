@@ -1,5 +1,5 @@
 import type { AlertCode, AlertSeverity } from '@eku-pi/shared';
-import { and, desc, eq, gt, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { DatabaseHandle } from './database.js';
 import { newId } from './ids.js';
 import { alerts } from './schema.js';
@@ -20,6 +20,7 @@ export interface AlertInput {
 }
 
 const COUNT_INTO_MS = 86_400_000;
+const RAISED_AT = sql<number>`coalesce(${alerts.lastAt}, ${alerts.createdAt})`;
 
 /** Where provider and model-step alerts go: the alerts table, or a CLI's stderr. */
 export interface AlertSink {
@@ -76,7 +77,7 @@ export class AlertRepository implements AlertSink {
     return id;
   }
 
-  /** Newest first. */
+  /** Newest first, by the last time each was raised. */
   list({ acknowledged, limit = 100 }: { acknowledged?: boolean; limit?: number } = {}) {
     const { acknowledgedAt } = alerts;
     return this.handle.db
@@ -89,7 +90,18 @@ export class AlertRepository implements AlertSink {
             ? isNotNull(acknowledgedAt)
             : isNull(acknowledgedAt),
       )
-      .orderBy(desc(alerts.createdAt))
+      .orderBy(desc(RAISED_AT))
+      .limit(limit)
+      .all();
+  }
+
+  /** Newest first. One the owner has read can have been raised again after `since`. */
+  listUnreadOrSince(since: number, limit: number) {
+    return this.handle.db
+      .select()
+      .from(alerts)
+      .where(or(isNull(alerts.acknowledgedAt), gte(RAISED_AT, since)))
+      .orderBy(desc(RAISED_AT))
       .limit(limit)
       .all();
   }
@@ -139,12 +151,7 @@ export class AlertRepository implements AlertSink {
     this.handle.db
       .update(alerts)
       .set({ acknowledgedAt: now })
-      .where(
-        and(
-          isNull(alerts.acknowledgedAt),
-          lte(sql`coalesce(${alerts.lastAt}, ${alerts.createdAt})`, upTo),
-        ),
-      )
+      .where(and(isNull(alerts.acknowledgedAt), lte(RAISED_AT, upTo)))
       .run();
   }
 }

@@ -265,6 +265,29 @@ export type JudgmentReason =
   /** The request failed, and nothing addressed her. */
   | 'failed';
 
+/** The reasons in words, for the owner. */
+export const JUDGMENT_REASON_TEXTS: Record<JudgmentReason, string> = {
+  at: '@ 了角色。',
+  reply: '引用了角色的消息。',
+  alias: '叫了角色的名字。',
+  wake: '没有 @，但看起来在跟角色说话。',
+  follow: '角色刚说过话，看起来还在跟角色聊。',
+  chime: '没人找角色，是角色自己想说的。',
+  others: '在跟别人说话。',
+  not_wake: '看起来没在跟角色说话。',
+  not_follow: '看起来没在跟角色聊。',
+  not_chime: '角色不太想插话。',
+  follow_held: '角色想继续聊，但最近说得够多了。',
+  chime_held: '角色想插话，但最近说得够多了。',
+  multiplier: '这位群友的回复倍率较低，所以没回。',
+  covered: '角色刚才的话已经回应了这条，或者它只是附和。',
+  chime_abandoned: '角色想插话，等的时候话题过去了。',
+  chime_superseded: '角色想插话，但当时要回别的消息。',
+  chime_interrupted: '角色想插话，等的时候服务重启了。',
+  chime_cancelled: '角色想插话，还没说就取消了。',
+  failed: '判断失败，当时只回 @、引用和叫名字的消息。',
+};
+
 export interface MessageJudgment {
   /** messages.id */
   messageId: string;

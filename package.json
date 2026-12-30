@@ -33,6 +33,7 @@
     "typecheck": "pnpm --filter @eku-pi/shared build && pnpm --filter @eku-pi/sandbox build && pnpm -r typecheck",
     "check": "biome check .",
     "check:fix": "biome check --write .",
+    "eku": "pnpm --silent --filter @eku-pi/server eku",
     "judgment:reask": "pnpm --filter @eku-pi/server judgment:reask",
     "judgment:replay": "pnpm --filter @eku-pi/server judgment:replay",
     "memory:dryrun": "pnpm --filter @eku-pi/server memory:dryrun",

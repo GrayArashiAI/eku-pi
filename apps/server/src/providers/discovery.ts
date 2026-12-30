@@ -8,6 +8,7 @@ import {
 } from '@eku-pi/shared';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
+import { errorText } from '../util/error-text.js';
 import {
   GOOGLE_DEFAULT_BASE_URL,
   OPENAI_DEFAULT_BASE_URL,
@@ -191,15 +192,27 @@ interface DiscoveryInput {
   fetchImpl?: typeof fetch;
 }
 
+const NO_MODEL_LIST = '这个地址返回的不是模型列表，请检查地址';
+
 /** The reply of a model list that takes the key as a bearer token. */
 async function readModelList(endpoint: string, input: DiscoveryInput): Promise<unknown> {
   const headers = new Headers({ authorization: `Bearer ${input.apiKey}` });
   for (const [name, value] of Object.entries(input.extraHeaders ?? {})) headers.set(name, value);
-  const res = await (input.fetchImpl ?? fetch)(endpoint, { method: 'GET', headers });
-  if (!res.ok) {
-    throw new Error(`Model discovery failed (${res.status}): ${await res.text()}`);
+  let res: Response;
+  try {
+    res = await (input.fetchImpl ?? fetch)(endpoint, { method: 'GET', headers });
+  } catch (err) {
+    // The reason of a failed fetch is in its cause.
+    const reason = err instanceof Error && err.cause ? err.cause : err;
+    throw new Error(`连不上 ${endpoint}：${errorText(reason)}`, { cause: err });
   }
-  return res.json();
+  const text = await res.text();
+  if (!res.ok) throw new Error(`服务返回 ${res.status} ${text}`);
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(NO_MODEL_LIST, { cause: err });
+  }
 }
 
 /**
@@ -283,8 +296,9 @@ export async function discoverProviderModels(input: DiscoveryInput): Promise<Dis
 
   if (input.kind === 'typesafe') {
     const base = (input.baseUrl ?? TYPESAFE_DEFAULT_BASE_URL).replace(/\/+$/, '');
-    const { models } = typesafeListSchema.parse(await readModelList(`${base}/v1/models`, input));
-    const names = new Set([TYPESAFE_PINNED_MODEL, ...models.map((m) => m.name)]);
+    const list = typesafeListSchema.safeParse(await readModelList(`${base}/v1/models`, input));
+    if (!list.success) throw new Error(NO_MODEL_LIST);
+    const names = new Set([TYPESAFE_PINNED_MODEL, ...list.data.models.map((m) => m.name)]);
     return [...names].map(typesafeModel);
   }
 
@@ -294,7 +308,7 @@ export async function discoverProviderModels(input: DiscoveryInput): Promise<Dis
     `${(input.baseUrl ?? OPENAI_DEFAULT_BASE_URL).replace(/\/+$/, '')}/models`;
   const payload = await readModelList(endpoint, input);
   const rows = z.looseObject({ data: z.array(z.unknown()) }).safeParse(payload);
-  if (!rows.success) return [];
+  if (!rows.success) throw new Error(NO_MODEL_LIST);
   const listed = rows.data.data.flatMap((raw) => {
     const row = listedModelSchema.safeParse(raw);
     return row.success ? [listedModel(row.data)] : [];

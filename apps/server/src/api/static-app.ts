@@ -11,10 +11,11 @@ interface StaticAppDeps {
 
 /** The web console; unknown paths get its page, unknown API paths a 404. */
 export function registerStaticApp(app: Hono, deps: StaticAppDeps): void {
+  app.all('/api/*', (c) =>
+    // Not what a route says when the object is gone.
+    c.json({ error: `没有这个接口：${c.req.method} ${c.req.path}` }, 404),
+  );
   app.get('*', async (c) => {
-    if (c.req.path.startsWith('/api/')) {
-      return c.json({ error: 'Not found' }, 404);
-    }
     const distDir = deps.config.webDistDir;
     if (!fs.existsSync(distDir)) {
       return c.text(

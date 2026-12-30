@@ -39,6 +39,21 @@ describe('model groups', () => {
     expect((await read())?.currentSteps).toEqual({ main: 0, decision: 0 });
     expect(await patch({ roleModes: { main: 'random' } })).toBe(400);
 
+    const [first] = steps;
+    expect(await patch({ roles: { main: [first] }, roleModes: { main: 'fallback' } })).toBe(200);
+    expect(await read()).toMatchObject({
+      roles: { main: [first], decision: steps },
+      roleModes: { main: 'fallback', decision: 'rotate' },
+    });
+
+    // Two at once, as from the page and an agent.
+    await Promise.all([
+      patch({ roles: { main: steps } }),
+      patch({ roles: { decision: [first] }, roleModes: { decision: 'fallback' } }),
+    ]);
+    expect(await read()).toMatchObject({ roles: { main: steps, decision: [first] } });
+    expect(await patch({ roleModes: { main: 'rotate' } })).toBe(200);
+
     fail('main');
     expect((await h.request(`/api/model-groups/${id}`, 'DELETE')).status).toBe(200);
     expect(h.handle.db.select().from(modelRolePositions).all()).toEqual([]);

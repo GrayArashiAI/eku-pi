@@ -71,6 +71,25 @@ describe('discoverProviderModels for an OpenAI-compatible service', () => {
     expect(own.requests[0]?.headers.get('authorization')).toBe('Basic abc');
   });
 
+  it('says why there is no list', async () => {
+    const of = (fetchImpl: () => Promise<Response>) =>
+      discoverProviderModels({
+        kind: 'openai_compat',
+        apiKey: 'k',
+        baseUrl: 'https://api.example.com/v1',
+        fetchImpl,
+      });
+    await expect(of(async () => new Response('<html>'))).rejects.toThrow('不是模型列表');
+    await expect(of(async () => Response.json({ models: [] }))).rejects.toThrow('不是模型列表');
+    await expect(of(async () => new Response('no key', { status: 401 }))).rejects.toThrow(
+      '服务返回 401 no key',
+    );
+    const refused = new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') });
+    await expect(of(() => Promise.reject(refused))).rejects.toThrow(
+      '连不上 https://api.example.com/v1/models：ECONNREFUSED',
+    );
+  });
+
   it('takes the text prices a row states', async () => {
     const priced = await only({
       id: 'some-chat',
@@ -223,6 +242,7 @@ describe('discoverProviderModels for TypeSafe', () => {
     expect((await models).map((m) => m.modelId)).toEqual(['jev-1.16.0']);
     const refused = discoverTypesafe(Response.json({ detail: 'Invalid API key' }, { status: 401 }));
     await expect(refused.models).rejects.toThrow('401');
+    await expect(discoverTypesafe(Response.json([])).models).rejects.toThrow('不是模型列表');
   });
 });
 

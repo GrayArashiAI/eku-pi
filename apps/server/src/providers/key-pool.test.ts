@@ -555,4 +555,15 @@ describe('KeyPool.resolveSteps', () => {
     pool.resolveSteps(h.steps);
     expect(missing()).toBe(2);
   });
+
+  it('alerts once when a service does not exist, and never about a disabled one', () => {
+    const h = setup();
+    h.handle.db.update(providers).set({ enabled: false }).where(eq(providers.id, 'prvA')).run();
+    const pool = new KeyPool(h.handle, new SecretCipher(crypto.randomBytes(32)), h.clock);
+    const steps = [{ providerId: 'prvGone', modelId: 'm1' }, ...h.steps];
+    for (let n = 0; n < 2; n += 1) {
+      expect(pool.resolveSteps(steps).map((r) => r.provider.id)).toEqual(['prvB']);
+    }
+    expect(h.alertCodes()).toEqual(['MODEL_STEP_UNUSABLE']);
+  });
 });

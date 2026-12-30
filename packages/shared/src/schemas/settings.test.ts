@@ -661,9 +661,12 @@ describe('external tool inputs', () => {
     expect(
       createWakeupSchema.parse({ entityId: 'ent_1', at: '2026-12-20 09:30', prompt: '提醒' }),
     ).toEqual({ entityId: 'ent_1', at: '2026-12-20 09:30', prompt: '提醒' });
+    expect(updateWakeupSchema.parse({ at: '2026-12-20T09:30' })).toEqual({
+      at: '2026-12-20 09:30',
+    });
     for (const at of [
-      '2026-12-20T09:30',
       '2026-12-20 9:30',
+      '2026-12-20T09:30Z',
       '2026-12-20 09:30:00',
       ' 2026-12-20 09:30',
     ]) {

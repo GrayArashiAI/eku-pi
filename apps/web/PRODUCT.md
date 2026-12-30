@@ -31,6 +31,7 @@ The console configures and observes the bots without editing JSON or the databas
 
 - UI copy is Chinese.
 - Secrets are never shown again after they are saved.
+- The owner's agent uses the same routes through the `eku` command in the container, without a login. `docs/agent.md` is its guide.
 - Media comes from authenticated endpoints with `nosniff` and a strict CSP. The app itself runs under a CSP that allows its own origin only.
 - Exports of personas and sticker packs carry `schemaVersion`; an import refuses any other version or shape.
 

@@ -1,4 +1,9 @@
-import type { TranscriptLive, TranscriptStep, TriggerType } from '@eku-pi/shared';
+import {
+  JUDGMENT_REASON_TEXTS,
+  type TranscriptLive,
+  type TranscriptStep,
+  type TriggerType,
+} from '@eku-pi/shared';
 import { BookOpen, Braces, Clock, History, Paperclip } from 'lucide-react';
 import { type ReactNode, useContext, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -13,7 +18,7 @@ import { MoreButton } from './MoreButton.js';
 import { Eased, useNewInput } from './motion.js';
 import { OwnerText } from './OwnerText.js';
 import { JudgmentsContext, ReasonLine } from './ReasonLine.js';
-import { reasonsOf, reasonText } from './reasons.js';
+import { reasonsOf } from './reasons.js';
 import { CopyButton, StepRow } from './StepRow.js';
 import { noteCount, noteText } from './step-view.js';
 
@@ -259,7 +264,7 @@ export function InputBlock({
             <>
               {reasons.length > 0 ? (
                 <MoreButton
-                  text={reasons.map((r) => reasonText(r.reason)).join('\n')}
+                  text={reasons.map((r) => JUDGMENT_REASON_TEXTS[r.reason]).join('\n')}
                   open={whyOpen}
                   controls={whyId}
                   onToggle={() => setWhyOpen(!whyOpen)}

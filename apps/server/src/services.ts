@@ -140,6 +140,8 @@ export interface CoreServicesOptions {
 }
 
 export interface CoreServices {
+  /** When the start began, before any of its steps could raise an alert. */
+  startedAt: number;
   settings: AppSettingsService;
   /** Pictures in its views are matched against stickers and the owner's descriptions. */
   messageViews: MessageViewBuilder;
@@ -152,7 +154,7 @@ export interface CoreServices {
   describer: MediaDescriptionService;
   media: QueuedMediaIngestService;
   sendPrep: SendPreparer;
-  /** Files the pages send, until a request makes something of them. */
+  /** Uploaded files, until a request makes something of them. */
   uploads: UploadStore;
   keyPool: KeyPool;
   /** Requests to addresses on the open internet. */
@@ -199,6 +201,7 @@ export interface CoreServices {
 export async function createCoreServices(opts: CoreServicesOptions): Promise<CoreServices> {
   const { config, logger, handle, cipher } = opts;
   const clock = opts.clock ?? new RealClock();
+  const startedAt = clock.now();
 
   const settings = new AppSettingsService(handle, clock);
   // Fails startup on a stored row that does not validate, instead of running on defaults.
@@ -812,6 +815,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
   });
 
   return {
+    startedAt,
     settings,
     messageViews,
     mediaStore,

@@ -163,6 +163,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     handle,
     cipher,
     auth,
+    startedAt: services.startedAt,
     gateway: services.gateway,
     sessionManager: services.sessionManager,
     settings: services.settings,

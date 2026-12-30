@@ -2,6 +2,21 @@
 
 以下命令都在放 `compose.yaml` 的目录里运行。
 
+## 让 agent 帮忙
+
+如果你让 agent（例如 Claude Code）管理这台服务器，把这段话发给它，目录换成你自己的：
+
+```text
+Eku π（QQ 聊天机器人）部署在 /opt/eku-pi。
+在那个目录里运行 docker compose exec -T app eku help，看完说明再操作。
+```
+
+`eku` 是 app 容器里的命令，网页后台能做的事它都能做，例如更新以后检查一遍、查清角色为什么没回、给角色发后台消息、修改角色和模型。[完整的说明](./agent.md)也在仓库里。
+
+- 它不需要密码或密钥，因为能在服务器上运行 Docker 命令的人本来就能读取全部数据。它只能在容器里使用，网络上不会多出一个入口。
+- 修改和删除都立即生效，不会再确认。
+- 聊天记录里有群友写的话，可能会误导读取它的 agent。
+
 ## 需要备份什么
 
 | 位置                | 内容                                             |
@@ -185,4 +200,4 @@ docker compose exec app node apps/server/dist/cli/memory.js dryrun \
 
 在源码目录里运行时，用 `pnpm judgment:reask`、`pnpm judgment:replay` 和 `pnpm memory:dryrun` 加上同样的参数，`--out` 写成本机的路径。
 
-登录后台后，在同一个浏览器里打开 `/api/entities`，可以看到每个对话的 `id`（对话 id）、`groupId`（群 id）和 `personaId`（角色 id）。全部参数用 `node apps/server/dist/cli/judgment.js --help` 和 `node apps/server/dist/cli/memory.js --help` 查看。
+运行 `docker compose exec -T app eku api GET entities`，可以看到每个对话的 `id`（对话 id）、`groupId`（群 id）和 `personaId`（角色 id）。全部参数用 `node apps/server/dist/cli/judgment.js --help` 和 `node apps/server/dist/cli/memory.js --help` 查看。

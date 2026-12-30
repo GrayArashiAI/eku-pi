@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
+    "eku": "tsx src/cli/eku.ts",
     "judgment:reask": "tsx src/cli/judgment.ts reask",
     "judgment:replay": "tsx src/cli/judgment.ts replay",
     "memory:dryrun": "tsx src/cli/memory.ts dryrun",

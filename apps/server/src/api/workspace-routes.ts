@@ -43,7 +43,8 @@ const entryQuerySchema = z.strictObject({ path: pathSchema.min(1) });
 
 const addFileSchema = z.strictObject({
   uploadId: z.string().min(1),
-  folder: pathSchema,
+  // The answer has the path as she writes it, and for her a leading slash is the sandbox's root.
+  folder: pathSchema.transform((folder) => folder.replace(/^\/+/, '')),
   name: fileNameSchema,
   /** What happens when there is a file of that name: the new one may get a number instead. */
   existing: z.enum(['refuse', 'replace', 'number']),

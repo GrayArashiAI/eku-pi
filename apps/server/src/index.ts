@@ -1,9 +1,11 @@
+import type { Server } from 'node:net';
 import { serve } from '@hono/node-server';
 import { createServerApp } from './api/app.js';
 import { AuthService } from './auth/service.js';
 import { SecretCipher } from './config/crypto.js';
 import { configWarnings, loadConfig, prepareDataDirs, StartupError } from './config/env.js';
 import { createLogger } from './config/logger.js';
+import { listenOnLocalSocket, localSocketPath } from './control/local-socket.js';
 import { openDatabase } from './db/database.js';
 import { createCoreServices } from './services.js';
 import { VERSION } from './version.js';
@@ -37,6 +39,7 @@ async function main() {
     handle,
     cipher,
     auth,
+    startedAt: services.startedAt,
     gateway: services.gateway,
     sessionManager: services.sessionManager,
     settings: services.settings,
@@ -70,6 +73,7 @@ async function main() {
     },
   });
 
+  let localServer: Server | undefined;
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     logger.info(
       {
@@ -81,6 +85,9 @@ async function main() {
       },
       'Eku π server started',
     );
+    // Only now: a second server on the same data ends at the port that is taken, before it takes
+    // the socket of the first.
+    localServer = listenOnLocalSocket(app, localSocketPath(config.dataDir), logger);
   });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
@@ -94,6 +101,7 @@ async function main() {
     shuttingDown = true;
     logger.info('Shutting down Eku π server...');
     server.close();
+    localServer?.close();
     try {
       await services.stop();
     } catch (err) {

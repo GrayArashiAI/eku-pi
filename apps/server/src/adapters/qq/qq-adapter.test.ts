@@ -1941,11 +1941,6 @@ describe('QqOfficialAdapter gateway connection', () => {
   });
 
   it('leaves the status to stop() when the start-up token check fails afterwards', async () => {
-    fx.handle.db
-      .update(accounts)
-      .set({ status: 'connected' })
-      .where(eq(accounts.id, fx.accountId))
-      .run();
     let failToken: (() => void) | null = null;
     fx.token.fn = () =>
       new Promise<Response>((_resolve, reject) => {
@@ -1958,7 +1953,7 @@ describe('QqOfficialAdapter gateway connection', () => {
     await adapter.stop({ preserveStatus: true });
     (failToken as unknown as () => void)();
     await expect(started).rejects.toThrow('fetch failed');
-    expect(account()).toMatchObject({ status: 'connected' });
+    expect(account()).toMatchObject({ status: 'connecting' });
     expect(fx.handle.db.select().from(alerts).all()).toEqual([]);
     expect(fx.sockets).toHaveLength(0);
   });

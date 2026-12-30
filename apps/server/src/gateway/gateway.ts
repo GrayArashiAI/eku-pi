@@ -55,7 +55,7 @@ import { FiredWakeups } from './fired-wakeups.js';
 import { IdleCompactions } from './idle-compaction.js';
 import { InboundStore, type IngestTxResult } from './ingest.js';
 import { EntityJudgmentQueue, type QueuedMessage } from './judgment-queue.js';
-import { OwnerInbox } from './owner-inbox.js';
+import { OwnerInbox, type OwnerMessageState } from './owner-inbox.js';
 import { ReceiveScopeTracker } from './receive-scope.js';
 import { type PendingSend, SendApprovals } from './send-approvals.js';
 import {
@@ -404,7 +404,7 @@ export class Gateway {
   }
 
   /**
-   * What the owner writes to her in the web UI gets a turn of its own: at once while the entity is
+   * What the owner writes to her outside the chat gets a turn of its own: at once while the entity is
    * idle, otherwise right after the wait or turn that goes on. null while the entity is halted.
    */
   sendOwnerMessage(entityId: string, text: string): OwnerMessage | null {
@@ -419,6 +419,11 @@ export class Gateway {
   /** Those no turn has finished with, oldest first. */
   ownerMessages(entityId: string): readonly OwnerMessage[] {
     return this.ownerInbox.list(entityId);
+  }
+
+  /** What became of a message; undefined when that is not known any more. */
+  ownerMessage(id: string): OwnerMessageState | undefined {
+    return this.ownerInbox.find(id);
   }
 
   /** false when a turn already has the message, or there is none. */
@@ -681,7 +686,7 @@ export class Gateway {
   }
 
   /** Group chats whose model group has a usable decision step judge every human message. */
-  private isJudged(entity: EntityRow): boolean {
+  isJudged(entity: EntityRow): boolean {
     return entity.chatType === 'group' && (this.judgment?.isConfigured(entity) ?? false);
   }
 
@@ -1585,7 +1590,11 @@ export class Gateway {
         batch.filter((t) => !answered.has(t.ref.messageId)),
         run.cancelled ? 'cancelled' : 'abandoned',
       );
-      if (run.owner) this.ownerInbox.settle(entityId, run.owner, notStartedReason(started));
+      if (run.owner) {
+        const error = notStartedReason(started);
+        if (error === null) this.ownerInbox.settle(entityId, run.owner, run.turnId);
+        else this.ownerInbox.fail(entityId, run.owner, error);
+      }
     }
     if (!started) {
       const dueAt = run.compactionDueAt;
