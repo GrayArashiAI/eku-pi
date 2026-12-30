@@ -10,6 +10,7 @@ import { Frame, PageHeader, SettingGroup, SettingRow } from '../components/ui/pa
 import { CodeValue, InlineBanner, SkeletonRows, StatusDot } from '../components/ui/status.js';
 import { Checkbox, Switch } from '../components/ui/toggle.js';
 import { formatShortDateTime } from './format.js';
+import { UpdateBlock } from './updates.js';
 
 type DownloadKind = AppSettings['media']['downloadKinds'][number];
 
@@ -539,6 +540,9 @@ export function SettingsPage() {
 
       <div className="pt-5">
         <BilibiliStatusBlock />
+      </div>
+      <div className="pt-5">
+        <UpdateBlock />
       </div>
     </div>
   );

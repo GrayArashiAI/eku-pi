@@ -79,11 +79,13 @@ import { OpenaiTranscribeTransport } from './providers/transcribe/openai.js';
 import type { TranscribeTransport } from './providers/transcribe/types.js';
 import { AppSettingsService } from './settings/app-settings.js';
 import { SkillLibrary } from './skills/library.js';
+import { UpdateChecker } from './updates/update-checker.js';
 import { UploadStore } from './uploads/upload-store.js';
 import { createProcessRunner, type ProcessRunner } from './util/child-process.js';
 import { type Clock, RealClock, type TimerHandle } from './util/clock.js';
 import { errorText } from './util/error-text.js';
 import type { FetchLike } from './util/fetch.js';
+import { VERSION } from './version.js';
 import { WakeupService } from './wakeup/service.js';
 import { XPostReader } from './x/posts.js';
 
@@ -119,7 +121,7 @@ export interface CoreServicesOptions {
   hopClient?: HopClient;
   /** Requests of the web_search transports. */
   searchFetch?: FetchLike;
-  /** Requests to GitHub for skills. */
+  /** Requests to GitHub, for skills and for new releases. */
   githubFetch?: FetchLike;
   /** Reads a service's model list. */
   discoverModels?: typeof discoverProviderModels;
@@ -155,6 +157,8 @@ export interface CoreServices {
   ytDlp: YtDlpRunner;
   wakeups: WakeupService;
   skills: SkillLibrary;
+  /** Its checks begin with start(). */
+  updates: UpdateChecker;
   decisionClient: DecisionClient;
   judgment: JudgmentEngine;
   sandboxHealth: SandboxHealthMonitor;
@@ -532,6 +536,13 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     logger,
   });
   skills.removeStrays();
+  const updates = new UpdateChecker({
+    version: VERSION,
+    alerts,
+    fetch: opts.githubFetch ?? fetch,
+    clock,
+    logger,
+  });
 
   // The session manager sends through the gateway's adapters, and the gateway runs turns through
   // the session manager, so one of them has to look the other up lazily.
@@ -703,6 +714,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
   const stop = async (): Promise<void> => {
     sweepTimer?.cancel();
     sweepTimer = null;
+    updates.stop();
     wakeups.stop();
     await memory.stop();
     await gw.stop();
@@ -795,6 +807,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     ytDlp,
     wakeups,
     skills,
+    updates,
     decisionClient,
     judgment,
     sandboxHealth,

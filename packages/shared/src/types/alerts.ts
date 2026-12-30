@@ -53,6 +53,7 @@ export const ALERT_CODES = [
   'BILIBILI_LOGIN_EXPIRED',
   'YTDLP_UNAVAILABLE',
   'WAKEUP_MISSED',
+  'UPDATE_AVAILABLE',
 ] as const;
 
 export type AlertCode = (typeof ALERT_CODES)[number];

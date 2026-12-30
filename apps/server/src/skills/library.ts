@@ -15,11 +15,11 @@ import { z } from 'zod';
 import type { DatabaseHandle } from '../db/database.js';
 import { newId } from '../db/ids.js';
 import { personaSkills, personas, skills } from '../db/schema.js';
+import { GithubClient, type GithubFile } from '../net/github.js';
 import type { Clock } from '../util/clock.js';
 import type { FetchLike } from '../util/fetch.js';
 import { HttpError } from '../util/http-error.js';
 import { mapConcurrent } from '../util/map-concurrent.js';
-import { GithubClient, type GithubFile, parseSkillLink, type SkillLink } from './github.js';
 import {
   folderProblem,
   readSkillText,
@@ -27,6 +27,7 @@ import {
   type SkillFolder,
   skillFoldersOf,
 } from './skill-files.js';
+import { parseSkillLink, type SkillLink } from './skill-link.js';
 
 const DOWNLOADS_AT_ONCE = 6;
 /** Showing what a link leads to downloads every SKILL.md in it. */

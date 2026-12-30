@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { PersonaRow, PersonasResponse } from '../../api/responses.js';
 import { DetailPane, useDetailPager, useDetailPane } from '../../components/DetailPane.js';
+import { GithubLink } from '../../components/GithubLink.js';
 import { RowMenu } from '../../components/RowMenu.js';
 import { Button } from '../../components/ui/button.js';
 import { ConfirmDialog } from '../../components/ui/dialog.js';
@@ -13,7 +14,7 @@ import { EmptyState, InlineBanner, SkeletonRows } from '../../components/ui/stat
 import { Switch } from '../../components/ui/toggle.js';
 import { switched } from '../switched.js';
 import { AddSkillsForm } from './AddSkillsForm.js';
-import { GithubLink, SkillDetail } from './SkillDetail.js';
+import { SkillDetail } from './SkillDetail.js';
 import { compareUrl, shortCommit, skillUrl } from './skill-view.js';
 
 /** The name, which opens the skill, over what it is for. */

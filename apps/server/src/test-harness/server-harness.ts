@@ -57,7 +57,7 @@ export interface ServerHarnessOptions {
   hopClient?: HopClient;
   /** The web_search transports' fetch; by default every call fails the test. */
   searchFetch?: FetchLike;
-  /** GitHub, for the Skill page; by default every call fails the test. */
+  /** GitHub, for skills and new releases; by default every call fails the test. */
   githubFetch?: FetchLike;
   /** The transcribe transports' fetch; by default every call fails the test. */
   transcribeFetch?: FetchLike;
@@ -176,6 +176,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     sessdata: services.sessdata,
     wakeups: services.wakeups,
     skills: services.skills,
+    updates: services.updates,
     sendPrep: services.sendPrep,
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,

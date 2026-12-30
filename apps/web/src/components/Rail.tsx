@@ -1,11 +1,10 @@
+import { REPOSITORY } from '@eku-pi/shared';
 import { LogOut, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 import mark from '../assets/favicon.png';
 import { findPage, isSection, NAV, type NavKey } from '../nav.js';
 import { Avatar } from './Avatar.js';
 import { Wordmark } from './Wordmark.js';
-
-const REPOSITORY = 'https://github.com/GrayArashiAI/eku-pi';
 
 /** The sections the owner closed on this device, separated by commas. */
 const CLOSED_KEY = 'eku-pi:nav-closed';
@@ -187,7 +186,7 @@ export function Rail({
         </span>
         <div className="shrink-0 -mr-1.5 flex items-center">
           <a
-            href={REPOSITORY}
+            href={`https://github.com/${REPOSITORY}`}
             target="_blank"
             rel="noreferrer"
             title="GitHub"

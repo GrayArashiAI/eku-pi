@@ -8,6 +8,7 @@ import { Fact, Facts, Frame, PageHeader } from '../components/ui/page.js';
 import { Dot, EmptyState, InlineBanner, SkeletonRows } from '../components/ui/status.js';
 import { formatNotificationCategory, severityMark } from './alert-categories.js';
 import { formatShortDateTime } from './format.js';
+import { UpdateLinks } from './updates.js';
 
 function safePrettyDetail(raw: string): string {
   try {
@@ -31,10 +32,16 @@ function AlertDetail({ alert }: { alert: AlertRow }) {
         <Fact label="代码">{alert.code}</Fact>
         <Fact label="来源">{alert.source}</Fact>
       </Facts>
-      {hasDetail && (
-        <pre className="font-mono text-[12px] leading-[18px] overflow-x-auto">
-          {safePrettyDetail(alert.detailJson)}
-        </pre>
+      {alert.code === 'UPDATE_AVAILABLE' ? (
+        <div className="text-[13px] leading-5">
+          <UpdateLinks version={(JSON.parse(alert.detailJson) as { version: string }).version} />
+        </div>
+      ) : (
+        hasDetail && (
+          <pre className="font-mono text-[12px] leading-[18px] overflow-x-auto">
+            {safePrettyDetail(alert.detailJson)}
+          </pre>
+        )
       )}
     </div>
   );

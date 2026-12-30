@@ -51,6 +51,7 @@ const NOTIFICATION_CATEGORIES: Record<AlertCode, string> = {
   BILIBILI_LOGIN_EXPIRED: 'B 站',
   YTDLP_UNAVAILABLE: 'B 站',
   WAKEUP_MISSED: '定时唤醒',
+  UPDATE_AVAILABLE: '更新',
 };
 
 export function formatNotificationCategory(code: AlertCode): string {

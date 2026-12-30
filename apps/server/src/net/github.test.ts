@@ -1,52 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { FakeGithub } from '../test-harness/fake-github.js';
 import { VirtualClock } from '../util/virtual-clock.js';
-import { GithubClient, parseSkillLink } from './github.js';
+import { GithubClient } from './github.js';
 
 const clock = new VirtualClock(Date.parse('2026-12-24T00:00:00Z'));
 
 function client(github: FakeGithub) {
   return new GithubClient({ fetch: github.fetch, clock });
 }
-
-describe('parseSkillLink', () => {
-  it('reads links to a repository, a folder and a SKILL.md', () => {
-    const repo = 'owner/some.repo';
-    expect(parseSkillLink(' https://github.com/owner/some.repo ')).toEqual({
-      repo,
-      refAndFolder: [],
-    });
-    expect(parseSkillLink('github.com/owner/some.repo.git')).toEqual({ repo, refAndFolder: [] });
-    expect(parseSkillLink('https://www.github.com/owner/some.repo/?tab=readme#top')).toEqual({
-      repo,
-      refAndFolder: [],
-    });
-    expect(parseSkillLink('https://github.com/owner/some.repo/tree/main/skills/a%20b/')).toEqual({
-      repo,
-      refAndFolder: ['main', 'skills', 'a b'],
-    });
-    expect(parseSkillLink('https://github.com/owner/some.repo/blob/main/pdf/SKILL.md')).toEqual({
-      repo,
-      refAndFolder: ['main', 'pdf'],
-    });
-  });
-
-  it('refuses everything else', () => {
-    for (const link of [
-      'https://gitlab.com/owner/repo',
-      'https://github.com.example.com/owner/repo',
-      'https://github.com/owner',
-      'https://github.com/owner/..',
-      'https://github.com/owner/repo/issues/1',
-      'https://github.com/owner/repo/blob/main/README.md',
-      'https://github.com/owner/repo/tree',
-      'https://github.com/%zz/repo',
-      '不是链接',
-    ]) {
-      expect(() => parseSkillLink(link), link).toThrow();
-    }
-  });
-});
 
 describe('GithubClient', () => {
   it('tells an unknown ref from an unknown repository', async () => {
@@ -94,6 +55,16 @@ describe('GithubClient', () => {
     await expect(client(github).download('o/r', commit, 'a b/c#.txt', sha)).rejects.toThrow(
       '不完整',
     );
+  });
+
+  it('reads the tag of the latest release', async () => {
+    const github = new FakeGithub();
+    github.push('o/r', { 'SKILL.md': 'x' });
+    await expect(client(github).latestReleaseTag('o/r')).rejects.toThrow('HTTP 404');
+    github.releases.set('o/r', 'v1.2.3');
+    expect(await client(github).latestReleaseTag('o/r')).toBe('v1.2.3');
+    github.answer = () => Response.json({ message: 'odd' });
+    await expect(client(github).latestReleaseTag('o/r')).rejects.toThrow('看不懂');
   });
 
   it('says when GitHub can be asked again, and when it cannot be reached', async () => {

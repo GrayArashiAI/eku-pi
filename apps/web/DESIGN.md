@@ -103,7 +103,7 @@ Shared primitives live in `src/components/ui/`.
   - `BarChart` stands straight on the page: columns of at most 24px on a zero line, hairline marks, the times in an `inset` strip, the average and the legend under it. Pointing at a column, a tap or the arrow keys open a white bubble with its time and values, and screen readers get them as a list. `MiniBars` is the same in a table row, without marks.
   - The cards under it each lead to the page with the whole of it. A share has its number beside it, so it can be read off.
   - On the right are the last replies, under a strip with how long each of the last 40 took, and the unread notifications along a thin line.
-- `LinkButton`: an address that looks like a `Button`.
+- `LinkButton`: an address that looks like a `Button`. `GithubLink`: an underlined one in a text or a list of facts.
 - 用户与群组 has one tab per bot account (`SegmentedToggle`), as each account meets its own people and groups.
 - `FilterSelect`: a labelled `Select` that narrows a list, beside the search field.
 - `ModelName`: a model as `service / model`, with the service's name and never its id.

@@ -15,7 +15,7 @@ function blobSha(bytes: Buffer): string {
   return crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
-/** The parts of GitHub that adding a skill uses: refs, lists of files, and the files. */
+/** The parts of GitHub the server uses: refs, lists of files, the files, and the latest release. */
 export class FakeGithub {
   /** Every URL asked for, in order. */
   readonly calls: string[] = [];
@@ -27,6 +27,8 @@ export class FakeGithub {
   readonly extraEntries: TreeEntry[] = [];
   /** What a download returns in place of the file. */
   readonly corrupted = new Map<string, string>();
+  /** The tag of a repository's latest release. */
+  readonly releases = new Map<string, string>();
   private readonly commits = new Map<string, Map<string, Buffer>>();
   private readonly refs = new Map<string, string>();
   private count = 0;
@@ -57,6 +59,11 @@ export class FakeGithub {
     }
     const [, owner, name, kind, ...rest] = parts;
     const repo = `${owner}/${name}`;
+    if (kind === 'releases') {
+      const tag = this.releases.get(repo);
+      if (tag === undefined) return Response.json({ message: 'Not Found' }, { status: 404 });
+      return Response.json({ tag_name: tag });
+    }
     if (![...this.refs.keys()].some((key) => key.startsWith(`${repo}@`))) {
       return Response.json({ message: 'Not Found' }, { status: 404 });
     }

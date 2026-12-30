@@ -28,6 +28,7 @@ async function main() {
   void services.startAutoAccounts();
   // Not awaited for the same reason: it asks each service for its models and prices.
   void services.catalog.start();
+  services.updates.start();
 
   const app = createServerApp({
     config,
@@ -50,6 +51,7 @@ async function main() {
     sessdata: services.sessdata,
     wakeups: services.wakeups,
     skills: services.skills,
+    updates: services.updates,
     sendPrep: services.sendPrep,
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,

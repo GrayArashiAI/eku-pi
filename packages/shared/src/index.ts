@@ -15,5 +15,6 @@ export * from './types/overview.js';
 export * from './types/provider-presets.js';
 export * from './types/skills.js';
 export * from './types/transcript.js';
+export * from './types/update.js';
 export * from './types/workspace.js';
 export * from './workspace-files.js';

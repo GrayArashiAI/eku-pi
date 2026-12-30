@@ -1,25 +1,12 @@
 import type { SkillContentDto, SkillDto } from '@eku-pi/shared';
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { DetailFrame } from '../../components/DetailPane.js';
+import { GithubLink } from '../../components/GithubLink.js';
 import { Fact, Facts, Frame } from '../../components/ui/page.js';
 import { InlineBanner, SkeletonRows } from '../../components/ui/status.js';
 import { formatBytes } from '../format.js';
 import { hasScripts, shortCommit, skillFileUrl, skillUrl } from './skill-view.js';
-
-export function GithubLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="underline decoration-[var(--color-track)] hover:decoration-current [overflow-wrap:anywhere]"
-    >
-      {children}
-    </a>
-  );
-}
 
 /** What a SKILL.md says, as the model reads it. */
 export function SkillText({ text }: { text: string }) {

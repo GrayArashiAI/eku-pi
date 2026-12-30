@@ -8,17 +8,6 @@ const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
 const TIMEOUT_MS = 30_000;
 const COMMIT = /^[0-9a-f]{40}$/;
-const REPO = /^[\w-]{1,64}\/(?!\.{1,2}$)[\w.-]{1,100}$/;
-
-/** What a github.com link names. */
-export interface SkillLink {
-  repo: string;
-  /**
-   * What follows `/tree/`: the branch, tag or commit, then the folder. The link does not tell
-   * where one ends, since a branch name can have slashes. Empty for the repository itself.
-   */
-  refAndFolder: string[];
-}
 
 /** A file, by its path inside the folder that was listed, with its git blob hash. */
 export interface GithubFile {
@@ -40,34 +29,7 @@ const treeSchema = z.object({
   ),
 });
 
-/** A link to a repository, to a folder in it, or to a SKILL.md, which stands for its folder. */
-export function parseSkillLink(text: string): SkillLink {
-  const typed = text.trim();
-  let url: URL;
-  let parts: string[];
-  try {
-    url = new URL(/^[a-z]+:\/\//i.test(typed) ? typed : `https://${typed}`);
-    parts = url.pathname
-      .split('/')
-      .filter((part) => part !== '')
-      .map(decodeURIComponent);
-  } catch {
-    throw new HttpError(400, '这不是一个链接');
-  }
-  if (!['github.com', 'www.github.com'].includes(url.hostname)) {
-    throw new HttpError(400, '只能用 github.com 的链接');
-  }
-  const [owner = '', name = '', kind, ...rest] = parts;
-  const repo = `${owner}/${name.replace(/\.git$/, '')}`;
-  if (REPO.test(repo)) {
-    if (kind === undefined) return { repo, refAndFolder: [] };
-    if (kind === 'tree' && rest.length > 0) return { repo, refAndFolder: rest };
-    if (kind === 'blob' && rest.length > 1 && rest.at(-1) === 'SKILL.md') {
-      return { repo, refAndFolder: rest.slice(0, -1) };
-    }
-  }
-  throw new HttpError(400, '链接要指向仓库、仓库里的文件夹或 SKILL.md');
-}
+const releaseSchema = z.object({ tag_name: z.string() });
 
 /** Reads public repositories, without a token. */
 export class GithubClient {
@@ -87,6 +49,15 @@ export class GithubClient {
     const commit = (await res.text()).trim();
     if (!COMMIT.test(commit)) throw new HttpError(400, 'GitHub 返回的内容看不懂');
     return commit;
+  }
+
+  /** The tag of the latest release that is neither a draft nor a pre-release. */
+  async latestReleaseTag(repo: string): Promise<string> {
+    const res = await this.get(`${API}/repos/${repo}/releases/latest`, {
+      accept: 'application/vnd.github+json',
+    });
+    await this.requireOk(res);
+    return (await this.json(res, releaseSchema)).tag_name;
   }
 
   /** The regular files below a folder; links and submodules are left out. */
@@ -134,12 +105,7 @@ export class GithubClient {
     );
     if (res.status === 404) throw new HttpError(400, `仓库 ${repo} 里没有这个版本`);
     await this.requireOk(res);
-    try {
-      return treeSchema.parse(JSON.parse((await this.body(res)).toString('utf8')));
-    } catch (err) {
-      if (err instanceof HttpError) throw err;
-      throw new HttpError(400, 'GitHub 返回的内容看不懂');
-    }
+    return this.json(res, treeSchema);
   }
 
   private async get(url: string, headers: Record<string, string>): Promise<Response> {
@@ -147,6 +113,15 @@ export class GithubClient {
       return await this.opts.fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch {
       throw new HttpError(400, '连不上 GitHub，请稍后再试');
+    }
+  }
+
+  private async json<T>(res: Response, schema: z.ZodType<T>): Promise<T> {
+    const text = (await this.body(res)).toString('utf8');
+    try {
+      return schema.parse(JSON.parse(text));
+    } catch {
+      throw new HttpError(400, 'GitHub 返回的内容看不懂');
     }
   }
 

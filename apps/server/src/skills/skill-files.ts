@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { parseFrontmatter } from '@earendil-works/pi-coding-agent';
-import type { GithubFile } from './github.js';
+import type { GithubFile } from '../net/github.js';
 
 export const SKILL_FILE = 'SKILL.md';
 export const MAX_SKILL_FILES = 300;

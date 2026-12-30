@@ -1,5 +1,5 @@
 import type { AlertCode, AlertSeverity } from '@eku-pi/shared';
-import { and, desc, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { DatabaseHandle } from './database.js';
 import { newId } from './ids.js';
 import { alerts } from './schema.js';
@@ -94,6 +94,17 @@ export class AlertRepository implements AlertSink {
       .all();
   }
 
+  /** Whether this was ever raised, read or not. */
+  has(code: AlertCode, source: string): boolean {
+    const row = this.handle.db
+      .select({ id: alerts.id })
+      .from(alerts)
+      .where(and(eq(alerts.code, code), eq(alerts.source, source)))
+      .limit(1)
+      .get();
+    return row !== undefined;
+  }
+
   countUnacknowledged(): number {
     const row = this.handle.db
       .select({ n: sql<number>`count(*)` })
@@ -105,6 +116,22 @@ export class AlertRepository implements AlertSink {
 
   acknowledge(id: string, now = Date.now()): void {
     this.handle.db.update(alerts).set({ acknowledgedAt: now }).where(eq(alerts.id, id)).run();
+  }
+
+  /** Everything unread with the code, apart from one source. */
+  acknowledgeCode(code: AlertCode, opts: { exceptSource?: string | undefined; now: number }): void {
+    const { exceptSource, now } = opts;
+    this.handle.db
+      .update(alerts)
+      .set({ acknowledgedAt: now })
+      .where(
+        and(
+          eq(alerts.code, code),
+          isNull(alerts.acknowledgedAt),
+          exceptSource === undefined ? undefined : ne(alerts.source, exceptSource),
+        ),
+      )
+      .run();
   }
 
   /** Everything unread that last happened at `upTo` or before. */
