@@ -308,6 +308,8 @@ describe('inverseSimpson and typicalMemberAmount', () => {
     expect(inverseSimpson([5, 0, 0])).toBe(1);
     expect(inverseSimpson([])).toBe(1);
     expect(inverseSimpson([10, 0.1])).toBeLessThan(1.03);
+    // The squares of these are 0 in a double.
+    expect(inverseSimpson([1e-200, 1e-200])).toBe(2);
   });
 
   it('takes a typical member near the bulk, not the mean pulled up by one flooder', () => {
@@ -566,6 +568,20 @@ describe('computePace', () => {
       const after = read([member(now, who)]);
       expect(after.typical / before.typical).toBeGreaterThan(0.5);
       expect(after.follow).toBeLessThan(0.6);
+    }
+  });
+
+  it('gives a finite threshold after any length of silence', () => {
+    const rows = [...chat(['a', 'b', 'a', 'b'], 0, 20 * SEC), her(81 * SEC)];
+    for (const days of [1, 10, 19, 25, 37, 60, 400]) {
+      const pace = computePace({ rows, turnStarts: [], now: days * 24 * 60 * MIN }, cfg);
+      const { effective } = effectiveThreshold({
+        base: cfg.followThreshold,
+        share: pace.share.offset,
+        speaker: 0,
+        cap: cfg.paceCap,
+      });
+      expect(effective, `${days} days`).toBe(cfg.followThreshold);
     }
   });
 
