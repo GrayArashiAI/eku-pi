@@ -204,6 +204,16 @@ check "exit status passes through" fail "" -- confined -- /bin/bash -c 'exit 7'
 check "nested helper cannot widen access" fail "" -- \
   confined -- "$HELPER" -- /bin/cat "$T/ws/b/secret"
 
+# The limit of the core file size, which nothing here depends on, stands for all of them.
+core_limit_of() { awk '/^Max core file size/ { print $5, $6 }' "/proc/$1/limits"; }
+core_limit="$(core_limit_of "$OUTSIDE_PID")"
+check "setting the limits of a process outside the run is denied" fail "Operation not permitted" -- \
+  confined -- /usr/bin/prlimit --pid "$OUTSIDE_PID" --core=0:0
+check "its limits stay as they were" ok "^same$" -- \
+  /bin/bash -c "$(declare -f core_limit_of); [ \"\$(core_limit_of $OUTSIDE_PID)\" = '$core_limit' ] && echo same"
+check "a run still sets its own limits" ok "^64 32$" -- \
+  confined -- /bin/bash -c 'ulimit -n 64 && echo "$(ulimit -n) $(prlimit --nofile=32:32 bash -c "ulimit -n")"'
+
 if [ "$(id -u)" = 0 ]; then
   # Landlock does not cover chmod; only ownership keeps a run from locking every workspace.
   check "a run cannot chmod the workspaces root" fail "Operation not permitted" -- \
