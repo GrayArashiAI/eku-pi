@@ -395,6 +395,23 @@ describe('sandbox daemon', () => {
     });
   });
 
+  // macOS and Windows refuse such names.
+  it.runIf(process.platform === 'linux')('counts names that are not UTF-8', async () => {
+    const ws = path.join(root, ENT_A);
+    fs.mkdirSync(ws);
+    const dir = Buffer.concat([Buffer.from(`${ws}/`), Buffer.from([0xff])]);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(Buffer.concat([dir, Buffer.from('/图.bin')]), Buffer.alloc(120_000));
+    expect(await usage.measure(ENT_A, ws)).toEqual({ kind: 'over', limit: 'bytes' });
+    const write = await rpc('/rpc/write', {
+      entityId: ENT_A,
+      path: 'n',
+      data: '',
+      encoding: 'utf8',
+    });
+    expect(write.status).toBe(507);
+  });
+
   it('refuses a mkdir that would add to a full workspace', async () => {
     const ws = path.join(root, ENT_A);
     fs.mkdirSync(path.join(ws, 'sub'), { recursive: true });
