@@ -20,6 +20,7 @@
 | `APP_MEM_LIMIT`            | `2g`        | `app` 容器的内存上限，`0` 表示不限制                                                     |
 | `SANDBOX_CPUS`             | `1.0`       | 沙盒能使用的 CPU 数。内核不支持 CPU 配额时，Docker 会拒绝启动沙盒，这时设为 `0`          |
 | `SANDBOX_EGRESS_TCP_PORTS` | `80,443`    | `bash` 可以连接的公网 TCP 端口，最多 15 个。空字符串表示都不允许                         |
+| `COMPOSE_PROFILES`         | 空          | 设为 `updater` 时启动更新容器，见[在后台更新](./operations.md#在后台更新)                |
 
 ## 程序的变量
 
@@ -33,6 +34,7 @@
 | `PUBLIC_ORIGIN`        | `http://localhost:3000` | 浏览器里看到的后台地址，包含协议，非默认端口也要写上。它决定 Cookie 是否只通过 HTTPS 发送、OIDC 的回调地址，也用来检查请求的来源 |
 | `TZ`                   | 容器里是 UTC            | 「系统设置」里没有选择时区时使用，例如 `Asia/Shanghai`                                                                           |
 | `LOG_LEVEL`            | `info`                  | `fatal`、`error`、`warn`、`info`、`debug`、`trace` 或 `silent`                                                                   |
+| `UPDATER_TOKEN`        | 空                      | 和更新容器共用的令牌，填写后「系统设置」里才有「更新」按钮。更新容器也读取它                                                     |
 
 ### OIDC 登录
 
@@ -93,7 +95,7 @@ Docker 部署时，这些变量已经由镜像和 Compose 文件设置好，不�
 | `EXA_API_KEY`         | Exa           |
 | `FIRECRAWL_API_KEY`   | Firecrawl     |
 
-变量一直保留时，在后台删掉的服务不会再出现；去掉变量启动过一次，之后再填上，就会重新添加。用其他变量名时，在后台添加服务并填写这个名字。程序自己使用的变量不能当作服务的密钥，例如以 `EKU_`、`OIDC_`、`SANDBOX_` 开头的变量。
+变量一直保留时，在后台删掉的服务不会再出现；去掉变量启动过一次，之后再填上，就会重新添加。用其他变量名时，在后台添加服务并填写这个名字。程序自己使用的变量不能当作服务的密钥，例如以 `EKU_`、`OIDC_`、`SANDBOX_`、`UPDATER_` 开头的变量。
 
 ## 出站代理
 
@@ -103,12 +105,12 @@ Docker 部署时，这些变量已经由镜像和 Compose 文件设置好，不�
 NODE_USE_ENV_PROXY=1
 HTTP_PROXY=http://host.docker.internal:7890
 HTTPS_PROXY=http://host.docker.internal:7890
-NO_PROXY=sandbox,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.com.cn
+NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.com.cn
 ```
 
 - 不用 Docker 运行时，写在 `.env` 里的 `NODE_USE_ENV_PROXY` 不起作用，要在启动命令里加上 `--use-env-proxy`：`node --use-env-proxy --env-file=.env apps/server/dist/index.js`。
 - 容器里的 `127.0.0.1` 指容器自己。代理运行在同一台主机上时，地址写 `host.docker.internal`，并让代理软件接受来自局域网的连接。
-- `NO_PROXY` 里要保留 `sandbox`，否则 `bash` 和工作区文件不能使用。模型运行在局域网的其他机器上时，把它的地址也加进去。
+- `NO_PROXY` 里要保留 `sandbox`，否则 `bash` 和工作区文件不能使用；要保留 `updater`，否则不能[在后台更新](./operations.md#在后台更新)。模型运行在局域网的其他机器上时，把它的地址也加进去。
 - 角色打开网页、读取 X 推文和 B 站内容时不使用这个代理，仍然直接连接。
 - 代理软件使用 fake-ip 模式时，所有域名都会解析到 `198.18` 开头的地址，程序会拒绝打开网页和下载图片。请改用 redir-host 模式，或者让这台主机不使用 fake-ip。
 

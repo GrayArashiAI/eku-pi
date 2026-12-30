@@ -33,6 +33,7 @@ import { LiveTranscript } from '../transcript/live.js';
 import { MessageSearch } from '../transcript/message-search.js';
 import { TranscriptReader } from '../transcript/transcript.js';
 import type { UpdateChecker } from '../updates/update-checker.js';
+import type { UpdateInstaller } from '../updates/update-installer.js';
 import type { UploadStore } from '../uploads/upload-store.js';
 import { type Clock, RealClock } from '../util/clock.js';
 import { HttpError } from '../util/http-error.js';
@@ -85,6 +86,7 @@ export interface ServerAppDeps {
   wakeups: WakeupService;
   skills: SkillLibrary;
   updates: UpdateChecker;
+  updateInstaller: UpdateInstaller | null;
   sendPrep: SendPreparer;
   uploads: UploadStore;
   sandboxHealth: SandboxHealth;

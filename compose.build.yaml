@@ -7,6 +7,9 @@ services:
       context: .
       dockerfile: docker/Dockerfile.app
     image: eku-pi:local
+    environment:
+      # No registry has these images, so the web page cannot update them.
+      UPDATER_TOKEN: ""
 
   sandbox:
     build:

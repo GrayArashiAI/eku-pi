@@ -59,6 +59,8 @@ export interface ServerHarnessOptions {
   searchFetch?: FetchLike;
   /** GitHub, for skills and new releases; by default every call fails the test. */
   githubFetch?: FetchLike;
+  /** The updater container, which UPDATER_TOKEN in `configEnv` turns on; by default every call fails the test. */
+  updaterFetch?: FetchLike;
   /** The transcribe transports' fetch; by default every call fails the test. */
   transcribeFetch?: FetchLike;
   /**
@@ -144,6 +146,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     hopClient: opts.hopClient ?? new FakeHopClient(),
     searchFetch: opts.searchFetch ?? strayFetch,
     githubFetch: opts.githubFetch ?? strayFetch,
+    updaterFetch: opts.updaterFetch ?? strayFetch,
     transcribeFetch: opts.transcribeFetch ?? strayFetch,
     ...(opts.discoverModels ? { discoverModels: opts.discoverModels } : {}),
     priceFetch: opts.priceFetch ?? (async () => Response.json({})),
@@ -177,6 +180,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     wakeups: services.wakeups,
     skills: services.skills,
     updates: services.updates,
+    updateInstaller: services.updateInstaller,
     sendPrep: services.sendPrep,
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,

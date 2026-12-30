@@ -9,10 +9,16 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+# What the updater below may replace. Without UPDATER_TOKEN the label is empty, so a Watchtower that
+# already runs on this host still counts these containers as its own.
+x-updatable: &updatable
+  com.centurylinklabs.watchtower.scope: "${UPDATER_TOKEN:+${COMPOSE_PROJECT_NAME}}"
+
 services:
   app:
     image: "ghcr.io/grayarashiai/eku-pi:${EKU_VERSION:-0.1}"
     restart: unless-stopped
+    labels: *updatable
     # Reaps what a killed ffmpeg or yt-dlp leaves behind.
     init: true
     security_opt:
@@ -54,6 +60,7 @@ services:
   sandbox:
     image: "ghcr.io/grayarashiai/eku-pi-sandbox:${EKU_VERSION:-0.1}"
     restart: unless-stopped
+    labels: *updatable
     # Reaps anything a killed supervisor leaves behind.
     init: true
     read_only: true
@@ -96,6 +103,36 @@ services:
       - sandbox_token
     volumes:
       - ./docker/workspaces:/workspaces
+    networks:
+      - eku_net
+
+  # Watchtower. It replaces the two containers above with newer images when the web page asks for it.
+  # Runs only with COMPOSE_PROFILES=updater in .env: whoever controls the Docker socket controls the
+  # host.
+  updater:
+    image: "ghcr.io/nicholas-fedor/watchtower:1.26.0@sha256:d73802645e00afd97d38318b2405879a1f6b44824f415bc72ffa03c06c8b1d05"
+    profiles:
+      - updater
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *logging
+    environment:
+      # It leaves every container outside its scope alone, other Watchtowers included.
+      WATCHTOWER_SCOPE: "${COMPOSE_PROJECT_NAME}"
+      # With `update` on, nothing is updated on a schedule.
+      WATCHTOWER_HTTP_API_ENDPOINTS: update,history
+      WATCHTOWER_HTTP_API_TOKEN: "${UPDATER_TOKEN:-}"
+      # The default of ten minutes is too short for a slow connection.
+      WATCHTOWER_HTTP_API_UPDATE_TIMEOUT: 1h
+      WATCHTOWER_CLEANUP: "true"
+    labels:
+      com.centurylinklabs.watchtower.scope: "${COMPOSE_PROJECT_NAME}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - eku_net
 

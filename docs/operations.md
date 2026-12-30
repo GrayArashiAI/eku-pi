@@ -52,9 +52,40 @@ docker compose start
 
 ## 升级
 
-后台左上角和启动日志里会显示正在运行的版本。程序启动时和之后每天会向 GitHub 查一次最新版本，有新版本时在「通知」里发一条；也可以在「系统设置」的「更新」里手动检查。程序不会自己更新。
+后台左上角和启动日志里会显示正在运行的版本。程序启动时和之后每天会向 GitHub 查一次最新版本，有新版本时在「通知」里发一条；也可以在「系统设置」的「更新」里手动检查。程序不会自己更新，可以[在后台更新](#在后台更新)，也可以[用命令更新](#用命令更新)。
 
-数据库在启动时自动升级，升级后的数据库不能给旧版本使用，所以每次都要先备份。
+有的版本要修改数据库的结构，启动时会自动升级。升级后的数据库不能给旧版本使用，所以升级前程序会先把数据库备份到 `docker/data/backups`，例如 `eku-pi-before-0.1.6.db` 是升级到 0.1.6 之前的数据库。这里保留最近的 3 份，磁盘空间不够时不会升级，程序也不会启动。备份里只有数据库，不包括会话、媒体文件和工作区。
+
+### 在后台更新
+
+打开这个功能后，有新版本时「系统设置」的「更新」里会出现「更新」按钮。点了之后，程序会下载新镜像，重新启动，再删除旧镜像。重启时角色不能回复消息，一般不超过一分钟。
+
+它需要多运行一个容器 `updater`，里面是 [Watchtower](https://github.com/nicholas-fedor/watchtower)。
+
+> [!WARNING]
+> `updater` 能控制主机上的 Docker，相当于有主机的 root 权限，所以默认不启动。它只在 Compose 的内部网络里监听，每个请求都要带令牌，请求也只能让它更新 `app` 和 `sandbox`，不能运行别的容器。能登录后台的人都可以点更新。
+
+1. 从 0.1.4 或更早的版本升级时，先换成新的 `compose.yaml`，方法见[用命令更新](#用命令更新)。
+2. 用 `openssl rand -hex 32` 生成一个令牌，再在 `.env` 里加上：
+
+   ```bash
+   COMPOSE_PROFILES=updater
+   UPDATER_TOKEN=<生成的令牌>
+   ```
+
+3. 运行 `docker compose up -d`。
+
+这些情况不能在后台更新：
+
+- 版本号的第二位变化时，例如从 0.1 到 0.2，要手动换 `compose.yaml`。
+- 在 `.env` 里用 `EKU_VERSION` 固定了版本。
+- 镜像是从源码构建的。
+
+更新没有成功时，页面上会写明原因，程序继续运行原来的版本。详细的记录可以用 `docker compose logs updater` 查看。
+
+不再需要时，去掉 `.env` 里的这两行，再运行 `docker compose --profile updater rm -sf updater && docker compose up -d`。
+
+### 用命令更新
 
 1. 查看[更新记录](../CHANGELOG.md)，确认是否需要修改 `.env` 或 Compose 文件。
 2. 按上面的方法停止并备份，先不要启动。
@@ -113,6 +144,19 @@ docker compose up -d
 从源码构建时，不用写 `EKU_VERSION`，改为运行 `git checkout v<升级前的版本> && docker compose up -d --build`。
 
 升级之后产生的聊天记录只在 `~/eku-pi-data-new` 里，旧版本读不了。确认不再需要后，再删除这两个目录。
+
+### 没有完整备份时
+
+可以只恢复升级前自动备份的数据库，例如从 0.1.6 退回时用 `eku-pi-before-0.1.6.db`。没有这个文件，说明那次升级没有改数据库的结构，跳过这一步：
+
+```bash
+docker compose stop &&
+mkdir ~/eku-pi-db-new &&
+sudo find docker/data -maxdepth 1 -name 'eku-pi.db*' -exec mv -t ~/eku-pi-db-new {} + &&
+sudo cp -p docker/data/backups/eku-pi-before-<升级到的版本>.db docker/data/eku-pi.db
+```
+
+再像上面一样在 `.env` 里写上 `EKU_VERSION`，运行 `docker compose up -d`。升级之后产生的聊天记录和设置只在 `~/eku-pi-db-new` 里。
 
 ## 调试工具
 

@@ -31,6 +31,14 @@ updates:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
 
+  # The updater in compose.yaml.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

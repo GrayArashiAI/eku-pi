@@ -18,6 +18,8 @@ async function main() {
 
   prepareDataDirs(config);
   const handle = openDatabase(config.dbPath);
+  if (handle.backup)
+    logger.info({ backup: handle.backup }, 'Backed up the database and upgraded it');
   const cipher = new SecretCipher(config.masterKey);
   const auth = new AuthService(config, handle);
 
@@ -52,6 +54,7 @@ async function main() {
     wakeups: services.wakeups,
     skills: services.skills,
     updates: services.updates,
+    updateInstaller: services.updateInstaller,
     sendPrep: services.sendPrep,
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,

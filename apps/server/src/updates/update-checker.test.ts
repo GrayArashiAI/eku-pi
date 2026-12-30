@@ -60,6 +60,20 @@ describe('UpdateChecker', () => {
     }
   });
 
+  it('tells patch releases from the ones that need changes by hand', async () => {
+    const isPatch = async (version: string, tag: string) => {
+      const updates = checker(version);
+      expect(updates.isPatchRelease()).toBe(false);
+      github.releases.set(REPOSITORY, tag);
+      await updates.check();
+      return updates.isPatchRelease();
+    };
+    expect(await isPatch('0.1.5', 'v0.1.10')).toBe(true);
+    expect(await isPatch('0.1.5', 'v0.1.5')).toBe(false);
+    expect(await isPatch('0.1.5', 'v0.2.0')).toBe(false);
+    expect(await isPatch('0.1.5', 'v1.1.6')).toBe(false);
+  });
+
   it('marks the notification as read once the release is followed or installed', async () => {
     github.releases.set(REPOSITORY, 'v0.1.6');
     await checker('0.1.5').check();

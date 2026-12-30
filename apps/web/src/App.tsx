@@ -240,7 +240,7 @@ export function App() {
                 )}
                 {activeTab === 'accounts' && <AccountsPage />}
                 {activeTab === 'entities' && <EntitiesPage onNavigate={handleNavigate} />}
-                {activeTab === 'settings' && <SettingsPage />}
+                {activeTab === 'settings' && <SettingsPage target={route.target} />}
                 {activeTab === 'users-groups' && <UsersGroupsPage />}
                 {activeTab === 'stickers' && <StickerPacksPage />}
                 {activeTab === 'media' && <MediaPage target={route.target} />}

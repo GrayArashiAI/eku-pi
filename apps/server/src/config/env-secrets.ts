@@ -21,6 +21,7 @@ const FORBIDDEN_PREFIXES = [
   'OIDC_',
   'LOCAL_ADMIN_',
   'SANDBOX_',
+  'UPDATER_',
   'NODE_',
   'NPM_',
   'PNPM_',

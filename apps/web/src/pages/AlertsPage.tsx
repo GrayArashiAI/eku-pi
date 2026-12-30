@@ -3,12 +3,12 @@ import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { apiFetch } from '../api/client.js';
 import type { AlertRow, AlertsResponse } from '../api/responses.js';
-import { Button } from '../components/ui/button.js';
+import { Button, LinkButton } from '../components/ui/button.js';
 import { Fact, Facts, Frame, PageHeader } from '../components/ui/page.js';
 import { Dot, EmptyState, InlineBanner, SkeletonRows } from '../components/ui/status.js';
 import { formatNotificationCategory, severityMark } from './alert-categories.js';
 import { formatShortDateTime } from './format.js';
-import { UpdateLinks } from './updates.js';
+import { ReleaseLink } from './updates.js';
 
 function safePrettyDetail(raw: string): string {
   try {
@@ -33,8 +33,9 @@ function AlertDetail({ alert }: { alert: AlertRow }) {
         <Fact label="来源">{alert.source}</Fact>
       </Facts>
       {alert.code === 'UPDATE_AVAILABLE' ? (
-        <div className="text-[13px] leading-5">
-          <UpdateLinks version={(JSON.parse(alert.detailJson) as { version: string }).version} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-5">
+          <ReleaseLink version={(JSON.parse(alert.detailJson) as { version: string }).version} />
+          <LinkButton href="#/settings/update">去更新</LinkButton>
         </div>
       ) : (
         hasDetail && (

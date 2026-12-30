@@ -520,7 +520,8 @@ function SettingsForm({ saved, systemTimeZone }: { saved: AppSettings; systemTim
   );
 }
 
-export function SettingsPage() {
+/** `target`: "update" opens the page at the version block. */
+export function SettingsPage({ target }: { target?: string }) {
   const settingsQ = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<SettingsResponse>('/api/settings'),
@@ -549,7 +550,7 @@ export function SettingsPage() {
         <BilibiliStatusBlock />
       </div>
       <div className="pt-5">
-        <UpdateBlock />
+        <UpdateBlock focused={target === 'update' && !settingsQ.isLoading} />
       </div>
     </div>
   );

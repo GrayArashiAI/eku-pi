@@ -80,6 +80,7 @@ import type { TranscribeTransport } from './providers/transcribe/types.js';
 import { AppSettingsService } from './settings/app-settings.js';
 import { SkillLibrary } from './skills/library.js';
 import { UpdateChecker } from './updates/update-checker.js';
+import { UpdateInstaller } from './updates/update-installer.js';
 import { UploadStore } from './uploads/upload-store.js';
 import { createProcessRunner, type ProcessRunner } from './util/child-process.js';
 import { type Clock, RealClock, type TimerHandle } from './util/clock.js';
@@ -123,6 +124,8 @@ export interface CoreServicesOptions {
   searchFetch?: FetchLike;
   /** Requests to GitHub, for skills and for new releases. */
   githubFetch?: FetchLike;
+  /** Requests to the updater container. */
+  updaterFetch?: FetchLike;
   /** Reads a service's model list. */
   discoverModels?: typeof discoverProviderModels;
   /** Requests for the public price list. */
@@ -159,6 +162,8 @@ export interface CoreServices {
   skills: SkillLibrary;
   /** Its checks begin with start(). */
   updates: UpdateChecker;
+  /** Null without an updater container. */
+  updateInstaller: UpdateInstaller | null;
   decisionClient: DecisionClient;
   judgment: JudgmentEngine;
   sandboxHealth: SandboxHealthMonitor;
@@ -543,6 +548,13 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     clock,
     logger,
   });
+  const updateInstaller = config.updaterToken
+    ? new UpdateInstaller({
+        token: config.updaterToken,
+        fetch: opts.updaterFetch ?? fetch,
+        clock,
+      })
+    : null;
 
   // The session manager sends through the gateway's adapters, and the gateway runs turns through
   // the session manager, so one of them has to look the other up lazily.
@@ -808,6 +820,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     wakeups,
     skills,
     updates,
+    updateInstaller,
     decisionClient,
     judgment,
     sandboxHealth,

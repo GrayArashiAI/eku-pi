@@ -50,6 +50,7 @@ const envSchema = z.object({
   OIDC_ALLOWED_SUBJECTS: z.string().default(''),
   OIDC_ALLOW_ANY_ACCOUNT: z.enum(['true', 'false', '']).default(''),
   OIDC_PROVIDER_NAME: z.string().trim().max(40).default(''),
+  UPDATER_TOKEN: z.string().trim().default(''),
   WEB_DIST_DIR: z.string().optional(),
   FFMPEG_PATH: programPath('ffmpeg'),
   FFPROBE_PATH: programPath('ffprobe'),
@@ -79,6 +80,8 @@ export interface AppConfig {
   masterKey: Buffer;
   sandboxUrl: string;
   sandboxToken: string;
+  /** What the updater container asks for; empty without one. */
+  updaterToken: string;
   authMode: 'oidc' | 'local' | 'dev_bypass';
   localAdminPassword: string | undefined;
   oidc: {
@@ -329,6 +332,7 @@ export function loadConfig(
     masterKey,
     sandboxUrl: parsed.SANDBOX_URL.replace(/\/+$/, ''),
     sandboxToken,
+    updaterToken: parsed.UPDATER_TOKEN,
     authMode: parsed.AUTH_MODE,
     localAdminPassword: parsed.LOCAL_ADMIN_PASSWORD,
     oidc: {
