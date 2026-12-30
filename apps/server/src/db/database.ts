@@ -61,7 +61,11 @@ function backUp(sqlite: Database.Database, dbPath: string): string {
     sqlite.prepare('VACUUM INTO ?').run(partial);
     fs.renameSync(partial, file);
   } catch (err) {
-    fs.rmSync(partial, { force: true });
+    try {
+      fs.rmSync(partial, { force: true });
+    } catch {
+      // The next attempt removes it; what counts is why this one failed.
+    }
     throw new StartupError(
       `Cannot back up the database to ${file}, so it was not upgraded; free some disk space or check who owns the folder (${errorText(err)})`,
     );
