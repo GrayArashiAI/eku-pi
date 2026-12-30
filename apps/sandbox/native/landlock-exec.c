@@ -29,14 +29,21 @@
 // --script-fd N  read fd N to EOF into a memfd and put that at fd N, so `bash /dev/fd/N` can open
 //                it: Node's extra stdio pipes are socketpairs, and open() on /dev/fd/N of a socket
 //                fails with ENXIO; a memfd also keeps the script out of argv
+// PROGRAM also runs under a small seccomp filter that keeps it from setting the resource limits of
+// other processes: the daemon shares its uid, and Landlock does not cover prlimit(2).
+//
 // --nproc, --fsize, --oom-adj apply to the command only, never to the supervisor; --fsize also
 //                ignores SIGXFSZ, so a write past the limit returns EFBIG
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <linux/types.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -259,6 +266,55 @@ static void set_limit(int resource, const char *value, const char *what) {
   if (setrlimit(resource, &rl) != 0) die("setrlimit");
 }
 
+// A 64-bit kernel also takes the 32-bit calls of its architecture, under other numbers.
+#if defined(__x86_64__)
+#define ARCH_NATIVE AUDIT_ARCH_X86_64
+#define ARCH_COMPAT AUDIT_ARCH_I386
+#define COMPAT_PRLIMIT64 340
+#elif defined(__aarch64__)
+#define ARCH_NATIVE AUDIT_ARCH_AARCH64
+#define ARCH_COMPAT AUDIT_ARCH_ARM
+#define COMPAT_PRLIMIT64 369
+#else
+#error "deny_foreign_limits needs this architecture's audit values and prlimit64 numbers"
+#endif
+// Set in the number of an x32 call, which otherwise looks like an x86-64 one.
+#define X32_CALL_BIT 0x40000000U
+
+#define LOAD(field_offset) BPF_STMT(BPF_LD | BPF_W | BPF_ABS, field_offset)
+#define IF_EQ(value, then_skip, else_skip) \
+  BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, value, then_skip, else_skip)
+#define ARG_LOW(n) (offsetof(struct seccomp_data, args) + (n) * sizeof(__u64))
+#define ARG_HIGH(n) (ARG_LOW(n) + sizeof(__u32))
+
+// prlimit(2) lets a process set the limits of any other process of its uid, the daemon and its
+// supervisors included: a CPU limit of 1 s kills the daemon, a file limit of 0 leaves it unable to
+// accept a connection. No Landlock right or scope covers that. The filter refuses a call that
+// names a pid and brings a new limit; a process still sets its own limits with setrlimit or pid 0,
+// as `ulimit` does, and still reads those of others. Needs PR_SET_NO_NEW_PRIVS.
+static void deny_foreign_limits(void) {
+  struct sock_filter code[] = {
+      /*  0 */ LOAD(offsetof(struct seccomp_data, arch)),
+      /*  1 */ IF_EQ(ARCH_NATIVE, 0, 3),
+      /*  2 */ LOAD(offsetof(struct seccomp_data, nr)),
+      /*  3 */ BPF_STMT(BPF_ALU | BPF_AND | BPF_K, ~X32_CALL_BIT),
+      /*  4 */ IF_EQ(SYS_prlimit64, 3, 9),
+      /*  5 */ IF_EQ(ARCH_COMPAT, 0, 9),
+      /*  6 */ LOAD(offsetof(struct seccomp_data, nr)),
+      /*  7 */ IF_EQ(COMPAT_PRLIMIT64, 0, 6),
+      /*  8 */ LOAD(ARG_LOW(0)), /* pid, an int: the kernel ignores the high half */
+      /*  9 */ IF_EQ(0, 4, 0),
+      /* 10 */ LOAD(ARG_LOW(2)), /* new_limit, NULL when the call only reads */
+      /* 11 */ IF_EQ(0, 0, 3),
+      /* 12 */ LOAD(ARG_HIGH(2)),
+      /* 13 */ IF_EQ(0, 0, 1),
+      /* 14 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+      /* 15 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+  };
+  struct sock_fprog program = {.len = sizeof(code) / sizeof(code[0]), .filter = code};
+  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) die("PR_SET_SECCOMP");
+}
+
 // Runs in the process that becomes PROGRAM. Limits are set here so the supervisor keeps the
 // daemon's limits and OOM score: an OOM kill must pick the command, not the supervisor.
 static void confine_and_exec(int ruleset, const struct options *o, char **cmdv) {
@@ -281,6 +337,7 @@ static void confine_and_exec(int ruleset, const struct options *o, char **cmdv) 
   }
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) die("PR_SET_NO_NEW_PRIVS");
   if (syscall(SYS_landlock_restrict_self, ruleset, 0) != 0) die("landlock_restrict_self");
+  deny_foreign_limits();
   close(ruleset);
   if (o->merge_stderr && dup2(STDOUT_FILENO, STDERR_FILENO) < 0) die("dup2");
   execvp(cmdv[0], cmdv);
