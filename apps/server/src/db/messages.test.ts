@@ -564,6 +564,25 @@ describe('chat search', () => {
     expect(hits('el')).toEqual([both.id, named.id]);
   });
 
+  it('does not search the user ids in mentions of a view', () => {
+    const acc = addAccount();
+    const view = { groupId: addGroup(acc, 'g1'), accountId: acc };
+    const named = insert(view, { normalizedContent: 'SELF 是什么' });
+    // More than one page of rows that only mention.
+    for (let i = 0; i < 60; i++) insert(view, { normalizedContent: '\uE000self\uE001 早上好' });
+    const spoken = insert(view, { normalizedContent: '\uE000self\uE001' }, [
+      { ordinal: 0, kind: 'audio', status: 'skipped', asrText: '去看电影', updatedAt: NOW },
+    ]);
+    const found = (query: string, rest: { beforeSeq?: number; limit?: number } = {}) =>
+      repo.searchInView({ view, query, limit: 10, ...rest }).map((r) => r.seq);
+
+    expect(found('self')).toEqual([named.seq, named.seq + 1]);
+    expect(found('el')).toEqual([named.seq, named.seq + 1]);
+    // Nothing before the hit says it.
+    expect(found('self', { beforeSeq: named.seq, limit: 1 })).toEqual([]);
+    expect(found('电影')).toEqual([spoken.seq - 1, spoken.seq]);
+  });
+
   it('takes neighbours from the view, not seq ± 1', () => {
     const acc1 = addAccount();
     const acc2 = addAccount();
