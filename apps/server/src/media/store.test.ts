@@ -30,10 +30,10 @@ function pngBytes(size = 64, seed = 1): Buffer {
   return buf;
 }
 
-function mp4Bytes(size = 64): Buffer {
+function mp4Bytes(size = 64, brand = 'isom'): Buffer {
   const buf = Buffer.alloc(size, 7);
   buf.writeUInt32BE(24, 0);
-  buf.write('ftypisom', 4, 'ascii');
+  buf.write(`ftyp${brand}`, 4, 'ascii');
   return buf;
 }
 
@@ -89,7 +89,13 @@ describe('magic bytes', () => {
     expect(isAnimatedWebp(stillWebp)).toBe(false);
     expect(isAnimatedWebp(animWebp)).toBe(true);
     expect(detectMimeFromMagic(avi)).toBe('video/avi');
-    expect(detectMimeFromMagic(mp4Bytes())).toBe('video/mp4');
+    for (const brand of ['isom', 'mp42', 'qt  ', '3gp5']) {
+      expect(detectMimeFromMagic(mp4Bytes(64, brand)), brand).toBe('video/mp4');
+    }
+    // HEIC and AVIF pictures share the container.
+    for (const brand of ['heic', 'heix', 'hevc', 'mif1', 'msf1', 'avif', 'avis']) {
+      expect(detectMimeFromMagic(mp4Bytes(64, brand)), brand).toBeNull();
+    }
     const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt ')]);
     expect(detectMimeFromMagic(wav)).toBe('audio/wav');
     expect(detectMimeFromMagic(Buffer.from('\x02#!SILK_V3abc', 'latin1'))).toBe('audio/silk');

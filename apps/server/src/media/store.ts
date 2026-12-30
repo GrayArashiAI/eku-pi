@@ -23,6 +23,9 @@ export function isMissingFile(err: unknown): boolean {
 // Enough for every signature below (silk needs 10 bytes, ftyp and RIFF forms 12).
 export const SNIFF_BYTES = 16;
 
+/** The brands of HEIC and AVIF pictures, which have the container of an MP4. */
+const PICTURE_BRAND_RE = /^(?:hei[cxms]|hev[cxms]|avi[fs]|mif[12]|msf1)$/;
+
 const SILK_MAGIC = Buffer.from('#!SILK_V3', 'ascii');
 
 /** Mime type from magic bytes; file names and declared types are never trusted. */
@@ -47,7 +50,8 @@ export function detectMimeFromMagic(buf: Buffer): string | null {
     if (form === 'AVI ') return 'video/avi';
   }
   if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
-    return 'video/mp4';
+    // Nothing here handles these pictures, so one is a file like any other.
+    return PICTURE_BRAND_RE.test(buf.subarray(8, 12).toString('ascii')) ? null : 'video/mp4';
   }
   // QQ voice is SILK v3, sometimes behind a 0x02 prefix byte.
   if (buf.length >= SILK_MAGIC.length && buf.subarray(0, SILK_MAGIC.length).equals(SILK_MAGIC)) {
