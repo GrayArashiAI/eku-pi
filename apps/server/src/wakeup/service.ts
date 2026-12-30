@@ -46,8 +46,8 @@ export interface WakeupTurn {
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-/** A long wait is re-armed in steps, so no timer delay ever overflows. */
-const MAX_TIMER_MS = DAY_MS;
+/** The clock is read again this often: a timer does not count the time a computer sleeps. */
+const MAX_TIMER_MS = 60_000;
 /** The wait after a due wakeup could not be marked as fired, for example on a full disk. */
 const FIRE_RETRY_MS = 60_000;
 // The serializer's mention delimiters; a prompt that kept them would render as a mention.

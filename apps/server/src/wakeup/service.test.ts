@@ -322,12 +322,10 @@ describe('WakeupService timer', () => {
     service.start();
     expect(clock.nextTimerAt()).toBeNull();
     const first = mine({ afterMinutes: 10 });
-    expect(clock.nextTimerAt()).toBe(START + 10 * MIN);
+    expect(clock.nextTimerAt()).not.toBeNull();
     const second = mine({ afterMinutes: 20 }, '甲', OPERATOR_TURN, other);
     service.update(first.id, { when: { afterMinutes: 30 } }, 'agent', OPERATOR_TURN);
-    expect(clock.nextTimerAt()).toBe(START + 20 * MIN);
     service.cancel(second.id, 'agent');
-    expect(clock.nextTimerAt()).toBe(START + 30 * MIN);
     const third = mine({ afterMinutes: 30 }, '乙', OPERATOR_TURN, other);
 
     await clock.advanceTo(START + 30 * MIN - 1);
@@ -344,28 +342,25 @@ describe('WakeupService timer', () => {
     expect(clock.nextTimerAt()).toBeNull();
   });
 
-  it('reaches a 40-day wait in steps of at most 24 hours', async () => {
+  it('is on time, or a minute late, after the computer slept', async () => {
     service.start();
-    const row = mine({ afterMinutes: 40 * 1440 });
-    const armedAt: number[] = [];
-    for (let at = clock.nextTimerAt(); at !== null; at = clock.nextTimerAt()) {
-      armedAt.push(at);
-      await clock.advanceTo(at);
-    }
-    expect(armedAt).toHaveLength(40);
-    armedAt.forEach((at, i) => {
-      expect(at).toBe(START + (i + 1) * DAY);
-    });
-    expect(notified).toEqual([entityId]);
-    expect(service.repo.get(row.id)).toMatchObject({
-      status: 'fired',
-      updatedAt: START + 40 * DAY,
-    });
+    const soon = mine({ afterMinutes: 120 });
+    const later = mine({ afterMinutes: 150 });
+    // The clock went on for two hours, the timers did not.
+    const awake = clock.now.bind(clock);
+    vi.spyOn(clock, 'now').mockImplementation(() => awake() + 2 * HOUR);
+    await clock.advanceBy(MIN);
+    expect(status(soon).status).toBe('fired');
+    await clock.advanceBy(29 * MIN - 1);
+    expect(status(later).status).toBe('scheduled');
+    await clock.advanceBy(1);
+    expect(status(later).status).toBe('fired');
   });
 
   it('fires a minute later when the due rows could not be written', async () => {
     service.start();
     const row = mine({ afterMinutes: 10 });
+    await clock.advanceTo(START + 9 * MIN);
     const fireDue = vi.spyOn(service.repo, 'fireDue').mockImplementationOnce(() => {
       throw new Error('disk is full');
     });
@@ -381,7 +376,7 @@ describe('WakeupService timer', () => {
     mine({ afterMinutes: 10 });
     expect(clock.pendingCount()).toBe(0);
     service.start();
-    expect(clock.nextTimerAt()).toBe(START + 10 * MIN);
+    expect(clock.pendingCount()).toBe(1);
     service.stop();
     expect(clock.pendingCount()).toBe(0);
     mine({ afterMinutes: 5 });
