@@ -298,15 +298,22 @@ export function decayWeight(steps: number, memorySteps: number): number {
   return 2 ** (-steps / memorySteps);
 }
 
-/** Effective number of people: (Σa)² / Σa²; 1 when nobody has weight. */
+/**
+ * Effective number of people: (Σa)² / Σa²; 1 when nobody has weight. The amounts are taken
+ * relative to the largest, because the squares of amounts that decayed over weeks of silence are
+ * too small for a double and would sum to 0.
+ */
 export function inverseSimpson(amounts: readonly number[]): number {
+  const largest = Math.max(0, ...amounts);
+  if (largest === 0) return 1;
   let sum = 0;
   let squares = 0;
   for (const a of amounts) {
-    sum += a;
-    squares += a * a;
+    const share = a / largest;
+    sum += share;
+    squares += share * share;
   }
-  return sum > 0 ? (sum * sum) / squares : 1;
+  return (sum * sum) / squares;
 }
 
 /**
