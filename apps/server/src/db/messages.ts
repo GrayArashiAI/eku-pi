@@ -95,9 +95,13 @@ export function viewWhere(view: EntityViewKey): SQL {
 
 /** A search finds the user ids in the mention tokens too, which nobody reads. */
 function saysInMentionsOnly(text: string, query: string): boolean {
-  const words = text.replace(MENTION_TOKEN_RE, '\n');
-  return words !== text && !words.toLowerCase().includes(query.toLowerCase());
+  const says = (words: string) => words.toLowerCase().includes(query.toLowerCase());
+  // A voice message is found by its transcript, which `text` lacks.
+  return says(text) && !says(text.replace(MENTION_TOKEN_RE, '\n'));
 }
+
+/** The fewest rows a search in a view reads at a time. */
+const SEARCH_PAGE_ROWS = 50;
 
 /** How far back a message is looked for by what it says. */
 const CONTENT_SEARCH_ROWS = 2000;
@@ -655,13 +659,23 @@ export class MessageRepository {
     }
 
     conds.push(this.saying(query, view.groupId));
-    const hits = this.handle.db
-      .select()
-      .from(messages)
-      .where(and(...conds))
-      .orderBy(desc(messages.seq))
-      .limit(limit)
-      .all();
+    const found: MessageRow[] = [];
+    // A small limit still reads whole pages, or each row left out would cost a query.
+    const page = Math.max(limit, SEARCH_PAGE_ROWS);
+    let before: number | undefined;
+    while (found.length < limit) {
+      const rows = this.handle.db
+        .select()
+        .from(messages)
+        .where(and(...conds, before === undefined ? undefined : lt(messages.seq, before)))
+        .orderBy(desc(messages.seq))
+        .limit(page)
+        .all();
+      found.push(...rows.filter((row) => !saysInMentionsOnly(row.normalizedContent, query)));
+      before = rows.at(-1)?.seq;
+      if (rows.length < page) break;
+    }
+    const hits = found.slice(0, limit);
     if (hits.length === 0) return [];
 
     const byPk = new Map<number, MessageRow>(hits.map((h) => [h.pk, h]));
