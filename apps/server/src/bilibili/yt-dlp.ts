@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { headOf } from '@eku-pi/shared';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import type { AlertSink } from '../db/alerts.js';
@@ -349,7 +350,7 @@ export class YtDlpRunner {
       const lines = stderrLines(res.stderr);
       const errors = lines
         .filter((l) => l.startsWith('ERROR:'))
-        .map((l) => l.slice(0, ERROR_LINE_MAX_CHARS));
+        .map((l) => headOf(l, ERROR_LINE_MAX_CHARS));
       const exit: YtDlpExit = {
         stdout: res.stdout,
         errors,

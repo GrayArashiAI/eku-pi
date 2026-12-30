@@ -54,6 +54,15 @@ describe('WorkspaceFiles', () => {
     expect(added).toHaveLength(4);
   });
 
+  it('does not cut an emoji in half', async () => {
+    const { workspace } = setup({
+      [`${CWD}/emoji.txt`]: Buffer.from(`${'雨'.repeat(1999)}🌧️和更多`),
+    });
+    expect(await workspace.load('emoji.txt')).toMatchObject({
+      file: { excerpt: `${'雨'.repeat(1999)}…` },
+    });
+  });
+
   it('refuses what is missing, outside the workspace, unreadable or empty', async () => {
     const { workspace, added } = setup({
       '/etc/passwd': Object.assign(new Error('path escapes the workspace'), { code: 'EACCES' }),

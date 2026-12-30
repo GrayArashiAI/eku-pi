@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { ReadOperations } from '@earendil-works/pi-coding-agent';
-import { stripMentionDelimiters } from '@eku-pi/shared';
+import { headOf, stripMentionDelimiters } from '@eku-pi/shared';
 import type { MediaDescriptionService } from '../media/describe/service.js';
 import type { OpenedMedia } from '../media/opened-media.js';
 import { errorText } from '../util/error-text.js';
@@ -30,7 +30,7 @@ function excerptOf(bytes: Buffer): string | null {
   } catch {
     return null;
   }
-  return text.length > CHECKED_CHARS ? `${text.slice(0, CHECKED_CHARS)}…` : text;
+  return text.length > CHECKED_CHARS ? `${headOf(text, CHECKED_CHARS)}…` : text;
 }
 
 /** The files of an entity's workspace, for sending them to the chat. */

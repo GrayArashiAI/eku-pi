@@ -1,3 +1,4 @@
+import { headOf } from '@eku-pi/shared';
 import type { z } from 'zod';
 
 /** A non-2xx reply of a plain-HTTP provider; the status lets the key pool classify it. */
@@ -18,7 +19,7 @@ const RETRY_AFTER_SECONDS_RE = /^\d+$/;
 
 /** The start of an error body, which can be a whole HTML page: enough to tell what went wrong. */
 export function errorBodyExcerpt(bodyText: string): string {
-  return bodyText.slice(0, ERROR_BODY_EXCERPT_CHARS) || 'no body';
+  return headOf(bodyText, ERROR_BODY_EXCERPT_CHARS) || 'no body';
 }
 
 /**
