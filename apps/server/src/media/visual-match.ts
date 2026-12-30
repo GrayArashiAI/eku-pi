@@ -206,12 +206,12 @@ export function loadManualCandidates(handle: DatabaseHandle): DescribedCandidate
  * Nearest candidate other than the item itself: fewest bits, then smallest RGB delta, then
  * earliest createdAt, then content id.
  */
-export function nearestDescribed(
+export function nearestDescribed<C extends DescribedCandidate>(
   item: VisualSig & { contentId: string },
-  candidates: readonly DescribedCandidate[],
+  candidates: readonly C[],
   cfg: VisualMatchConfig,
-): DescribedCandidate | null {
-  let best: { c: DescribedCandidate; rank: Parameters<typeof byDistance>[0] } | null = null;
+): C | null {
+  let best: { c: C; rank: Parameters<typeof byDistance>[0] } | null = null;
   for (const c of candidates) {
     if (c.contentId === item.contentId) continue;
     const d = visualDistance(item, c, cfg);
@@ -225,7 +225,8 @@ export function nearestDescribed(
 /**
  * The near-identical source picture of the same media_kind whose own auto description this item
  * can copy: an animation description does not fit a first-frame-only copy, and copies are never
- * copied again (described_from null), so reuse never chains. One query.
+ * copied again (described_from null), so reuse never chains. One with text is not copied either:
+ * two screenshots of one page look the same at this size and say different things. One query.
  */
 export function findAutoTwin(
   handle: DatabaseHandle,
@@ -241,6 +242,7 @@ export function findAutoTwin(
     .select({
       contentId: mediaItems.contentId,
       text: mediaItems.autoDescription,
+      ocrText: mediaItems.autoOcrText,
       createdAt: mediaItems.createdAt,
       dhashHex: mediaItems.dhashHex,
       avgRgbJson: mediaItems.avgRgbJson,
@@ -261,9 +263,16 @@ export function findAutoTwin(
     .flatMap((r) =>
       r.text === null
         ? []
-        : [{ contentId: r.contentId, text: r.text, createdAt: r.createdAt, ...visualSigOf(r) }],
+        : [
+            {
+              contentId: r.contentId,
+              text: r.text,
+              hasText: Boolean(r.ocrText),
+              createdAt: r.createdAt,
+              ...visualSigOf(r),
+            },
+          ],
     );
-  return (
-    nearestDescribed({ contentId: item.contentId, ...sig }, candidates, cfg)?.contentId ?? null
-  );
+  const twin = nearestDescribed({ contentId: item.contentId, ...sig }, candidates, cfg);
+  return twin === null || twin.hasText ? null : twin.contentId;
 }

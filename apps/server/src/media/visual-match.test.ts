@@ -192,6 +192,7 @@ describe('candidate loaders', () => {
       origin?: 'source' | 'rendition';
       manual?: string;
       auto?: string;
+      ocr?: string;
       describedFrom?: string;
       createdAt?: number;
     } = {},
@@ -215,7 +216,12 @@ describe('candidate loaders', () => {
         avgRgbJson: s.avgRgb === null ? null : JSON.stringify(s.avgRgb),
         greyStdev: s.greyStdev,
         ...(o.auto !== undefined
-          ? { autoDescription: o.auto, autoKind: 'photo', describeStatus: 'ok' }
+          ? {
+              autoDescription: o.auto,
+              autoOcrText: o.ocr ?? '',
+              autoKind: 'photo',
+              describeStatus: 'ok',
+            }
           : {}),
         ...(o.describedFrom !== undefined ? { describedFrom: o.describedFrom } : {}),
       })
@@ -338,5 +344,14 @@ describe('candidate loaders', () => {
     const video = items.get(cid('e0000007'));
     if (!video) throw new Error('missing');
     expect(() => findAutoTwin(handle, video, CFG)).toThrow(/Only pictures/);
+  });
+
+  it('finds no auto twin when the nearest picture has text', () => {
+    store(cid('f0000001'), { auto: '年度报告截图', ocr: '你加入了 174 个群聊', sig: sig(1) });
+    store(cid('f0000002'), { auto: '蒲公英', sig: sig(3) });
+    store(cid('f0000003'), { sig: sig(0) });
+    const probe = new MediaItemRepository(handle).get(cid('f0000003'));
+    if (!probe) throw new Error('missing');
+    expect(findAutoTwin(handle, probe, CFG)).toBeNull();
   });
 });
