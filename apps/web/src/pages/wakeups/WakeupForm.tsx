@@ -83,8 +83,9 @@ export function WakeupForm({
   const edit = (fields: Partial<typeof saved>) => {
     setDraft((now) => ({ ...now, ...fields }));
     setTimeError(false);
-    saveMut.reset();
-    attachMut.reset();
+    // Clears an error. A request under way stays, or the buttons it disables would work again.
+    if (saveMut.isError) saveMut.reset();
+    if (attachMut.isError) attachMut.reset();
   };
 
   return (
