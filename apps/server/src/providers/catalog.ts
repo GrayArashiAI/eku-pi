@@ -79,7 +79,12 @@ export class ProviderCatalog {
       extraHeaders: JSON.parse(row.extraHeadersJson) as Record<string, string>,
     });
     const known = await this.publicService(row);
-    const discovered = listed.map((m) => withPublicAbilities(m, known));
+    // A list may name a model twice, and a service has one row per id: the first entry counts.
+    const byId = new Map<string, DiscoveredModel>();
+    for (const m of listed) {
+      if (!byId.has(m.modelId)) byId.set(m.modelId, withPublicAbilities(m, known));
+    }
+    const discovered = [...byId.values()];
 
     const stored = new Map(
       handle.db

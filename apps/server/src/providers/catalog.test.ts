@@ -223,6 +223,23 @@ describe('abilities', () => {
     row.contextWindow,
   ];
 
+  it('takes the first of the entries that a service lists under one id', async () => {
+    const h = setup({
+      discover: async () => [
+        chatModel('dup', { displayName: 'First' }),
+        chatModel('other'),
+        chatModel('dup', { displayName: 'Second', contextWindow: 200_000 }),
+      ],
+    });
+    h.addProvider();
+    // A new row, and then a stored one.
+    for (let i = 0; i < 2; i++) {
+      expect(await h.catalog.syncModels('prv1')).toBe(2);
+      expect(h.model('dup').displayName).toBe('First');
+      expect(h.model('other').displayName).toBe('other');
+    }
+  });
+
   it('takes what the service leaves out from the public list', async () => {
     const h = setup({
       priceFetch: async () => Response.json(PUBLIC_MODELS),

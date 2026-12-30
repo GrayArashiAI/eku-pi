@@ -544,6 +544,8 @@ const MEASURE_BATCH = 256;
  * tree costs no more than the limits allow, and directories are read in batches for the same
  * reason. Entries are counted as soon as they are read, before their lstat, so a run creating
  * empty files faster than they can be measured still meets the entry limit at readdir speed.
+ * Paths stay bytes: a run may use names that are not UTF-8, and one decoded and encoded again names
+ * nothing, which would pass for an entry that vanished.
  */
 async function measureTree(
   roots: readonly string[],
@@ -551,28 +553,31 @@ async function measureTree(
 ): Promise<WorkspaceMeasure> {
   let bytes = 0;
   let entries = 0;
-  const pending = [...roots];
+  const pending: Buffer[] = roots.map((root) => Buffer.from(root));
   while (pending.length > 0) {
-    const current = pending.pop() as string;
+    const current = pending.pop() as Buffer;
     let dir: fs.Dir;
     try {
-      dir = await fsp.opendir(current, { bufferSize: MEASURE_BATCH });
+      // Node takes 'buffer' too, although its types leave it out. Any other encoding fails on a
+      // Buffer path where the file system does not report the types of its entries.
+      const encoding = 'buffer' as BufferEncoding;
+      dir = await fsp.opendir(current, { bufferSize: MEASURE_BATCH, encoding });
     } catch (err) {
       if (isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR')) continue;
       return { kind: 'unreadable', code: errnoOf(err) };
     }
     try {
       for (;;) {
-        const names: string[] = [];
+        const names: Buffer[] = [];
         while (names.length < MEASURE_BATCH) {
-          const entry = await dir.read();
+          const entry = (await dir.read()) as fs.Dirent<Buffer> | null;
           if (entry === null) break;
           names.push(entry.name);
         }
         if (names.length === 0) break;
         entries += names.length;
         if (entries > limits.maxEntries) return { kind: 'over', limit: 'entries' };
-        const paths = names.map((name) => path.join(current, name));
+        const paths = names.map((name) => Buffer.concat([current, Buffer.from(path.sep), name]));
         const stats = await Promise.all(
           paths.map((p) =>
             fsp.lstat(p).catch((err: unknown) => {
@@ -589,7 +594,7 @@ async function measureTree(
           }
           if (typeof stat === 'string') return { kind: 'unreadable', code: stat };
           bytes += entryCharge(stat);
-          if (stat.isDirectory()) pending.push(paths[i] as string);
+          if (stat.isDirectory()) pending.push(paths[i] as Buffer);
         }
         if (bytes > limits.quotaBytes) return { kind: 'over', limit: 'bytes' };
       }
