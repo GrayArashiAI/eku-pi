@@ -52,18 +52,20 @@ function factsOf({ byteLength, modifiedAt }: WorkspaceEntry): string {
 export function WorkspacePanel({ entity }: { entity: EntityRow }) {
   const qc = useQueryClient();
   const pickerRef = useRef<HTMLInputElement>(null);
-  /** The folder on show, by the names on the way to it. */
+  /** The folder that was opened, by the names on the way to it. */
   const [way, setWay] = useState<readonly string[]>([]);
-  const pathOf = (name: string) => [...way, name].join('/');
   const [replacing, setReplacing] = useState<{ files: File[]; taken: string[] } | null>(null);
-  const [deleting, setDeleting] = useState<WorkspaceEntry | null>(null);
+  const [deleting, setDeleting] = useState<{ entry: WorkspaceEntry; path: string } | null>(null);
   const { uploading, upload } = useUpload();
 
   const folderQ = useQuery({
     queryKey: ['workspace', entity.id, way],
-    queryFn: () => listWorkspace(entity.id, way.join('/')),
+    queryFn: async () => ({ folder: way, ...(await listWorkspace(entity.id, way.join('/'))) }),
     placeholderData: keepPreviousData,
   });
+  // While a folder loads, the entries of the one before stay on show, and are still in that one.
+  const shown = folderQ.data?.folder ?? way;
+  const pathOf = (name: string) => [...shown, name].join('/');
   const refresh = () => qc.invalidateQueries({ queryKey: ['workspace', entity.id] });
 
   const uploadMut = useMutation({
@@ -91,7 +93,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
     onSettled: () => setReplacing(null),
   });
   const removeMut = useMutation({
-    mutationFn: (name: string) => removeFromWorkspace(entity.id, pathOf(name)),
+    mutationFn: (path: string) => removeFromWorkspace(entity.id, path),
     onMutate: () => {
       uploadMut.reset();
       downloadMut.reset();
@@ -113,7 +115,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
     if (taken.length > 0) setReplacing({ files, taken });
     else uploadMut.mutate({ files, replace: false });
   };
-  const canAdd = !uploadMut.isPending && folderQ.isSuccess;
+  const canAdd = !uploadMut.isPending && folderQ.isSuccess && !folderQ.isPlaceholderData;
   const drop = useFileDrop(canAdd ? add : null);
 
   const { entries, more, access } = folderQ.data ?? { entries: [], more: 0, access: null };
@@ -213,9 +215,9 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
                       key={entry.name}
                       entry={entry}
                       url={workspaceFileUrl(entity.id, pathOf(entry.name))}
-                      onOpenFolder={() => setWay([...way, entry.name])}
+                      onOpenFolder={() => setWay([...shown, entry.name])}
                       onDownload={() => downloadMut.mutate(entry.name)}
-                      onDelete={() => setDeleting(entry)}
+                      onDelete={() => setDeleting({ entry, path: pathOf(entry.name) })}
                     />
                   ))}
                   {more > 0 && (
@@ -246,15 +248,15 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
       />
       <ConfirmDialog
         open={deleting !== null}
-        title={`删除「${deleting?.name ?? ''}」？`}
+        title={`删除「${deleting?.entry.name ?? ''}」？`}
         description={
-          deleting?.isDirectory ? '里面的文件会一起删除，找不回来。' : '删除后找不回来。'
+          deleting?.entry.isDirectory ? '里面的文件会一起删除，找不回来。' : '删除后找不回来。'
         }
         confirmLabel="删除"
         busy={removeMut.isPending}
         onClose={() => setDeleting(null)}
         onConfirm={() => {
-          if (deleting) removeMut.mutate(deleting.name);
+          if (deleting) removeMut.mutate(deleting.path);
         }}
       />
     </div>
