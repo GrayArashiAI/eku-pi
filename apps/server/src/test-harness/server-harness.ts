@@ -182,6 +182,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     sandboxHealth: services.sandboxHealth,
     openWorkspace: services.openWorkspace,
     catalog: services.catalog,
+    keyPool: services.keyPool,
     logger,
     onStartAccount: services.startAccount,
     onStopAccount: services.stopAccount,

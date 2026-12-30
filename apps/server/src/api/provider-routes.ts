@@ -24,6 +24,7 @@ import { providerModels, providers } from '../db/schema.js';
 import { invalidateProvider as invalidateProviderSessions } from '../pi/invalidate-provider.js';
 import type { EntitySessionManager } from '../pi/session-manager.js';
 import { initialMaxOutputTokens, type ProviderCatalog } from '../providers/catalog.js';
+import type { KeyPool } from '../providers/key-pool.js';
 import type { Clock } from '../util/clock.js';
 import { HttpError, requireNoSurroundingSpace } from '../util/http-error.js';
 import { readJson } from './http.js';
@@ -48,6 +49,7 @@ interface ProviderRouteDeps {
   cipher: SecretCipher;
   sessionManager: EntitySessionManager;
   catalog: ProviderCatalog;
+  keyPool: Pick<KeyPool, 'reset'>;
   clock: Clock;
   env: NodeJS.ProcessEnv;
 }
@@ -192,6 +194,7 @@ export function registerProviderRoutes(app: Hono, deps: ProviderRouteDeps): void
     }
 
     deps.handle.db.update(providers).set(patch).where(eq(providers.id, id)).run();
+    deps.keyPool.reset(id);
     invalidateProvider(id);
     return c.json({ ok: true });
   });

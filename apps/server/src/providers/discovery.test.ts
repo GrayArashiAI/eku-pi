@@ -2,13 +2,17 @@ import type { ProviderKind } from '@eku-pi/shared';
 import { describe, expect, it } from 'vitest';
 import { discoverProviderModels } from './discovery.js';
 
-async function discover(data: unknown[], baseUrl = 'https://api.example.com/v1/') {
+async function discover(
+  data: unknown[],
+  baseUrl = 'https://api.example.com/v1/',
+  extraHeaders: Record<string, string> = { 'User-Agent': 'test' },
+) {
   const requests: Array<{ url: string; headers: Headers }> = [];
   const models = await discoverProviderModels({
     kind: 'openai_compat',
     apiKey: 'sk-test',
     baseUrl,
-    extraHeaders: { 'User-Agent': 'test' },
+    extraHeaders,
     fetchImpl: async (url, init) => {
       requests.push({ url: String(url), headers: new Headers(init?.headers) });
       return Response.json({ object: 'list', data });
@@ -23,12 +27,48 @@ const only = async (row: unknown) => {
   return models[0];
 };
 
+describe('discoverProviderModels for Google', () => {
+  it('asks the address of the service with its headers', async () => {
+    const list = async (over: { baseUrl?: string; extraHeaders?: Record<string, string> }) => {
+      const requests: Array<{ url: URL; headers: Headers }> = [];
+      const models = await discoverProviderModels({
+        kind: 'google',
+        apiKey: 'g-test',
+        ...over,
+        fetchImpl: async (url, init) => {
+          requests.push({ url: new URL(String(url)), headers: new Headers(init?.headers) });
+          return Response.json({ models: [{ name: 'models/gemini-x', inputTokenLimit: 0 }] });
+        },
+      });
+      expect(requests).toHaveLength(1);
+      expect(models[0]).toMatchObject({ modelId: 'gemini-x', contextWindow: 1_000_000 });
+      return requests[0];
+    };
+    const official = await list({});
+    expect(`${official?.url.origin}${official?.url.pathname}`).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models',
+    );
+    expect(official?.headers.get('x-goog-api-key')).toBe('g-test');
+    const relay = await list({
+      baseUrl: 'https://relay.example/gemini/v1beta',
+      extraHeaders: { 'x-relay': 'yes' },
+    });
+    expect(`${relay?.url.origin}${relay?.url.pathname}`).toBe(
+      'https://relay.example/gemini/v1beta/models',
+    );
+    expect(relay?.headers.get('x-relay')).toBe('yes');
+  });
+});
+
 describe('discoverProviderModels for an OpenAI-compatible service', () => {
   it('asks the list below the base URL with the service headers', async () => {
     const { requests } = await discover([]);
     expect(requests[0]?.url).toBe('https://api.example.com/v1/models');
     expect(requests[0]?.headers.get('authorization')).toBe('Bearer sk-test');
     expect(requests[0]?.headers.get('user-agent')).toBe('test');
+
+    const own = await discover([], undefined, { authorization: 'Basic abc' });
+    expect(own.requests[0]?.headers.get('authorization')).toBe('Basic abc');
   });
 
   it('takes the text prices a row states', async () => {
@@ -117,6 +157,16 @@ describe('discoverProviderModels for an OpenAI-compatible service', () => {
     expect(await only({ id: 'local', architecture: { input_modalities: ['text'] } })).toMatchObject(
       { visionMode: 'disabled' },
     );
+  });
+
+  it('takes a window of 0 for one the service does not know', async () => {
+    expect(await only({ id: 'some-chat', context_length: 0 })).toMatchObject({
+      contextWindow: 128_000,
+      guessed: expect.arrayContaining(['contextWindow']),
+    });
+    expect(
+      await only({ id: 'some-chat', context_length: 0, limit: { context: 32_000 } }),
+    ).toMatchObject({ contextWindow: 32_000 });
   });
 
   it('leaves out a row without an ID and ignores fields of another form', async () => {

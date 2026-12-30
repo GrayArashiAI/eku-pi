@@ -84,7 +84,7 @@ export class ProviderCatalog {
     for (const m of listed) {
       if (!byId.has(m.modelId)) byId.set(m.modelId, withPublicAbilities(m, known));
     }
-    const discovered = [...byId.values()];
+    const discovered = [...byId.values()].map(withUsableLimits);
 
     const stored = new Map(
       handle.db
@@ -96,23 +96,6 @@ export class ProviderCatalog {
     );
     // Some of a new row's values are guesses, and the owner can edit each of them, so a stored row
     // keeps its values and only new rows take these.
-    // New rows are checked before anything is written, so a sync never adds a model that the
-    // runtime would refuse to register.
-    const problems: string[] = [];
-    for (const m of discovered) {
-      if (stored.has(m.modelId)) continue;
-      const problem = validateModelLimits({
-        category: m.category,
-        contextWindow: m.contextWindow,
-        maxOutputTokens: initialMaxOutputTokens(m.category, m.contextWindow),
-        storedPolicy: null,
-      });
-      if (problem) problems.push(`${m.modelId}：${problem}`);
-    }
-    if (problems.length > 0) {
-      throw new ModelSyncError(`同步结果有不可用的模型，未做任何修改：${problems.join('；')}`);
-    }
-
     handle.db.transaction((tx) => {
       for (const m of discovered) {
         // The service's own price counts where the public list has none.
@@ -311,18 +294,25 @@ function withPublicAbilities(m: DiscoveredModel, service: PublicService | null):
     next.supportsThinking = known.reasons;
   }
   if (m.guessed.includes('contextWindow') && known?.contextWindow) {
-    const { contextWindow } = known;
-    // The name can take an embedding model for a chat model. Its window is too small for one, and
-    // a refused row would stop the sync of the whole service.
-    const problem = validateModelLimits({
-      category: m.category,
-      contextWindow,
-      maxOutputTokens: initialMaxOutputTokens(m.category, contextWindow),
-      storedPolicy: null,
-    });
-    if (problem === null) next.contextWindow = contextWindow;
+    next.contextWindow = known.contextWindow;
   }
   return next;
+}
+
+/**
+ * A window too small to chat in is that of an embedding model, say, which its name did not give
+ * away. The runtime would refuse to register such a row as a chat model.
+ */
+function withUsableLimits(m: DiscoveredModel): DiscoveredModel {
+  const problem = validateModelLimits({
+    category: m.category,
+    contextWindow: m.contextWindow,
+    maxOutputTokens: initialMaxOutputTokens(m.category, m.contextWindow),
+    storedPolicy: null,
+  });
+  return problem === null
+    ? m
+    : { ...m, category: 'other', visionMode: 'disabled', supportsThinking: false };
 }
 
 function presetRow(

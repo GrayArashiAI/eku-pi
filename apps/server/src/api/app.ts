@@ -26,6 +26,7 @@ import type { SafeFetcher } from '../net/safe-fetch.js';
 import type { SandboxHealth, WorkspaceFilesFactory } from '../pi/sandbox-types.js';
 import type { EntitySessionManager } from '../pi/session-manager.js';
 import { ModelSyncError, type ProviderCatalog } from '../providers/catalog.js';
+import type { KeyPool } from '../providers/key-pool.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import type { SkillLibrary } from '../skills/library.js';
 import { LiveTranscript } from '../transcript/live.js';
@@ -89,6 +90,7 @@ export interface ServerAppDeps {
   sandboxHealth: SandboxHealth;
   openWorkspace: WorkspaceFilesFactory;
   catalog: ProviderCatalog;
+  keyPool: KeyPool;
   logger: Logger;
   onStartAccount: (accountId: string) => Promise<void>;
   onStopAccount: (accountId: string) => Promise<void>;

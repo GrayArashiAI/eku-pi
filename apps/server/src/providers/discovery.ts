@@ -8,7 +8,11 @@ import {
 } from '@eku-pi/shared';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { OPENAI_DEFAULT_BASE_URL, TYPESAFE_DEFAULT_BASE_URL } from './default-addresses.js';
+import {
+  GOOGLE_DEFAULT_BASE_URL,
+  OPENAI_DEFAULT_BASE_URL,
+  TYPESAFE_DEFAULT_BASE_URL,
+} from './default-addresses.js';
 import { isDeepseekApi } from './search/deepseek.js';
 
 export interface DiscoveredModel {
@@ -72,6 +76,9 @@ const LISTED_TYPE_CATEGORY: ReadonlyMap<string, ModelCategory> = new Map<string,
   ['speech', 'other'],
 ]);
 
+/** A service that does not know a model's window may list 0. */
+const listedWindowSchema = z.number().int().positive().optional().catch(undefined);
+
 const listedPriceSchema = z.number().nonnegative().optional().catch(undefined);
 
 /** Text prices in US dollars per million tokens, as OpenCode lists them. */
@@ -106,9 +113,9 @@ const listedModelSchema = z.looseObject({
   id: z.string().min(1),
   name: z.string().min(1).optional().catch(undefined),
   type: z.string().optional().catch(undefined),
-  context_length: z.number().optional().catch(undefined),
-  context_window: z.number().optional().catch(undefined),
-  limit: z.looseObject({ context: z.number() }).optional().catch(undefined),
+  context_length: listedWindowSchema,
+  context_window: listedWindowSchema,
+  limit: z.looseObject({ context: listedWindowSchema }).optional().catch(undefined),
   modalities: z
     .looseObject({ input: z.array(z.string()) })
     .optional()
@@ -186,13 +193,9 @@ interface DiscoveryInput {
 
 /** The reply of a model list that takes the key as a bearer token. */
 async function readModelList(endpoint: string, input: DiscoveryInput): Promise<unknown> {
-  const res = await (input.fetchImpl ?? fetch)(endpoint, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${input.apiKey}`,
-      ...(input.extraHeaders ?? {}),
-    },
-  });
+  const headers = new Headers({ authorization: `Bearer ${input.apiKey}` });
+  for (const [name, value] of Object.entries(input.extraHeaders ?? {})) headers.set(name, value);
+  const res = await (input.fetchImpl ?? fetch)(endpoint, { method: 'GET', headers });
   if (!res.ok) {
     throw new Error(`Model discovery failed (${res.status}): ${await res.text()}`);
   }
@@ -224,7 +227,16 @@ function typesafeModel(modelId: string): DiscoveredModel {
 
 export async function discoverProviderModels(input: DiscoveryInput): Promise<DiscoveredModel[]> {
   if (input.kind === 'google') {
-    const ai = new GoogleGenAI({ apiKey: input.apiKey });
+    const ai = new GoogleGenAI({
+      apiKey: input.apiKey,
+      httpOptions: {
+        fetch: input.fetchImpl ?? fetch,
+        headers: input.extraHeaders ?? {},
+        // Stored base URLs end in the version path, so the SDK must not add its own.
+        baseUrl: input.baseUrl ?? GOOGLE_DEFAULT_BASE_URL,
+        apiVersion: '',
+      },
+    });
     const pager = await ai.models.list();
     const out: DiscoveredModel[] = [];
     for await (const m of pager) {
@@ -242,11 +254,11 @@ export async function discoverProviderModels(input: DiscoveryInput): Promise<Dis
         supportsThinking:
           category === 'llm' &&
           (Boolean(m.thinking) || lower.includes('gemini-3') || lower.includes('gemini-4')),
-        contextWindow: m.inputTokenLimit ?? 1_000_000,
+        contextWindow: m.inputTokenLimit || 1_000_000,
         ...guessedOf(category, {
           visionMode: undefined,
           supportsThinking: m.thinking,
-          contextWindow: m.inputTokenLimit,
+          contextWindow: m.inputTokenLimit || undefined,
         }),
       });
     }

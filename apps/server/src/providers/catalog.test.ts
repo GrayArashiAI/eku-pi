@@ -257,7 +257,8 @@ describe('abilities', () => {
     expect(abilities(h.model('plain'))).toEqual(['disabled', false, 16_000]);
     expect(h.model('plain').maxOutputTokens).toBe(8_000);
     expect(abilities(h.model('odd'))).toEqual(['disabled', true, 128_000]);
-    expect(abilities(h.model('tiny'))).toEqual(['disabled', false, 128_000]);
+    // Too small to chat in, so the name was wrong about its kind.
+    expect(h.model('tiny')).toMatchObject({ category: 'other', contextWindow: 512 });
     expect(abilities(h.model('unknown'))).toEqual(['on_demand', false, 128_000]);
   });
 

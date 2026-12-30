@@ -57,6 +57,7 @@ async function main() {
     sandboxHealth: services.sandboxHealth,
     openWorkspace: services.openWorkspace,
     catalog: services.catalog,
+    keyPool: services.keyPool,
     logger,
     onStartAccount: services.startAccount,
     onStopAccount: services.stopAccount,

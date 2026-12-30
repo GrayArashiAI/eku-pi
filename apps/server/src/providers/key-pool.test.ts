@@ -433,6 +433,23 @@ describe('KeyPool.executeWithFallback', () => {
     expect(h.pool.isInCooldown('prvA')).toBe(false);
   });
 
+  it('waits an hour at most, and not at all once the owner changed the service', () => {
+    const h = setup();
+    h.pool.recordFailure(
+      step,
+      classifyProviderError(httpError(429, 'Too Many Requests', 604_800_000)),
+    );
+    expect(h.pool.getCooldownUntil('prvA')).toBe(h.clock.now() + 3_600_000);
+
+    const unauthorized = classifyProviderError(httpError(401, 'Unauthorized'));
+    h.pool.recordFailure(step, unauthorized);
+    h.pool.reset('prvA');
+    expect(h.pool.isInCooldown('prvA')).toBe(false);
+    // Another key that is refused as well is a new notice.
+    h.pool.recordFailure(step, unauthorized);
+    expect(h.alertCodes().filter((code) => code === 'PROVIDER_AUTH_FAILED')).toHaveLength(2);
+  });
+
   it('tries every step in order when all are cooling down', async () => {
     const h = setup();
     const unauthorized = classifyProviderError(httpError(401, 'Unauthorized'));

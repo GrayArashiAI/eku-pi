@@ -136,22 +136,37 @@ describe('providers and models', () => {
     expect(model('example/chat-v1').contextWindow).toBe(1_000_000);
     expect(model('example/chat-v2').maxOutputTokens).toBe(8192);
 
-    // A new model the runtime would refuse to register changes nothing.
+    // A model the runtime would refuse as a chat model is kept as one that is not used.
     catalog = [
       discovered({ modelId: 'example/tiny', contextWindow: 512 }),
       discovered({ modelId: 'example/chat-v3' }),
     ];
-    const refused = await h.json<{ error: string }>(`/api/providers/${prvId}/sync-models`, 'POST');
-    expect(refused.status).toBe(400);
-    expect(refused.body.error).toContain('example/tiny');
-    const stored = h.handle.db
-      .select({ modelId: providerModels.modelId })
-      .from(providerModels)
-      .where(eq(providerModels.providerId, prvId))
-      .all()
-      .map((r) => r.modelId);
-    expect(stored).not.toContain('example/tiny');
-    expect(stored).not.toContain('example/chat-v3');
+    expect((await h.json(`/api/providers/${prvId}/sync-models`, 'POST')).body).toEqual({
+      synced: 2,
+    });
+    model = await models();
+    expect(model('example/tiny')).toMatchObject({ category: 'other', contextWindow: 512 });
+    expect(model('example/chat-v3').category).toBe('llm');
+  });
+
+  it('gives a service that was cooling down a new try when it is saved', async () => {
+    const h = await loggedIn();
+    const { body } = await h.json<{ id: string }>('/api/providers', 'POST', {
+      name: 'Relay',
+      kind: 'openai_compat',
+      secretSource: 'inline',
+      secret: 'old-key',
+    });
+    const { keyPool } = h.services;
+    keyPool.recordFailure(
+      { providerId: body.id, modelId: 'm' },
+      { category: 'auth', status: 401, message: 'Unauthorized' },
+    );
+    expect(keyPool.isInCooldown(body.id)).toBe(true);
+    expect((await h.json(`/api/providers/${body.id}`, 'PATCH', { secret: 'new-key' })).status).toBe(
+      200,
+    );
+    expect(keyPool.isInCooldown(body.id)).toBe(false);
   });
 
   it('validates the merged model row on create and update', async () => {

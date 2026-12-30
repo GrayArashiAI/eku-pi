@@ -49,6 +49,9 @@ export interface StepExecutionResult<T> {
   usage?: StepUsage;
 }
 
+/** However long a service asks to wait, one request an hour finds out whether it answers again. */
+const COOLDOWN_MAX_MS = 3_600_000;
+
 interface KeyCooldownState {
   cooldownUntil: number;
   consecutiveErrors: number;
@@ -271,11 +274,19 @@ export class KeyPool {
     this.failureAlerted.delete(providerId);
   }
 
+  /** The owner changed the row, so its failures say nothing about it any more. */
+  reset(providerId: string): void {
+    this.markSuccess(providerId);
+    this.secretAlerted.delete(providerId);
+  }
+
   markFailure(providerId: string, classified: ClassifiedProviderError): void {
     const prev = this.cooldowns.get(providerId);
     const consecutiveErrors = (prev?.consecutiveErrors ?? 0) + 1;
-    const backoffMs =
-      classified.retryAfterMs ?? Math.min(300_000, 5_000 * 2 ** Math.min(consecutiveErrors - 1, 6));
+    const backoffMs = Math.min(
+      COOLDOWN_MAX_MS,
+      classified.retryAfterMs ?? Math.min(300_000, 5_000 * 2 ** Math.min(consecutiveErrors - 1, 6)),
+    );
     this.cooldowns.set(providerId, {
       cooldownUntil: this.clock.now() + backoffMs,
       consecutiveErrors,
