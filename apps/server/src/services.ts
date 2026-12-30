@@ -16,6 +16,7 @@ import type { AppConfig } from './config/env.js';
 import { AlertRepository } from './db/alerts.js';
 import { AppSecretRepository } from './db/app-secrets.js';
 import type { DatabaseHandle } from './db/database.js';
+import { sweepRawInbox } from './db/raw-inbox.js';
 import { accounts } from './db/schema.js';
 import { UrlCacheRepository } from './db/url-cache.js';
 import { Gateway } from './gateway/gateway.js';
@@ -435,6 +436,14 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
       logger.error({ err }, 'Failed to sweep the URL cache');
     }
   };
+  const sweepInbox = (): void => {
+    try {
+      const swept = sweepRawInbox(handle, clock.now());
+      if (swept > 0) logger.info({ swept }, 'Deleted old inbox events');
+    } catch (err) {
+      logger.error({ err }, 'Failed to sweep the inbox');
+    }
+  };
   let sweepTimer: TimerHandle | null = null;
   const scheduleDailySweep = (): void => {
     sweepTimer = clock.setTimeout(() => {
@@ -444,6 +453,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
         logger.error({ err }, 'Failed to blank logged judgment inputs');
       }
       sweepUrlCache();
+      sweepInbox();
       scheduleDailySweep();
     }, DAY_MS);
   };
@@ -754,6 +764,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
   // Last, so a startup failure above leaves no timer or background work behind.
   pruneJudgmentInputs();
   sweepUrlCache();
+  sweepInbox();
   scheduleDailySweep();
   const requeueTranscodes = (): void => {
     try {
