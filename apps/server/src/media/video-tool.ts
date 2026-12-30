@@ -96,8 +96,9 @@ const probeOutputSchema = z.object({
       z.object({
         codec_type: z.string().optional(),
         codec_name: z.string().min(1).optional(),
-        width: z.number().int().positive().optional(),
-        height: z.number().int().positive().optional(),
+        // Some versions report 0 for frames over PIXEL_LIMIT.
+        width: z.number().int().nonnegative().optional(),
+        height: z.number().int().nonnegative().optional(),
       }),
     )
     .optional(),
@@ -108,8 +109,8 @@ export function parseProbeOutput(stdout: string): VideoProbe {
   const parsed = probeOutputSchema.parse(JSON.parse(stdout));
   const video = parsed.streams?.find((s) => s.codec_type === 'video');
   if (video === undefined) throw new Error('ffprobe found no video stream');
-  if (video.width === undefined || video.height === undefined) {
-    throw new Error('ffprobe reported no size for the video stream');
+  if (!video.width || !video.height) {
+    throw new Error('ffprobe reported no size for the frames, or they are too big to decode');
   }
   return {
     durationMs: Math.round(Number(parsed.format.duration) * 1000),
