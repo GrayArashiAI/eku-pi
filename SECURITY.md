@@ -61,6 +61,7 @@ Please report vulnerabilities privately through the link above, not in a public 
 - 聊天内容会发给你配置的模型服务，搜索词会发给搜索服务。
 - 收到 B 站视频卡片时，程序会自动在 B 站搜索它的标题，以便找到对应的视频。角色关闭「B 站视频」后不会搜索。
 - X 链接通过 `api.fxtwitter.com` 读取，B 站内容由 yt-dlp 读取，Skill 从 GitHub 下载，模型价格从 `models.dev` 读取。
+- 程序启动时和之后每天会向 GitHub 查询一次最新版本，请求里没有你的数据。
 - 角色打开网页时，会直接访问那个网站。程序会拒绝内网地址；你自己填写的服务地址不受这个限制，方便使用本地模型。
 
 ## 部署时注意
