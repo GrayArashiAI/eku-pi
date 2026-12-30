@@ -151,6 +151,10 @@ export function MediaPage({ target }: { target?: string }) {
   const summary = listQ.data?.pages[0]?.summary;
   // Beside the list there is always an item to show; the sheet opens for a picked one only.
   const activeId = view.selectedId ?? (pane.isBeside ? (items[0]?.contentId ?? null) : null);
+  /** The first item is open without having been picked, and another may come before it. */
+  const keepOpen = () => {
+    if (view.selectedId === null) dispatch({ type: 'select', contentId: activeId });
+  };
   const filtered = kind !== 'all' || state !== 'all' || cached !== 'all' || search !== '';
 
   const detailQ = useQuery({ ...detailQuery(activeId ?? ''), enabled: activeId !== null });
@@ -321,6 +325,7 @@ export function MediaPage({ target }: { target?: string }) {
                 key={detailQ.data.contentId}
                 detail={detailQ.data}
                 onSelect={select}
+                onEdit={keepOpen}
                 onDeleted={leave}
               />
             ) : (

@@ -257,10 +257,12 @@ function Appearances({ detail }: { detail: MediaDetailDto }) {
 export function DetailView({
   detail,
   onSelect,
+  onEdit,
   onDeleted,
 }: {
   detail: MediaDetailDto;
   onSelect: (contentId: string) => void;
+  onEdit: () => void;
   onDeleted: (contentId: string) => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -291,7 +293,7 @@ export function DetailView({
         <div className="space-y-5">
           {refusal !== null && <InlineBanner tone="destructive" title={refusal} />}
           <Preview detail={detail} />
-          <DescriptionEditor detail={detail} />
+          <DescriptionEditor detail={detail} onEdit={onEdit} />
           {detail.description === null &&
             detail.cached &&
             (detail.describeStatus === 'none' || detail.describeStatus === 'failed') && (

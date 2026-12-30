@@ -219,10 +219,7 @@ export function AccountsPage() {
           <AccountForm
             account={editing}
             onClose={pane.close}
-            onDone={(title) => {
-              setNotice({ tone: 'success', title });
-              pane.close();
-            }}
+            onDone={(title) => setNotice({ tone: 'success', title })}
           />
         </DetailPane>
       )}

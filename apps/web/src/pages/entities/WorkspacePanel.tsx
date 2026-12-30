@@ -13,7 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { downloadFile } from '../../api/client.js';
+import { ApiError, downloadFile } from '../../api/client.js';
 import type { EntityRow } from '../../api/responses.js';
 import {
   listWorkspace,
@@ -69,28 +69,39 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
   const refresh = () => qc.invalidateQueries({ queryKey: ['workspace', entity.id] });
 
   const uploadMut = useMutation({
-    mutationFn: async ({ files, replace }: { files: File[]; replace: boolean }) => {
+    mutationFn: async ({ files, replace }: { files: File[]; replace: readonly string[] }) => {
       const large: string[] = [];
+      const taken: File[] = [];
       for (const file of files) {
-        const added = await upload<WorkspaceFileAdded>(
-          toWorkspace(entity.id, file, {
-            folder: way.join('/'),
-            existing: replace ? 'replace' : 'refuse',
-          }),
-        );
+        const name = storedName(file);
+        const isAgreed = replace.includes(name);
+        let added: WorkspaceFileAdded | null;
+        try {
+          added = await upload<WorkspaceFileAdded>(
+            toWorkspace(entity.id, file, {
+              folder: way.join('/'),
+              existing: isAgreed ? 'replace' : 'refuse',
+            }),
+          );
+        } catch (err) {
+          // The name is taken, by a file the list leaves out or one that came since.
+          if (isAgreed || !(err instanceof ApiError) || err.status !== 409) throw err;
+          taken.push(file);
+          continue;
+        }
         if (added === null) break;
         await refresh();
-        if (STILL_PICTURE.test(file.name) && file.size > INLINE_UPLOAD_MAX_BYTES) {
-          large.push(storedName(file));
-        }
+        if (STILL_PICTURE.test(name) && file.size > INLINE_UPLOAD_MAX_BYTES) large.push(name);
       }
-      return large;
+      return { large, taken };
     },
     onMutate: () => {
       downloadMut.reset();
       removeMut.reset();
     },
-    onSettled: () => setReplacing(null),
+    onSuccess: ({ taken }) => {
+      if (taken.length > 0) setReplacing({ files: taken, taken: taken.map(storedName) });
+    },
   });
   const removeMut = useMutation({
     mutationFn: (path: string) => removeFromWorkspace(entity.id, path),
@@ -113,14 +124,14 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
     );
     const taken = files.map(storedName).filter((name) => names.has(name));
     if (taken.length > 0) setReplacing({ files, taken });
-    else uploadMut.mutate({ files, replace: false });
+    else uploadMut.mutate({ files, replace: [] });
   };
   const canAdd = !uploadMut.isPending && folderQ.isSuccess && !folderQ.isPlaceholderData;
   const drop = useFileDrop(canAdd ? add : null);
 
   const { entries, more, access } = folderQ.data ?? { entries: [], more: 0, access: null };
   const failure = uploadMut.error ?? removeMut.error ?? downloadMut.error;
-  const large = uploadMut.data ?? [];
+  const large = uploadMut.data?.large ?? [];
 
   return (
     <div {...drop.dropProps} className="min-h-full">
@@ -242,7 +253,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
         confirmLabel="替换"
         onClose={() => setReplacing(null)}
         onConfirm={() => {
-          if (replacing) uploadMut.mutate({ files: replacing.files, replace: true });
+          if (replacing) uploadMut.mutate({ files: replacing.files, replace: replacing.taken });
           setReplacing(null);
         }}
       />

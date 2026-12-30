@@ -51,7 +51,7 @@ export function ModelEditor({
       onSubmit={(e) => {
         e.preventDefault();
         const body = modelBody(model, draft);
-        if (body) saveMut.mutate(body);
+        if (body) saveMut.mutate(body, { onSuccess: onClose });
         else setError('价格只能填写数字，留空则使用自动获取的价格');
       }}
     >

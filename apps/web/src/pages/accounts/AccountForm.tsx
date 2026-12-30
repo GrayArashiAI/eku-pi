@@ -48,13 +48,8 @@ export function AccountForm({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['accounts'] });
       void qc.invalidateQueries({ queryKey: ['overview'] });
-      onDone(
-        !account
-          ? '账号已保存'
-          : draft.appSecret.trim() !== ''
-            ? '密钥已更新，请重新连接'
-            : '账号已更新',
-      );
+      const newCredentials = draft.appSecret.trim() !== '' || draft.appId.trim() !== account?.appId;
+      onDone(!account ? '账号已保存' : newCredentials ? '账号已更新，请重新连接' : '账号已更新');
     },
   });
 
@@ -70,7 +65,7 @@ export function AccountForm({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          saveMut.mutate();
+          saveMut.mutate(undefined, { onSuccess: onClose });
         }}
       >
         <Field label="名称">

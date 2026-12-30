@@ -185,10 +185,7 @@ export function ProvidersPage() {
             <EditService
               prov={editing}
               onCancel={pane.close}
-              onSaved={() => {
-                succeed('服务已更新');
-                pane.close();
-              }}
+              onSaved={() => succeed('服务已更新')}
             />
           ) : (
             <AddService
@@ -197,7 +194,6 @@ export function ProvidersPage() {
               onDone={(result) => {
                 setNotice(result);
                 void refresh();
-                pane.close();
               }}
             />
           )}
@@ -279,7 +275,7 @@ function AddService({
         }
         submitLabel={addMut.isPending ? '添加中…' : '添加服务'}
         busy={addMut.isPending}
-        onSubmit={() => addMut.mutate()}
+        onSubmit={() => addMut.mutate(undefined, { onSuccess: onCancel })}
         onCancel={onCancel}
         error={error}
       />
@@ -319,7 +315,7 @@ function EditService({
         keepsKey={prov.secretSource === 'inline'}
         submitLabel={saveMut.isPending ? '保存中…' : '保存'}
         busy={saveMut.isPending}
-        onSubmit={() => saveMut.mutate()}
+        onSubmit={() => saveMut.mutate(undefined, { onSuccess: onCancel })}
         onCancel={onCancel}
         error={saveMut.isError ? saveMut.error.message : null}
       />

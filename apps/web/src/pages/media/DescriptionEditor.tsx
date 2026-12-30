@@ -37,7 +37,13 @@ function shownSourceText(detail: MediaDetailDto): string | undefined {
  * The description the chat shows, editable: the box starts with it, and saving a changed text
  * stores it as this item's manual description.
  */
-export function DescriptionEditor({ detail }: { detail: MediaDetailDto }) {
+export function DescriptionEditor({
+  detail,
+  onEdit,
+}: {
+  detail: MediaDetailDto;
+  onEdit: () => void;
+}) {
   const qc = useQueryClient();
   const shown = detail.manualDescription ?? detail.description?.text ?? '';
   // null until the owner types, so a description that arrives meanwhile shows in the box.
@@ -49,12 +55,17 @@ export function DescriptionEditor({ detail }: { detail: MediaDetailDto }) {
   useUnsavedChanges(changed);
 
   const saveMut = useMutation({
-    mutationFn: (manualDescription: string | null) =>
+    mutationFn: ({
+      manualDescription,
+    }: {
+      manualDescription: string | null;
+      edit: string | null;
+    }) =>
       apiFetch<MediaDetailDto>(`/api/media/${detail.contentId}`, {
         method: 'PATCH',
         body: JSON.stringify({ manualDescription }),
       }),
-    onSuccess: (res, manualDescription) => {
+    onSuccess: (res, sent) => {
       qc.setQueryData(['media', detail.contentId], res);
       // Near copies reuse the text, so other rows and details may change too.
       void qc.invalidateQueries({ queryKey: ['media-list'] });
@@ -62,8 +73,8 @@ export function DescriptionEditor({ detail }: { detail: MediaDetailDto }) {
         queryKey: ['media'],
         predicate: (q) => q.queryKey[1] !== detail.contentId,
       });
-      setEdit(null);
-      setFeedback(manualDescription === null ? '已改回原来的描述' : '描述已保存');
+      setEdit((now) => (now === sent.edit ? null : now));
+      setFeedback(sent.manualDescription === null ? '已改回原来的描述' : '描述已保存');
     },
     onError: () => setFeedback(null),
   });
@@ -87,6 +98,7 @@ export function DescriptionEditor({ detail }: { detail: MediaDetailDto }) {
           onChange={(e) => {
             setEdit(e.target.value);
             setFeedback(null);
+            onEdit();
           }}
         />
         <div className="flex items-center justify-between gap-3 text-[12px]">
@@ -102,7 +114,7 @@ export function DescriptionEditor({ detail }: { detail: MediaDetailDto }) {
             confirmLabel="确认还原"
             ariaLabel="删掉这条描述，改回原来的描述"
             disabled={saveMut.isPending}
-            onConfirm={() => saveMut.mutate(null)}
+            onConfirm={() => saveMut.mutate({ manualDescription: null, edit })}
           >
             还原
           </InlineConfirmButton>
@@ -111,7 +123,7 @@ export function DescriptionEditor({ detail }: { detail: MediaDetailDto }) {
           size="sm"
           variant="primary"
           disabled={draft === '' || !changed || draftError !== null || saveMut.isPending}
-          onClick={() => saveMut.mutate(draft)}
+          onClick={() => saveMut.mutate({ manualDescription: draft, edit })}
         >
           {saveMut.isPending ? '保存中…' : '保存'}
         </Button>

@@ -102,7 +102,7 @@ export function WakeupForm({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (LOCAL_DATE_TIME.test(draft.at)) saveMut.mutate();
+          if (LOCAL_DATE_TIME.test(draft.at)) saveMut.mutate(undefined, { onSuccess: onClose });
           else setTimeError(true);
         }}
       >

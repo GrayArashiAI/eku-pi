@@ -40,21 +40,28 @@ export function AddStickerForm({
   const { uploading, upload } = useUpload();
 
   const addMut = useMutation({
-    mutationFn: (input: { packId: string; file: File }) =>
+    mutationFn: (input: {
+      packId: string;
+      file: File;
+      shortCode: string;
+      description: string;
+      typed: typeof typed;
+    }) =>
       upload<StickerUploadResponse>({
         file: input.file,
         purpose: 'sticker',
         url: `/api/sticker-packs/${input.packId}/stickers`,
-        fields: { shortCode: shortCode.trim(), description: description.trim() },
+        fields: { shortCode: input.shortCode.trim(), description: input.description.trim() },
       }),
     onMutate: () => setNotices([]),
-    onSuccess: async (res) => {
+    onSuccess: async (res, sent) => {
       if (res === null) return;
       setNotices(uploadNotices(res));
       setFile(null);
-      setDescription('');
+      // What was typed during the upload is for the next one.
+      setDescription((now) => (now === sent.description ? '' : now));
       await qc.invalidateQueries({ queryKey: ['sticker-packs'] });
-      setTyped(null);
+      setTyped((now) => (now === sent.typed ? null : now));
     },
   });
 
@@ -64,7 +71,7 @@ export function AddStickerForm({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (file) addMut.mutate({ packId: pack.id, file });
+          if (file) addMut.mutate({ packId: pack.id, file, shortCode, description, typed });
         }}
       >
         <Field label="图片" hint="支持 GIF、PNG、JPG 和 WebP。">
@@ -161,14 +168,14 @@ export function NewPackForm({ onCreated }: { onCreated: (packId: string) => void
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const createMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (input: { name: string; note: string }) =>
       apiFetch<{ id: string }>('/api/sticker-packs', {
         method: 'POST',
-        body: JSON.stringify({ name: name.trim(), description: note.trim() }),
+        body: JSON.stringify({ name: input.name.trim(), description: input.note.trim() }),
       }),
-    onSuccess: async (res) => {
-      setName('');
-      setNote('');
+    onSuccess: async (res, sent) => {
+      setName((now) => (now === sent.name ? '' : now));
+      setNote((now) => (now === sent.note ? '' : now));
       await qc.invalidateQueries({ queryKey: ['sticker-packs'] });
       onCreated(res.id);
     },
@@ -179,7 +186,7 @@ export function NewPackForm({ onCreated }: { onCreated: (packId: string) => void
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          createMut.mutate();
+          createMut.mutate({ name, note });
         }}
       >
         <PackFields name={name} note={note} onName={setName} onNote={setNote} />
@@ -256,10 +263,7 @@ export function EditPackForm({ pack, onClose }: { pack: StickerPackRow; onClose:
         method: 'PATCH',
         body: JSON.stringify({ name: name.trim(), description: note.trim() }),
       }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['sticker-packs'] });
-      onClose();
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['sticker-packs'] }),
   });
   return (
     <DetailFrame title={`编辑「${pack.name}」`}>
@@ -267,7 +271,7 @@ export function EditPackForm({ pack, onClose }: { pack: StickerPackRow; onClose:
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          saveMut.mutate();
+          saveMut.mutate(undefined, { onSuccess: onClose });
         }}
       >
         <PackFields name={name} note={note} onName={setName} onNote={setNote} />

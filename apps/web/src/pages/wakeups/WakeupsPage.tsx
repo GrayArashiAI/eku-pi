@@ -297,10 +297,7 @@ export function WakeupsPage({
             entities={options}
             timeZone={timeZone}
             onClose={pane.close}
-            onDone={(message) => {
-              changed(message);
-              pane.close();
-            }}
+            onDone={changed}
           />
         </DetailPane>
       )}

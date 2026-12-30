@@ -221,10 +221,7 @@ export function ModelList({
           key={editing.id}
           model={editing}
           onClose={() => setEditingId(null)}
-          onSaved={() => {
-            setEditingId(null);
-            onSaved();
-          }}
+          onSaved={onSaved}
         />
       )}
 

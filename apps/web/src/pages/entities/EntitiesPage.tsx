@@ -54,10 +54,7 @@ export function EntitiesPage({
     setForm(next);
     pane.show();
   };
-  const finish = (title: string) => {
-    setNotice({ tone: 'success', title });
-    pane.close();
-  };
+  const finish = (title: string) => setNotice({ tone: 'success', title });
 
   const entitiesQ = useQuery({
     queryKey: ['entities'],

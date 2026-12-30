@@ -275,7 +275,6 @@ export function SkillsPage() {
                 title: `已添加${done.map((s) => `「${s.name}」`).join('')}`,
               });
               void reload();
-              pane.close();
             }}
           />
         </DetailPane>

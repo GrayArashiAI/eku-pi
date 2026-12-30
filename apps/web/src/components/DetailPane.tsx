@@ -33,6 +33,10 @@ export interface DetailPaneState {
   /** What scrolls to the detail's top: the pane on the page, or the inside of the sheet. */
   ref: RefObject<HTMLDivElement | null>;
   show: () => void;
+  /**
+   * A form that is saved calls it from the callback of `mutate`, not of `useMutation`: only the
+   * former is dropped with the form, and by then the pane may show another one.
+   */
   close: () => void;
 }
 

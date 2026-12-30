@@ -90,6 +90,8 @@ export function EntityEditor({
     },
   });
 
+  const save = () => saveMut.mutate(undefined, { onSuccess: onClose });
+
   return (
     <DetailFrame
       status="编辑对话接入"
@@ -101,7 +103,7 @@ export function EntityEditor({
         onSubmit={(e) => {
           e.preventDefault();
           if (isMoving) setConfirming(true);
-          else saveMut.mutate();
+          else save();
         }}
       >
         <div className="divide-y divide-[var(--color-divider)] -mt-4">
@@ -196,7 +198,7 @@ export function EntityEditor({
           tone="primary"
           busy={saveMut.isPending}
           onClose={() => setConfirming(false)}
-          onConfirm={() => saveMut.mutate()}
+          onConfirm={save}
         />
       </form>
     </DetailFrame>

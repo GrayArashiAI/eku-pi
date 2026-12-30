@@ -67,10 +67,7 @@ export function StickerPanel({
   });
   const deleteMut = useMutation({
     mutationFn: () => apiFetch(`/api/stickers/${sticker.id}`, { method: 'DELETE' }),
-    onSuccess: async () => {
-      await refresh();
-      onClose();
-    },
+    onSuccess: () => void refresh(),
   });
   const error = saveMut.error ?? deleteMut.error;
   const movedTo = packs.find((p) => p.id === saveMut.data?.movedTo);
@@ -156,7 +153,7 @@ export function StickerPanel({
             disabled={deleteMut.isPending}
             onConfirm={() => {
               saveMut.reset();
-              deleteMut.mutate();
+              deleteMut.mutate(undefined, { onSuccess: onClose });
             }}
           >
             删除

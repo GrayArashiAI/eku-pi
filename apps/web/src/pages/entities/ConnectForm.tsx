@@ -137,7 +137,7 @@ export function ConnectForm({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          connectMut.mutate();
+          connectMut.mutate(undefined, { onSuccess: onClose });
         }}
       >
         <div className="divide-y divide-[var(--color-divider)] -mt-4">

@@ -59,7 +59,7 @@ export function ModelGroupsPage() {
     onSettled: () => setDeleteTarget(null),
   });
 
-  const showForm = editor.open || (!mgQ.isLoading && savedGroups.length === 0);
+  const showForm = editor.open || (mgQ.isSuccess && savedGroups.length === 0);
 
   return (
     <div className="page-stack">
@@ -92,7 +92,6 @@ export function ModelGroupsPage() {
             onSaved={(message) => {
               setError(null);
               setSavedMsg(message);
-              closeEditor();
             }}
             onError={setError}
           />
@@ -101,6 +100,17 @@ export function ModelGroupsPage() {
 
       {mgQ.isLoading ? (
         <SkeletonRows rows={4} />
+      ) : mgQ.isError ? (
+        <InlineBanner
+          tone="destructive"
+          title="模型组合加载失败"
+          detail={mgQ.error.message}
+          action={
+            <Button size="sm" onClick={() => void mgQ.refetch()}>
+              重试
+            </Button>
+          }
+        />
       ) : savedGroups.length === 0 ? (
         <Frame>
           <EmptyState title="还没有模型组合" description="在上方搭配好各用途的模型并保存" />

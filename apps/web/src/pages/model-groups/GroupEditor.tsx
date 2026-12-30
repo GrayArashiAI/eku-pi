@@ -166,7 +166,7 @@ export function GroupEditor({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          saveMut.mutate();
+          saveMut.mutate(undefined, { onSuccess: onClose });
         }}
       >
         {syncMut.data &&

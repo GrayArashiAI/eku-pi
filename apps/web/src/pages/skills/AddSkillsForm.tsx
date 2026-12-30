@@ -208,7 +208,7 @@ export function AddSkillsForm({
               <Button
                 variant="primary"
                 disabled={paths.length === 0 || busy}
-                onClick={() => addMut.mutate(preview)}
+                onClick={() => addMut.mutate(preview, { onSuccess: onClose })}
               >
                 {addMut.isPending
                   ? '添加中…'

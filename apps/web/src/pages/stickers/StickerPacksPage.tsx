@@ -179,6 +179,11 @@ export function StickerPacksPage() {
       <EditPackForm key={pack.id} pack={pack} onClose={pane.close} />
     ) : null;
 
+  /** A new pack may be ready long after it was asked for: an edit begun meanwhile stays open. */
+  const openNewPack = (id: string) => {
+    if (edit === null) openPack(id);
+  };
+
   return (
     <div className="page-stack">
       <PageHeader
@@ -187,12 +192,21 @@ export function StickerPacksPage() {
       />
 
       {packsQ.isError && (
-        <InlineBanner tone="destructive" title="表情包加载失败" detail={packsQ.error.message} />
+        <InlineBanner
+          tone="destructive"
+          title="表情包加载失败"
+          detail={packsQ.error.message}
+          action={
+            <Button size="sm" onClick={() => void packsQ.refetch()}>
+              重试
+            </Button>
+          }
+        />
       )}
 
       {packsQ.isLoading ? (
         <SkeletonRows rows={4} />
-      ) : (
+      ) : packsQ.data === undefined ? null : (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_272px] gap-6 items-start">
           <div ref={listRef} className="min-w-0 space-y-4">
             {pack === undefined ? (
@@ -269,13 +283,8 @@ export function StickerPacksPage() {
               they only step back, since one of them may have an upload under way. */}
           <div className={`min-w-0 space-y-6 ${edit !== null && pane.isBeside ? 'hidden' : ''}`}>
             {pack && <AddStickerForm pack={pack} packs={packs} />}
-            <NewPackForm onCreated={openPack} />
-            <ImportPackForm
-              onImported={(id) => {
-                // An import may end long after it began, and an edit begun meanwhile stays open.
-                if (edit === null) openPack(id);
-              }}
-            />
+            <NewPackForm onCreated={openNewPack} />
+            <ImportPackForm onImported={openNewPack} />
           </div>
           {edit !== null && (
             <DetailPane pane={pane} pager={pager} className="lg:sticky lg:top-6">

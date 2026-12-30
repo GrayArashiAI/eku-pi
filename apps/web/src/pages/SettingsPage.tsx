@@ -177,8 +177,8 @@ function BilibiliStatusBlock() {
         method: 'PUT',
         body: JSON.stringify({ value: next }),
       }),
-    onSuccess: (res) => {
-      setValue('');
+    onSuccess: (res, sent) => {
+      setValue((now) => (now === sent ? '' : now));
       onStatus('SESSDATA 已保存')(res);
     },
     onError,
@@ -354,8 +354,7 @@ function SettingsForm({ saved, systemTimeZone }: { saved: AppSettings; systemTim
   const current = draft ?? saved;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
-  const resetDraft = () => {
-    setDraft(null);
+  const clearErrors = () => {
     setIssues([]);
     setError(null);
   };
@@ -366,9 +365,10 @@ function SettingsForm({ saved, systemTimeZone }: { saved: AppSettings; systemTim
         method: 'PUT',
         body: JSON.stringify(next),
       }),
-    onSuccess: (res) => {
+    onSuccess: (res, sent) => {
       qc.setQueryData(['settings'], res);
-      resetDraft();
+      setDraft((now) => (now === sent ? null : now));
+      clearErrors();
       setFeedback('设置已保存');
     },
     onError: (e) => {
@@ -501,7 +501,14 @@ function SettingsForm({ saved, systemTimeZone }: { saved: AppSettings; systemTim
 
       <div className="flex justify-end gap-2">
         {dirty && (
-          <Button variant="ghost" disabled={saveMut.isPending} onClick={resetDraft}>
+          <Button
+            variant="ghost"
+            disabled={saveMut.isPending}
+            onClick={() => {
+              setDraft(null);
+              clearErrors();
+            }}
+          >
             撤销修改
           </Button>
         )}

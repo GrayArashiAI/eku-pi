@@ -81,10 +81,7 @@ function EntryRow({
   const editMut = useMutation({
     mutationFn: (patch: EntryPatch) =>
       apiFetch<MemoryEntryDto>(base, { method: 'PATCH', body: JSON.stringify(patch) }),
-    onSuccess: () => {
-      onEditDone();
-      invalidateMemory(qc);
-    },
+    onSuccess: () => invalidateMemory(qc),
   });
   const pinMut = useMutation({
     mutationFn: (pin: boolean) =>
@@ -111,7 +108,7 @@ function EntryRow({
           pending={editMut.isPending}
           error={editMut.isError ? editMut.error.message : null}
           isChanged={(d) => Object.keys(entryPatch(entry, d)).length > 0}
-          onSubmit={(d) => editMut.mutate(entryPatch(entry, d))}
+          onSubmit={(d) => editMut.mutate(entryPatch(entry, d), { onSuccess: onEditDone })}
           onCancel={() => {
             editMut.reset();
             onEditDone();
@@ -301,10 +298,7 @@ export function EntriesSection({
           about: aboutOf(draft),
         }),
       }),
-    onSuccess: () => {
-      setAdding(false);
-      invalidateMemory(qc);
-    },
+    onSuccess: () => invalidateMemory(qc),
   });
 
   // A new entry starts from the filters in use, which is usually what the owner is looking at.
@@ -397,7 +391,7 @@ export function EntriesSection({
               pending={createMut.isPending}
               error={createMut.isError ? createMut.error.message : null}
               isChanged={() => true}
-              onSubmit={(d) => createMut.mutate(d)}
+              onSubmit={(d) => createMut.mutate(d, { onSuccess: () => setAdding(false) })}
               onCancel={() => setAdding(false)}
             />
           )}
@@ -440,7 +434,7 @@ export function EntriesSection({
                   setAdding(false);
                   setEditingId(entry.id);
                 }}
-                onEditDone={() => setEditingId(null)}
+                onEditDone={() => setEditingId((id) => (id === entry.id ? null : id))}
               />
             ))}
           </ul>

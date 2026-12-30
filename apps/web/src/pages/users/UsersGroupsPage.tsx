@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import type { AccountRow, GroupRow, UserRow } from '../../api/responses.js';
+import { Button } from '../../components/ui/button.js';
 import { PageHeader } from '../../components/ui/page.js';
 import { InlineBanner } from '../../components/ui/status.js';
 import { SegmentedToggle } from '../../components/ui/toggle.js';
@@ -40,7 +41,9 @@ export function UsersGroupsPage() {
   ];
   const tab = tabs.find((t) => t.value === chosenTab)?.value ?? tabs[0]?.value ?? NO_ACCOUNT;
   const { users, groups } = tab === NO_ACCOUNT ? left : metByAccount(allUsers, allGroups, tab);
-  const loading = accountsQ.isLoading || usersQ.isLoading || groupsQ.isLoading;
+  const queries = [accountsQ, usersQ, groupsQ];
+  const loading = queries.some((q) => q.isLoading);
+  const failed = queries.filter((q) => q.isError);
 
   return (
     <div className="page-stack">
@@ -68,8 +71,24 @@ export function UsersGroupsPage() {
         />
       )}
 
-      <UsersFrame key={`users-${tab}`} users={users} loading={loading} />
-      <GroupsFrame key={`groups-${tab}`} groups={groups} loading={loading} />
+      {failed[0] && (
+        <InlineBanner
+          tone="destructive"
+          title="用户与群组加载失败"
+          detail={failed[0].error?.message}
+          action={
+            <Button size="sm" onClick={() => failed.forEach((q) => void q.refetch())}>
+              重试
+            </Button>
+          }
+        />
+      )}
+      {queries.every((q) => q.data !== undefined || q.isLoading) && (
+        <>
+          <UsersFrame key={`users-${tab}`} users={users} loading={loading} />
+          <GroupsFrame key={`groups-${tab}`} groups={groups} loading={loading} />
+        </>
+      )}
     </div>
   );
 }
