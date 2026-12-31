@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { OidcLoginFailure } from '@eku-pi/shared';
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
@@ -21,6 +22,13 @@ interface AuthRouteDeps {
   getRemoteAddress?: (c: Context) => string | undefined;
 }
 
+/** Another picture gets another address, so the browser may keep each for long. */
+function avatarUrlOf(pictureUrl: string | null): string | null {
+  if (pictureUrl === null) return null;
+  const version = crypto.createHash('sha256').update(pictureUrl).digest('hex').slice(0, 12);
+  return `/api/me/avatar?v=${version}`;
+}
+
 /** Who is logged in, and the login itself; open to everyone. */
 export function registerAuthRoutes(app: Hono, deps: AuthRouteDeps): void {
   app.get('/api/auth/me', (c) => {
@@ -29,7 +37,10 @@ export function registerAuthRoutes(app: Hono, deps: AuthRouteDeps): void {
       authenticated: Boolean(principal),
       authMode: deps.auth.getAuthMode(),
       oidcProviderName: deps.auth.getOidcProviderName(),
-      principal,
+      principal: principal && {
+        displayName: principal.displayName,
+        avatarUrl: avatarUrlOf(principal.pictureUrl),
+      },
       version: principal ? VERSION : null,
     });
   });

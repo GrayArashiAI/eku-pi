@@ -13,6 +13,7 @@ import { type AppConfig, loadConfig } from '../config/env.js';
 import { type DatabaseHandle, openDatabase } from '../db/database.js';
 import { authSessions } from '../db/schema.js';
 import { writePreparedMedia } from '../media/commit.js';
+import { FakeHopClient, FakeResolver } from '../test-harness/fake-net.js';
 import { solidPng } from '../test-harness/media-fixtures.js';
 import {
   createServerHarness,
@@ -295,7 +296,7 @@ describe('sessions', () => {
     const auth = authFor(LOCAL, handle);
     const token = signIn(auth, 'first-password');
 
-    expect(principalOf(auth, token)).toEqual({ displayName: '管理员' });
+    expect(principalOf(auth, token)).toEqual({ displayName: '管理员', pictureUrl: null });
     const stored = handle.db.select().from(authSessions).all();
     expect(stored).toHaveLength(1);
     expect(JSON.stringify(stored)).not.toContain(token);
@@ -332,8 +333,21 @@ describe('OIDC login', () => {
     OIDC_ALLOWED_ROLES: 'admin',
   };
 
-  /** A provider that signs in as `claims`, or answers the token request with `tokenError`. */
-  async function provider(claims: Record<string, unknown>, tokenError?: string) {
+  /**
+   * A provider that signs in as `claims`, or answers the token request with `tokenError`, and has
+   * the `pictures`, by address.
+   */
+  async function provider(
+    claims: Record<string, unknown>,
+    {
+      tokenError,
+      pictures = {},
+      ...opts
+    }: Partial<ServerHarnessOptions> & {
+      tokenError?: string;
+      pictures?: Record<string, Buffer | null>;
+    } = {},
+  ) {
     const { publicKey, privateKey } = await generateKeyPair('RS256');
     const jwks: JSONWebKeySet = {
       keys: [{ ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }],
@@ -353,6 +367,9 @@ describe('OIDC login', () => {
               jwks_uri: `${ISSUER}/jwks`,
             });
           }
+          const picture = pictures[String(url)];
+          if (picture === null) throw new TypeError('fetch failed');
+          if (picture !== undefined) return new Response(new Uint8Array(picture));
           if (tokenError !== undefined) return new Response(tokenError, { status: 400 });
           const now = Math.floor(clock.now() / 1000);
           const idToken = await new SignJWT({ ...claims, nonce })
@@ -366,7 +383,7 @@ describe('OIDC login', () => {
         },
         jwks,
       );
-    const a = await access({ configEnv: OIDC_ENV, auth });
+    const a = await access({ configEnv: OIDC_ENV, auth, ...opts });
     const start = async () => {
       const res = await a.app.request('/api/auth/oidc/start');
       const location = new URL(res.headers.get('location') ?? '');
@@ -440,7 +457,12 @@ describe('OIDC login', () => {
   });
 
   it('keeps the provider’s error text in the log', async () => {
-    const { start, callback, logs } = await provider({}, 'invalid_client: secret detail');
+    const { start, callback, logs } = await provider(
+      {},
+      {
+        tokenError: 'invalid_client: secret detail',
+      },
+    );
     const { state, cookie } = await start();
     const res = await callback(`code=c&state=${state}`, cookie);
     expect(res.headers.get('location')).toBe('/?login=failed');
@@ -456,6 +478,51 @@ describe('OIDC login', () => {
     expect(logs).toContainEqual(
       expect.objectContaining({ level: 40, error: 'access_denied', description: 'details' }),
     );
+  });
+
+  it('shows the picture the provider names, from there or from elsewhere', async () => {
+    const png = await solidPng(8, 8, [1, 2, 3]);
+    const elsewhere = 'https://pictures.example.net/a.png';
+    const hopClient = new FakeHopClient({
+      [elsewhere]: { status: 200, headers: { 'content-type': 'image/png' }, body: png },
+    });
+    /** Signs in with that `picture` claim and asks for what the page then shows. */
+    const shown = async (picture: unknown) => {
+      const { app, start, callback } = await provider(
+        { sub: 'u1', role: 'admin', picture },
+        {
+          pictures: {
+            [`${ISSUER}/avatar/u1?v=1`]: png,
+            [`${ISSUER}/avatar/page`]: Buffer.from('<svg/>'),
+            [`${ISSUER}/avatar/down`]: null,
+          },
+          hopClient,
+          hostResolver: new FakeResolver({ 'pictures.example.net': ['93.184.216.34'] }),
+        },
+      );
+      expect((await app.request('/api/me/avatar')).status).toBe(401);
+      const { state, cookie } = await start();
+      const done = await callback(`code=c&state=${state}`, cookie);
+      const headers = { cookie: cookieNamed(done, 'eku_pi_session') };
+      const me = (await (await app.request('/api/auth/me', { headers })).json()) as {
+        principal: { avatarUrl: string | null };
+      };
+      const res = await app.request('/api/me/avatar', { headers });
+      return [me.principal.avatarUrl, res.status, res.headers.get('content-type')];
+    };
+    const address = expect.stringMatching(/^\/api\/me\/avatar\?v=[0-9a-f]{12}$/);
+    const json = 'application/json';
+
+    // The provider may be in the local network, so its own pictures come the way the login does.
+    expect(await shown(`${ISSUER}/avatar/u1?v=1`)).toEqual([address, 200, 'image/png']);
+    expect(hopClient.urls).toEqual([]);
+    expect(await shown(elsewhere)).toEqual([address, 200, 'image/png']);
+    expect(hopClient.urls).toEqual([elsewhere]);
+    expect(await shown(`${ISSUER}/avatar/page`)).toEqual([address, 502, json]);
+    expect(await shown(`${ISSUER}/avatar/down`)).toEqual([address, 502, json]);
+    for (const none of [undefined, 7, '/avatar/u1', 'data:image/png;base64,AA==']) {
+      expect(await shown(none)).toEqual([null, 404, json]);
+    }
   });
 
   it('lets a login finish within ten minutes, however many others start', async () => {

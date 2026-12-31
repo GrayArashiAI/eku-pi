@@ -27,6 +27,8 @@ const OIDC_COOKIE_PATH = '/api/auth/oidc';
 
 interface AuthenticatedPrincipal {
   displayName: string;
+  /** At the login provider or where that says; null without one. */
+  pictureUrl: string | null;
 }
 
 /** The login the callback names is unknown to this browser or took too long. */
@@ -78,6 +80,12 @@ function timingSafeEquals(a: string, b: string): boolean {
   const bufB = Buffer.from(b, 'utf8');
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/** The address in a `picture` claim. A data: URL, or a path without a host, is none to ask at. */
+function pictureUrlOf(claim: unknown): string | null {
+  if (typeof claim !== 'string' || !URL.canParse(claim)) return null;
+  return /^https?:$/.test(new URL(claim).protocol) ? claim : null;
 }
 
 /** What a session was granted under: when any of it changes, the stored sessions stop matching. */
@@ -311,7 +319,23 @@ export class AuthService {
       }
     }
 
-    return this.createSession({ subject: sub, displayName });
+    return this.createSession({
+      subject: sub,
+      displayName,
+      pictureUrl: pictureUrlOf(payload.picture),
+    });
+  }
+
+  /**
+   * What the provider has at one of its own addresses; null for an address elsewhere. A provider
+   * in the local network can be reached like this, as for the login, and nothing else there.
+   */
+  async fetchFromProvider(url: string): Promise<Buffer | null> {
+    const { issuer } = this.config.oidc;
+    if (!issuer || new URL(url).origin !== new URL(issuer).origin) return null;
+    const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(OIDC_REQUEST_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`The OIDC provider answered ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   /**
@@ -332,7 +356,11 @@ export class AuthService {
       return { ok: false, reason: 'wrong', failures: this.backoff.recordFailure(source) };
     }
     this.backoff.reset(source);
-    const token = this.createSession({ subject: 'local-admin', displayName: '管理员' });
+    const token = this.createSession({
+      subject: 'local-admin',
+      displayName: '管理员',
+      pictureUrl: null,
+    });
     return { ok: true, token };
   }
 
@@ -380,7 +408,7 @@ export class AuthService {
   }
 
   /** Returns the token for the cookie. */
-  private createSession(principal: { subject: string; displayName: string }): string {
+  private createSession(principal: AuthenticatedPrincipal & { subject: string }): string {
     const now = this.clock.now();
     this.handle.db.delete(authSessions).where(lte(authSessions.expiresAt, now)).run();
     const token = `${newId('ses')}_${crypto.randomBytes(16).toString('base64url')}`;
@@ -388,8 +416,7 @@ export class AuthService {
       .insert(authSessions)
       .values({
         id: this.storedSessionId(token),
-        subject: principal.subject,
-        displayName: principal.displayName,
+        ...principal,
         expiresAt: now + SESSION_TTL_MS,
         createdAt: now,
       })
@@ -422,7 +449,7 @@ export class AuthService {
   resolvePrincipal(c: Context, remoteAddress?: string): AuthenticatedPrincipal | null {
     if (this.config.authMode === 'dev_bypass') {
       if (!isLocalRequest(c, remoteAddress)) return null;
-      return { displayName: '本地开发管理员' };
+      return { displayName: '本地开发管理员', pictureUrl: null };
     }
 
     const token = getCookie(c, SESSION_COOKIE_NAME);
@@ -436,7 +463,7 @@ export class AuthService {
       if (row) this.destroySession(token);
       return null;
     }
-    return { displayName: row.displayName };
+    return { displayName: row.displayName, pictureUrl: row.pictureUrl };
   }
 
   requireAuthMiddleware(getRemoteAddress?: (c: Context) => string | undefined): MiddlewareHandler {

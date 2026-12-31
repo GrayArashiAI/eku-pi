@@ -15,6 +15,13 @@
       "when": 1798558599903,
       "tag": "0001_describe_long_gifs",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798726957540,
+      "tag": "0002_login_picture",
+      "breakpoints": true
     }
   ]
 }

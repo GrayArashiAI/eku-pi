@@ -56,7 +56,7 @@ function PageLink({
 export function Rail({
   activePage,
   unread,
-  userName,
+  user,
   version,
   onNavigate,
   onClose,
@@ -64,7 +64,7 @@ export function Rail({
 }: {
   activePage: NavKey;
   unread: number;
-  userName: string;
+  user: { displayName: string; avatarUrl: string | null };
   version: string | null;
   onNavigate: (page: NavKey) => void;
   /** Closes the drawer the rail sits in on a small screen. */
@@ -179,10 +179,11 @@ export function Rail({
         </ul>
       </nav>
 
-      <div className="shrink-0 flex items-center gap-2 h-8 px-5">
-        <Avatar src={null} name={userName} size={16} />
+      {/* The avatar is centred under the 16px icons, and the name starts where their labels do. */}
+      <div className="shrink-0 flex items-center gap-1.5 h-8 pl-[18px] pr-5">
+        <Avatar src={user.avatarUrl} name={user.displayName} size={20} />
         <span className="flex-1 min-w-0 truncate text-[13px] text-[var(--color-graphite)]">
-          {userName}
+          {user.displayName}
         </span>
         <div className="shrink-0 -mr-1.5 flex items-center">
           <a

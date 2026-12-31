@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createOlderDatabase } from '../test-harness/older-database.js';
 import { VERSION } from '../version.js';
 import { openDatabase } from './database.js';
 
@@ -19,7 +20,9 @@ describe('openDatabase', () => {
 
   it('opens its own database again and refuses one a newer version migrated', () => {
     const dbPath = path.join(dir, 'eku-pi.db');
-    openDatabase(dbPath).close();
+    const created = openDatabase(dbPath);
+    expect(created.backup).toBeNull();
+    created.close();
 
     const same = openDatabase(dbPath);
     same.sqlite
@@ -44,14 +47,7 @@ describe('openDatabase', () => {
   /** A database that lacks the newest migration. */
   function olderDatabase(): string {
     const dbPath = path.join(dir, 'eku-pi.db');
-    const handle = openDatabase(dbPath);
-    expect(handle.backup).toBeNull();
-    handle.sqlite
-      .prepare(
-        'DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)',
-      )
-      .run();
-    handle.close();
+    createOlderDatabase(dbPath).close();
     return dbPath;
   }
 

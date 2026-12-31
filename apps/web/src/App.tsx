@@ -126,7 +126,7 @@ export function App() {
     <Rail
       activePage={activeTab}
       unread={unackCount}
-      userName={authQ.data.principal?.displayName ?? '管理员'}
+      user={authQ.data.principal ?? { displayName: '管理员', avatarUrl: null }}
       version={authQ.data.version}
       onNavigate={handleNavigate}
       onClose={() => setMobileMenuOpen(false)}

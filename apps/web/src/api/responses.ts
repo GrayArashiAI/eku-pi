@@ -22,7 +22,7 @@ export interface AuthMeResponse {
   authMode: 'oidc' | 'local' | 'dev_bypass';
   /** Empty when the provider has no name to show. */
   oidcProviderName: string;
-  principal: { displayName: string } | null;
+  principal: { displayName: string; avatarUrl: string | null } | null;
   /** The running version; null before the login. */
   version: string | null;
 }

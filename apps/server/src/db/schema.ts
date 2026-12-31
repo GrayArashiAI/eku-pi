@@ -24,6 +24,8 @@ export const authSessions = sqliteTable('auth_sessions', {
   id: text('id').primaryKey(),
   subject: text('subject').notNull(),
   displayName: text('display_name').notNull(),
+  /** Where the login provider has the account's picture. */
+  pictureUrl: text('picture_url'),
   expiresAt: integer('expires_at').notNull(),
   createdAt: integer('created_at').notNull(),
 });

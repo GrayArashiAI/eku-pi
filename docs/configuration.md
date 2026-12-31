@@ -132,6 +132,7 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 - 提供方要支持 Discovery 和 PKCE `S256`。有客户端密钥时，密钥放在换取令牌的请求正文里（`client_secret_post`）。
 - 程序只读取 ID token。`OIDC_ALLOWED_ROLES` 和其中的 `role`（字符串）或 `groups`（数组）比较，有一个相同就算通过。ID token 里没有 `role` 时按 `member` 处理，所以不要把 `member` 写进名单。不少提供方默认不提供这两项，需要在提供方设置，或者改用 `OIDC_ALLOWED_SUBJECTS`。
 - `OIDC_ALLOWED_SUBJECTS` 和 `sub` 比较。
+- 后台左下角显示登录账号的名称和头像。头像来自 ID token 里的 `picture`，它要是一个 `http://` 或 `https://` 地址；没有时显示名称的第一个字。在提供方更换头像后，重新登录才会更新。
 - 两个名单都有内容时，两个都要通过。只想用 `OIDC_ALLOWED_SUBJECTS` 时，要把 `OIDC_ALLOWED_ROLES` 清空。
 - 两个名单都为空时，程序不会启动，因为这样提供方的所有账号都能以管理员身份登录。确实要这样用时，设 `OIDC_ALLOW_ANY_ACCOUNT=true`，启动日志里会有警告。
 

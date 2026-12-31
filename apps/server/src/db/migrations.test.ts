@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createOlderDatabase } from '../test-harness/older-database.js';
 import { type DatabaseHandle, MIGRATIONS_FOLDER, openDatabase } from './database.js';
 import { newId } from './ids.js';
 import { MessageRepository } from './messages.js';
@@ -143,7 +144,7 @@ describe('migrations', () => {
   it('describes animations again that were refused only for all their frames together', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eku-pi-migrations-'));
     const dbPath = path.join(tmpDir, 'eku-pi.db');
-    const before = openDatabase(dbPath);
+    const before = createOlderDatabase(dbPath, '0001_describe_long_gifs');
     const refused = (id: string, patch: Partial<typeof mediaItems.$inferInsert> = {}) =>
       before.db
         .insert(mediaItems)
@@ -170,11 +171,6 @@ describe('migrations', () => {
     refused('webp', { mimeType: 'image/webp' });
     refused('unconverted', { mimeType: 'image/webp', analysisError: 'webp_convert_failed' });
     refused('broken', { analysisError: 'unreadable' });
-    const { entries } = JSON.parse(
-      fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
-    ) as { entries: Array<{ tag: string; when: number }> };
-    const when = entries.find((e) => e.tag === '0001_describe_long_gifs')?.when;
-    before.sqlite.prepare('DELETE FROM __drizzle_migrations WHERE created_at >= ?').run(when);
     before.close();
 
     handle = openDatabase(dbPath);

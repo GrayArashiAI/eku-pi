@@ -97,7 +97,7 @@ describe('auth', () => {
     expect(me.version).toMatch(/^\d+\.\d+\.\d+/);
     // Strangers are not told which version runs here.
     expect(await (await h.app.request('/api/auth/me')).json()).toMatchObject({ version: null });
-    expect(me.principal).toEqual({ displayName: 'Alice' });
+    expect(me.principal).toEqual({ displayName: 'Alice', avatarUrl: null });
   });
 
   it('rejects a login body with unknown keys', async () => {

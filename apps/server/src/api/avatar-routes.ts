@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { qqAvatarUrl } from '../adapters/qq/avatar.js';
 import { AccountCredentialsError, readAccountCredentials } from '../adapters/qq/credentials.js';
+import type { AuthService } from '../auth/service.js';
 import type { SecretCipher } from '../config/crypto.js';
 import type { DatabaseHandle } from '../db/database.js';
 import { accounts, groupMemberProfiles, userMappings } from '../db/schema.js';
@@ -17,6 +18,7 @@ import { HttpError } from '../util/http-error.js';
 export interface AvatarRouteDeps {
   handle: DatabaseHandle;
   cipher: SecretCipher;
+  auth: Pick<AuthService, 'resolvePrincipal' | 'fetchFromProvider'>;
   fetcher: Pick<SafeFetcher, 'fetch'>;
   settings: AppSettingsService;
   logger: Logger;
@@ -42,10 +44,10 @@ interface Picture {
 
 const selfIdsSchema = z.array(z.string());
 
-/** Avatars for the web UI. The server fetches them, so the browser never asks QQ itself. */
+/** Avatars for the web UI. The server fetches them, so the browser never asks QQ or others itself. */
 export function registerAvatarRoutes<E extends Env>(
   app: Hono<E>,
-  { handle, cipher, fetcher, settings, logger, clock }: AvatarRouteDeps,
+  { handle, cipher, auth, fetcher, settings, logger, clock }: AvatarRouteDeps,
 ): void {
   const { db } = handle;
 
@@ -57,6 +59,12 @@ export function registerAvatarRoutes<E extends Env>(
       if (err instanceof AccountCredentialsError) return null;
       throw err;
     }
+  };
+
+  const pictureIn = (body: Buffer): Picture => {
+    const mime = detectMimeFromMagic(body);
+    if (!mime?.startsWith('image/')) throw new HttpError(502, '头像没有取到');
+    return { mime, body };
   };
 
   const download = async (url: string): Promise<Picture> => {
@@ -77,17 +85,26 @@ export function registerAvatarRoutes<E extends Env>(
       }
       throw err;
     }
-    const mime = detectMimeFromMagic(body);
-    if (!mime?.startsWith('image/')) throw new HttpError(502, '头像没有取到');
-    return { mime, body };
+    return pictureIn(body);
+  };
+
+  const downloadOwn = async (url: string): Promise<Picture> => {
+    let body: Buffer | null;
+    try {
+      body = await auth.fetchFromProvider(url);
+    } catch (err) {
+      logger.info({ err }, 'The avatar at the login provider could not be fetched');
+      throw new HttpError(502, '头像没有取到');
+    }
+    return body === null ? download(url) : pictureIn(body);
   };
 
   // One page asks for the same person under several addresses at once. Oldest first.
   const pictures = new Map<string, { at: number; picture: Promise<Picture> }>();
-  const pictureAt = (url: string): Promise<Picture> => {
+  const pictureAt = (url: string, get: typeof download): Promise<Picture> => {
     const kept = pictures.get(url);
     if (kept && clock.now() - kept.at < DAY_MS) return kept.picture;
-    const picture = download(url);
+    const picture = get(url);
     pictures.delete(url);
     pictures.set(url, { at: clock.now(), picture });
     picture.catch(() => {
@@ -98,10 +115,9 @@ export function registerAvatarRoutes<E extends Env>(
     return picture;
   };
 
-  const respond = async (subject: Subject | undefined): Promise<Response> => {
-    const url = subject && urlOf(subject);
+  const send = async (url: string | null | undefined, get = download): Promise<Response> => {
     if (!url) throw new HttpError(404, '没有头像');
-    const { mime, body } = await pictureAt(url);
+    const { mime, body } = await pictureAt(url, get);
     return new Response(body, {
       headers: {
         'content-type': mime,
@@ -111,6 +127,11 @@ export function registerAvatarRoutes<E extends Env>(
       },
     });
   };
+
+  const respond = (subject: Subject | undefined) => send(subject && urlOf(subject));
+
+  /** Of the account that is logged in here. */
+  app.get('/api/me/avatar', (c) => send(auth.resolvePrincipal(c)?.pictureUrl, downloadOwn));
 
   /** By the id a user was seen under last. */
   const userSubject = (userId: string): Subject | undefined =>

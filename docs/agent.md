@@ -419,3 +419,4 @@ id 的开头表示它是什么：
 - `POST auth/logout`：同上
 - `GET auth/oidc/start`：同上
 - `GET auth/oidc/callback`：同上
+- `GET me/avatar`：网页上登录的账号的头像，`eku` 没有登录，所以总是 404
