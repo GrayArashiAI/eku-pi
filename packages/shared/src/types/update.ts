@@ -11,6 +11,10 @@ export interface UpdateStatusDto {
   checkedAt: number | null;
   /** Whether the updater container is set up and `available` is a release it can install. */
   canInstall: boolean;
+  /** The sandbox answers with another version: an update replaced only one of the two. */
+  sandboxOutdated: boolean;
+  /** The updater container is set up and can bring the sandbox to this server's version. */
+  canUpdateSandbox: boolean;
   /** The updater container is at work; a success ends with the restart of the server. */
   installing: boolean;
   /** Why the last installation ended without a restart. */

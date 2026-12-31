@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  SANDBOX_VERSION_HEADER,
   type SandboxErrorResponse,
   sandboxAccessRequestSchema,
   sandboxBashRequestSchema,
@@ -27,6 +28,7 @@ import {
   type WorkspaceUsage,
 } from './fs-ops.js';
 import { type BashRunner, SandboxUnavailableError } from './runner.js';
+import { VERSION } from './version.js';
 
 // Re-exported so the package entry (dist/server.js, and the vitest alias to this file) gives
 // index.ts, tests and the server everything they need.
@@ -90,7 +92,9 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
   const root = opts.workspacesRoot;
 
   app.get('/health', (c) =>
-    c.json(sandboxHealthResponseSchema.parse({ ok: true, isolation: opts.runner.isolation })),
+    c.json(sandboxHealthResponseSchema.parse({ ok: true, isolation: opts.runner.isolation }), 200, {
+      [SANDBOX_VERSION_HEADER]: VERSION,
+    }),
   );
 
   app.use('/rpc/*', async (c, next) => {

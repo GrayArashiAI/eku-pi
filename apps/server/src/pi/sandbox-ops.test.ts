@@ -379,6 +379,7 @@ describe('SandboxHealthMonitor', () => {
     expect(first).toEqual({
       reachable: true,
       isolation: healthy.isolation,
+      version: null,
       checkedAt: clock.now(),
     });
     clock.setNow(clock.now() + 29_999);

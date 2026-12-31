@@ -10,6 +10,8 @@ const NOTHING_YET: UpdateStatusDto = {
   available: null,
   checkedAt: null,
   canInstall: false,
+  sandboxOutdated: false,
+  canUpdateSandbox: false,
   installing: false,
   installError: null,
 };
@@ -76,4 +78,31 @@ it('installs a patch release through the updater container', async () => {
     installing: false,
     installError: expect.stringContaining('新版本下载失败'),
   });
+});
+
+it('updates a sandbox that an update of the server left behind', async () => {
+  const updater = new FakeUpdater('updater-token');
+  let version: string | null = null;
+  const h = await loggedIn({
+    updaterFetch: updater.fetch,
+    sandboxVersion: () => version,
+    configEnv: { UPDATER_TOKEN: 'updater-token' },
+  });
+  const left = { canInstall: false, sandboxOutdated: true, canUpdateSandbox: true };
+  expect((await h.json('/api/update')).body).toMatchObject(left);
+
+  const started = await h.json<UpdateStatusDto>('/api/update/install', 'POST');
+  expect(started.body).toMatchObject({ installing: true, sandboxOutdated: false });
+
+  version = VERSION;
+  await h.clock.advanceBy(30_000);
+  updater.finish(h.clock.now(), { updated: 1 });
+  expect((await h.json('/api/update')).body).toEqual(NOTHING_YET);
+  expect((await h.json('/api/update/install', 'POST')).status).toBe(409);
+});
+
+it('says that the sandbox has another version without an updater container', async () => {
+  const h = await loggedIn({ sandboxVersion: () => '0.0.1' });
+  expect((await h.json('/api/update')).body).toEqual({ ...NOTHING_YET, sandboxOutdated: true });
+  expect((await h.json('/api/update/install', 'POST')).status).toBe(409);
 });

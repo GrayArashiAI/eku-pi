@@ -81,7 +81,7 @@ docker compose start
 - 在 `.env` 里用 `EKU_VERSION` 固定了版本。
 - 镜像是从源码构建的。
 
-更新没有成功时，页面上会写明原因，程序继续运行原来的版本。详细的记录可以用 `docker compose logs updater` 查看。
+更新没有成功时，页面上会写明原因，程序继续运行原来的版本。只有沙盒没有更新时，页面上会显示「更新沙盒」，点一下再试一次。详细的记录可以用 `docker compose logs updater` 查看。
 
 不再需要时，去掉 `.env` 里的这两行，再运行 `docker compose --profile updater rm -sf updater && docker compose up -d`。
 

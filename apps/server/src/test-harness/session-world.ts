@@ -441,6 +441,7 @@ export function startManager(world: World, options: ManagerOptions = {}, scripts
         get: async () =>
           options.health ?? {
             reachable: true,
+            version: null,
             checkedAt: clock.now(),
             isolation: {
               available: true,

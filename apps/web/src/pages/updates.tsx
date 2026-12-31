@@ -83,6 +83,7 @@ export function UpdateBlock({ focused }: { focused: boolean }) {
   }
 
   const { current, available, checkedAt, canInstall, installing } = status;
+  const { sandboxOutdated, canUpdateSandbox } = status;
   const away = installing && statusQ.isError;
   const error = installing
     ? away &&
@@ -105,10 +106,15 @@ export function UpdateBlock({ focused }: { focused: boolean }) {
                     检查于 {formatShortDateTime(checkedAt)}
                   </span>
                 )}
-                {available !== null && (
+                {sandboxOutdated && (
+                  <span className="block">
+                    沙盒的版本和程序不一样，可能是上次更新时没有下载成功。
+                  </span>
+                )}
+                {(available !== null || sandboxOutdated) && (
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
-                    <ReleaseLink version={available} />
-                    {!canInstall && (
+                    {available !== null && <ReleaseLink version={available} />}
+                    {!canInstall && !(available === null && canUpdateSandbox) && (
                       <GithubLink href={`${REPOSITORY_URL}/blob/main/docs/operations.md#升级`}>
                         更新方法
                       </GithubLink>
@@ -132,14 +138,15 @@ export function UpdateBlock({ focused }: { focused: boolean }) {
               <StatusDot
                 tone="info"
                 busy
-                label={away ? '正在重新启动' : `正在下载 ${available ?? '新版本'}`}
+                label={away ? '正在重新启动' : `正在下载 ${(canInstall && available) || '新版本'}`}
               />
             ) : (
               <>
                 {available !== null ? (
                   <StatusDot tone="info" label={`有新版本 ${available}`} />
                 ) : (
-                  checkedAt !== null && <StatusDot tone="success" label="已是最新版本" />
+                  checkedAt !== null &&
+                  !sandboxOutdated && <StatusDot tone="success" label="已是最新版本" />
                 )}
                 <Button
                   disabled={checkMut.isPending}
@@ -154,9 +161,9 @@ export function UpdateBlock({ focused }: { focused: boolean }) {
                   />
                   检查更新
                 </Button>
-                {canInstall && (
+                {(canInstall || canUpdateSandbox) && (
                   <Button variant="primary" onClick={() => setAsking(true)}>
-                    更新
+                    {canInstall ? '更新' : '更新沙盒'}
                   </Button>
                 )}
               </>
@@ -166,7 +173,7 @@ export function UpdateBlock({ focused }: { focused: boolean }) {
       </SettingGroup>
       <ConfirmDialog
         open={asking}
-        title={`更新到 ${available}`}
+        title={canInstall ? `更新到 ${available}` : '更新沙盒'}
         description="会下载新版本并重新启动。重启时角色不能回复消息，后台也会断开一会儿。"
         confirmLabel="更新"
         tone="primary"

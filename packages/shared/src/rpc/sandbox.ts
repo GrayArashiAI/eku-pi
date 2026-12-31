@@ -122,6 +122,12 @@ export const sandboxIsolationSchema = z.strictObject({
   signalScope: z.boolean(),
 });
 
+/**
+ * The /health header with the sandbox's version. It is not in the body: servers up to 0.1.6 refuse
+ * a body with a field they do not know.
+ */
+export const SANDBOX_VERSION_HEADER = 'x-eku-version';
+
 export const sandboxHealthResponseSchema = z.strictObject({
   ok: z.literal(true),
   isolation: sandboxIsolationSchema,
@@ -142,4 +148,10 @@ export type SandboxErrorResponse = z.infer<typeof sandboxErrorResponseSchema>;
 /** What the server last heard from the sandbox: GET /api/sandbox/status. */
 export type SandboxHealthStatus =
   | { reachable: false; error: string; checkedAt: number }
-  | { reachable: true; isolation: SandboxIsolation; checkedAt: number };
+  | {
+      reachable: true;
+      isolation: SandboxIsolation;
+      /** Null for a sandbox up to 0.1.6, which does not say. */
+      version: string | null;
+      checkedAt: number;
+    };
