@@ -503,4 +503,31 @@ describe('what was said', () => {
     ]);
     expect((await h.request('/api/entities/ent_none/messages')).status).toBe(404);
   });
+
+  it('has the turns of its messages, however many others the chat had since', async () => {
+    const { h, chat, entityId } = await talk([sendCall('来了')]);
+    await mentionBot(h, chat, 'G_1');
+    await h.services.gateway.whenIdle(entityId);
+    const row = h.handle.db.select().from(turnSnapshots).get();
+    if (!row) throw new Error('no turn was recorded');
+    for (let n = 1; n <= 201; n += 1) {
+      const createdAt = row.createdAt + n * MIN;
+      h.handle.db
+        .insert(turnSnapshots)
+        .values({
+          ...row,
+          id: `trn_wakeup_${n}`,
+          triggerType: 'wakeup',
+          sentMessageIdsJson: '[]',
+          createdAt,
+        })
+        .run();
+    }
+    const { turns } = (await h.json<ChatLog>(`/api/entities/${entityId}/messages`)).body;
+    // The newest 200 others, after the one that answered.
+    expect(turns).toHaveLength(201);
+    expect(turns[0]).toMatchObject({ id: row.id, trigger: 'addressed', sent: 1 });
+    expect(turns[1]?.id).toBe('trn_wakeup_2');
+    expect(turns.at(-1)?.id).toBe('trn_wakeup_201');
+  });
 });
