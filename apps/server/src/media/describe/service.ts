@@ -20,6 +20,7 @@ import {
   mediaPendingUpdates,
   messageMedia,
   messages,
+  ownerFiles,
 } from '../../db/schema.js';
 import type { DescriptionWaiter } from '../../judgment/media.js';
 import {
@@ -267,13 +268,25 @@ export class MediaDescriptionService {
         .where(eq(messages.id, input.messageId))
         .get();
       if (!message?.accountId) return;
-      const entity = this.entities.findByView(message.accountId, message.groupId);
-      const item = this.items.get(input.contentId);
-      if (!entity?.enabled || !item) return;
-      if (this.needsDescription(item, entity)) this.enqueue(item, 'background', entity.id);
+      this.describeFor(
+        this.entities.findByView(message.accountId, message.groupId),
+        input.contentId,
+      );
     } catch (err) {
       this.opts.logger.error({ err, ...input }, 'Failed to queue a media description');
     }
+  }
+
+  /** A file the owner sent to the entity's character, described as if it had come in the chat. */
+  noteKept({ contentId, entityId }: { contentId: string; entityId: string }): void {
+    if (this.stopped) return;
+    this.describeFor(this.entities.get(entityId), contentId);
+  }
+
+  private describeFor(entity: EntityRow | undefined, contentId: string): void {
+    const item = this.items.get(contentId);
+    if (!entity?.enabled || !item) return;
+    if (this.needsDescription(item, entity)) this.enqueue(item, 'background', entity.id);
   }
 
   /**
@@ -1244,7 +1257,8 @@ export class MediaDescriptionService {
 
   /** The entity of the newest message that has this content, among enabled entities. */
   private newestEnabledEntityOf(contentId: string): EntityRow | undefined {
-    return this.opts.handle.db
+    const { db } = this.opts.handle;
+    const inChat = db
       .select({ entity: entities })
       .from(messageMedia)
       .innerJoin(messages, eq(messages.id, messageMedia.messageId))
@@ -1259,6 +1273,18 @@ export class MediaDescriptionService {
       .where(eq(messageMedia.contentId, contentId))
       .orderBy(desc(messages.createdAt), desc(messages.pk))
       .limit(1)
-      .get()?.entity;
+      .get();
+    // Or the one whose character got it from the owner.
+    const found =
+      inChat ??
+      db
+        .select({ entity: entities })
+        .from(ownerFiles)
+        .innerJoin(entities, and(eq(entities.id, ownerFiles.entityId), eq(entities.enabled, true)))
+        .where(eq(ownerFiles.contentId, contentId))
+        .orderBy(desc(ownerFiles.sentAt))
+        .limit(1)
+        .get();
+    return found?.entity;
   }
 }

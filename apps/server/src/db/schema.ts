@@ -605,6 +605,21 @@ export const mediaPendingUpdates = sqliteTable(
   ],
 );
 
+// What came with the owner's messages, as it was then: the library keeps it when the file itself is
+// changed or deleted.
+export const ownerFiles = sqliteTable(
+  'owner_files',
+  {
+    entityId: text('entity_id')
+      .notNull()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(), // as the character names it
+    sentAt: integer('sent_at').notNull(),
+    contentId: text('content_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.entityId, t.path, t.sentAt] })],
+);
+
 export const stickerPacks = sqliteTable('sticker_packs', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),

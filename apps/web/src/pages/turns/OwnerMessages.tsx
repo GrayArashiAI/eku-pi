@@ -47,7 +47,7 @@ export function PendingOwnerMessage({
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="w-full max-w-[760px] rounded-[var(--radius-overlay)] bg-[var(--color-inset)] px-3.5 py-2.5">
-        <OwnerText text={message.text} />
+        <OwnerText text={message.text} files={message.files} />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-x-2 text-[12px] leading-6 tabular-nums text-[var(--color-faint)]">
         {message.status === 'failed' && (

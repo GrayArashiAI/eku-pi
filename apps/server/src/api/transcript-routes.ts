@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { EntityRepository, EntityRow } from '../db/entities.js';
 import type { TurnSnapshotRepository } from '../db/turn-snapshots.js';
 import type { Gateway } from '../gateway/gateway.js';
+import type { OwnerFiles } from '../media/owner-files.js';
 import { parseMessageId } from '../messages/message-view.js';
 import type { MessageSearch } from '../transcript/message-search.js';
 import type { TranscriptReader } from '../transcript/transcript.js';
@@ -64,6 +65,7 @@ export interface TranscriptRoutesDeps {
   watch: (entityId: string) => () => Promise<Partial<TranscriptLive> | undefined>;
   gateway: Gateway;
   workspaceAccess: (entity: EntityRow) => WorkspaceAccess;
+  ownerFiles: Pick<OwnerFiles, 'keep'>;
   entities: EntityRepository;
   snapshots: TurnSnapshotRepository;
   logger: Logger;
@@ -158,6 +160,8 @@ export function registerTranscriptRoutes<E extends Env>(
     }
     const message = gateway.sendOwnerMessage(entity.id, withWorkspaceFiles(text, files));
     if (!message) throw new HttpError(409, '这个聊天正在清空上下文或修改，请稍后再试');
+    // Not waited for: a video takes a while to be looked through.
+    void deps.ownerFiles.keep(entity.id, message);
     return c.json(message, 201);
   });
 

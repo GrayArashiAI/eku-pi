@@ -5,6 +5,7 @@ import {
   type OwnerMessage,
   renderMentionText,
   type SendApproval,
+  type SentFiles,
   type SerializableAttachment,
   type SerializableQuote,
   showsMessage,
@@ -18,16 +19,17 @@ import {
   type TranscriptTurn,
   type TriggerType,
 } from '@eku-pi/shared';
-import { and, desc, eq, getTableColumns, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DatabaseHandle } from '../db/database.js';
 import { EntityRepository, type EntityRow } from '../db/entities.js';
 import { MessageRepository, viewOf } from '../db/messages.js';
-import { entities, mediaItems, messages, turnSnapshots } from '../db/schema.js';
+import { entities, mediaItems, messages, ownerFiles, turnSnapshots } from '../db/schema.js';
 import type { TurnSnapshotRow } from '../db/turn-snapshots.js';
 import type { PendingSend } from '../gateway/send-approvals.js';
 import { ownerText } from '../gateway/turn-input.js';
 import { judgmentsIn } from '../judgment/reasons.js';
+import { filesNamedIn } from '../media/owner-files.js';
 import { MediaItemRepository } from '../media/repository.js';
 import {
   attachmentKindSchema,
@@ -485,6 +487,10 @@ export class TranscriptReader {
       new Map(steps.flatMap((s) => (s.kind === 'chat' ? [[s.messageId, s.replyTo]] : []))),
     );
     return steps.flatMap((step): TranscriptStep[] => {
+      if (step.kind === 'input') {
+        const files = this.filesOf(entity.id, step);
+        return [files ? { ...step, files } : step];
+      }
       if (step.kind !== 'chat') return [step];
       const { messageId, replyTo: _, ...rest } = step;
       const message = own.get(messageId);
@@ -504,7 +510,47 @@ export class TranscriptReader {
               (s) => s.kind === 'input' && s.at >= m.at && s.text.includes(ownerText([m])),
             ),
           ),
-      );
+      )
+      .map((m) => {
+        const files = this.filesOf(entityId, m);
+        return files ? { ...m, files } : m;
+      });
+  }
+
+  /** What the library kept of the files a text of the owner's names, as they were at that time. */
+  private filesOf(entityId: string, sent: { text: string; at: number }): SentFiles | undefined {
+    const files: SentFiles = {};
+    for (const named of filesNamedIn(sent.text)) {
+      const kept = this.deps.handle.db
+        .select({ contentId: ownerFiles.contentId })
+        .from(ownerFiles)
+        .where(
+          and(
+            eq(ownerFiles.entityId, entityId),
+            eq(ownerFiles.path, named),
+            lte(ownerFiles.sentAt, sent.at),
+          ),
+        )
+        .orderBy(desc(ownerFiles.sentAt))
+        .limit(1)
+        .get();
+      if (kept) files[named] = this.keptFile(kept.contentId, path.posix.basename(named));
+    }
+    return Object.keys(files).length > 0 ? files : undefined;
+  }
+
+  private keptFile(contentId: string, name: string): TranscriptAttachment {
+    const item = this.mediaRepo.listWithFiles([contentId]).get(contentId);
+    if (item && isVisualKind(item.mediaKind)) {
+      return attachmentOf(this.deps.viewBuilder.storedVisual(contentId));
+    }
+    return {
+      kind: 'file',
+      contentId,
+      available: item?.hasFile === true,
+      text: name,
+      url: null,
+    };
   }
 
   /** The message that waits for the owner's word. */
@@ -525,16 +571,18 @@ export class TranscriptReader {
       quote: built?.quote
         ? quoteView(built.quote, quoted ? formatMessageId(quoted.seq) : null)
         : null,
-      attachments: attachment
-        ? [
-            {
-              ...attachment,
-              kind: attachmentKindSchema.parse(attachment.kind),
-              available: attachment.contentId !== null,
-            },
-          ]
-        : [],
+      attachments: attachment ? [this.draftAttachment(attachment)] : [],
     };
+  }
+
+  private draftAttachment(
+    attachment: NonNullable<PendingSend['draft']['attachment']>,
+  ): TranscriptAttachment {
+    const { contentId } = attachment;
+    const kind = attachmentKindSchema.parse(attachment.kind);
+    return contentId !== null && isVisualKind(kind)
+      ? attachmentOf(this.deps.viewBuilder.storedVisual(contentId))
+      : { ...attachment, kind, available: contentId !== null };
   }
 
   /**
@@ -693,12 +741,16 @@ function quoteView(
   };
 }
 
+const isVisualKind = (kind: string) => kind === 'image' || kind === 'gif' || kind === 'video';
+
 function attachmentOf(att: SerializableAttachment): TranscriptAttachment {
+  // A picture or video is told by what it shows: nobody in the chat sees its file name.
+  const label = isVisualKind(att.kind) ? undefined : att.label;
   return {
     kind: att.kind,
     contentId: att.contentId ?? null,
     available: att.contentId !== undefined && att.fileGone !== true,
-    text: att.bilibili?.title ?? att.label ?? att.description ?? att.asrText ?? null,
+    text: att.bilibili?.title ?? label ?? att.description ?? att.asrText ?? null,
     url: att.bilibili?.url ?? null,
   };
 }

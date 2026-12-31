@@ -7,6 +7,7 @@ import type {
   FileSearch,
   FilesTransferred,
   FileUsage,
+  TranscriptPage,
 } from '@eku-pi/shared';
 import { serve } from '@hono/node-server';
 import { eq } from 'drizzle-orm';
@@ -603,5 +604,37 @@ describe("files with the owner's messages", () => {
     expect((await say('', ['新年.png'])).status).toBe(201);
     expect((await say(' ', [])).status).toBe(400);
     expect((await say('看', ['a\nb'])).status).toBe(400);
+  });
+
+  it('are shown as they were sent, also after they are changed or gone', async () => {
+    const { h, entityId, shared, own, letUseFiles } = await setup();
+    letUseFiles();
+    const picture = await solidPng(8, 8, [1, 2, 3]);
+    await shared.add('新年.png', picture);
+    await own.add('说明.txt', '元旦发', { folder: 'a' });
+    await own.add('空.txt', '');
+    await h.json(`/api/entities/${entityId}/owner-messages`, 'POST', {
+      text: '发这些',
+      files: ['/shared/新年.png', 'a/说明.txt', '空.txt', '没有.png'],
+    });
+    const sent = async () => {
+      const { body } = await h.json<TranscriptPage>(`/api/transcript?entityId=${entityId}`);
+      const steps = body.items.flatMap((item) => item.steps);
+      return steps.find((step) => step.kind === 'input')?.files ?? {};
+    };
+    await expect
+      .poll(async () => Object.keys(await sent()))
+      .toEqual(['/shared/新年.png', 'a/说明.txt']);
+
+    await shared.add('新年.png', await solidPng(8, 8, [200, 30, 30]), { existing: 'replace' });
+    await own.remove('a');
+    const bytesOf = async (path: string) => {
+      const file = (await sent())[path];
+      expect(file).toMatchObject({ available: true, url: null });
+      const answer = await h.request(`/api/media/${file?.contentId}/file`);
+      return Buffer.from(await answer.arrayBuffer());
+    };
+    expect(await bytesOf('/shared/新年.png')).toEqual(picture);
+    expect((await bytesOf('a/说明.txt')).toString()).toBe('元旦发');
   });
 });

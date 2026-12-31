@@ -38,6 +38,7 @@ import { ForwardedMedia } from './media/forwarded-media.js';
 import { QueuedMediaIngestService } from './media/ingest.js';
 import { MediaFiles } from './media/media-files.js';
 import { OpenedMedia } from './media/opened-media.js';
+import { OwnerFiles } from './media/owner-files.js';
 import { MediaPipeline } from './media/pipeline.js';
 import { SendPreparer } from './media/send-prep.js';
 import { FileMediaStore } from './media/store.js';
@@ -181,6 +182,7 @@ export interface CoreServices {
   sandboxMemory: SandboxMemoryNotice;
   /** The owner's way to the files of a place. */
   openPlace: PlaceFilesFactory;
+  ownerFiles: OwnerFiles;
   memory: MemoryService;
   sessionManager: EntitySessionManager;
   catalog: ProviderCatalog;
@@ -531,6 +533,14 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     settings,
     clock,
   });
+  const openPlace = createPlaceFilesFactory(sandboxAddress);
+  const ownerFiles = new OwnerFiles({
+    handle,
+    openPlace,
+    library: openedMedia,
+    describer,
+    logger,
+  });
   const forwardedMedia = new ForwardedMedia({
     handle,
     opened: openedMedia,
@@ -865,7 +875,8 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     judgment,
     sandboxHealth,
     sandboxMemory,
-    openPlace: createPlaceFilesFactory(sandboxAddress),
+    openPlace,
+    ownerFiles,
     memory,
     sessionManager,
     catalog,

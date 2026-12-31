@@ -74,7 +74,14 @@ export interface OwnerMessage {
   status: 'queued' | 'running' | 'failed';
   /** Why no turn took it. */
   error: string | null;
+  files?: SentFiles;
 }
+
+/**
+ * What came with a message of the owner's, as it was then, by the path its text names. What the
+ * library did not keep is missing.
+ */
+export type SentFiles = Record<string, TranscriptAttachment>;
 
 /** Why she answered the shown messages or left them, by message id, such as `m58`. */
 export type TranscriptJudgments = Record<string, MessageJudgment>;
@@ -138,7 +145,7 @@ export interface TranscriptAttachment {
   contentId: string | null;
   /** The file is still there. */
   available: boolean;
-  /** A file name, a card title or a description. */
+  /** The description of a picture or video, the title of a card, the name of any other file. */
   text: string | null;
   url: string | null;
 }
@@ -223,7 +230,7 @@ export type TranscriptStep = {
   | { kind: 'model'; from: TranscriptModel; to: TranscriptModel }
   | { kind: 'thinking_level'; from: string; to: string }
   /** A user message: the turn's batch, or messages that came in while the turn ran. */
-  | { kind: 'input'; text: string }
+  | { kind: 'input'; text: string; files?: SentFiles }
   /** The turn note, which goes at the end of the request and never into the session. */
   | { kind: 'note'; text: string }
   /** durationMs: the whole model request it opened; null for a second one of the same request. */

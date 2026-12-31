@@ -186,6 +186,7 @@ export async function createServerHarness(opts: ServerHarnessOptions): Promise<S
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,
     openPlace: services.openPlace,
+    ownerFiles: services.ownerFiles,
     catalog: services.catalog,
     keyPool: services.keyPool,
     logger,

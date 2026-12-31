@@ -22,14 +22,14 @@ const PICTURE_NOUNS: Partial<Record<TranscriptAttachment['kind'], string>> = {
   card: '卡片',
 };
 
-function nounOf(kind: TranscriptAttachment['kind']): string {
+export function nounOf(kind: TranscriptAttachment['kind']): string {
   return FILE_FORMS[kind]?.noun ?? PICTURE_NOUNS[kind] ?? '图片';
 }
 
 const PICTURES = new Set<TranscriptAttachment['kind']>(['image', 'gif', 'sticker']);
 
 /** Shows as itself, without a bubble around it. */
-function isVisual({ kind, contentId, available }: TranscriptAttachment): boolean {
+export function isVisual({ kind, contentId, available }: TranscriptAttachment): boolean {
   return contentId !== null && available && (PICTURES.has(kind) || kind === 'video');
 }
 

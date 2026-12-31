@@ -12,6 +12,7 @@ import {
   mediaDescribeLogs,
   mediaPendingUpdates,
   modelGroups,
+  ownerFiles,
   providerModels,
   providers,
   stickerPacks,
@@ -1109,6 +1110,12 @@ describe('MediaDescriptionService owner requests', () => {
     expect(d.describer.describeAgain(gone)).toBe('unavailable');
     expect(d.describer.describeAgain(unseen)).toBe('no_entity');
     d.useSteps([]);
+    // The owner sent it to her, which is as good as a message with it.
+    d.handle.db
+      .insert(ownerFiles)
+      .values({ entityId: d.fx.entityId, path: 'a.png', sentAt: 1, contentId: unseen })
+      .run();
+    expect(d.describer.describeAgain(unseen)).toBe('no_model');
     expect(d.describer.describeAgain(seen)).toBe('no_model');
     d.handle.db
       .update(entities)

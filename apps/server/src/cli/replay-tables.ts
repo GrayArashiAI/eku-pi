@@ -63,5 +63,6 @@ export const REPLAY_PLAN: ClonePlan = {
     schema.personaSkills,
     schema.mediaDescribeLogs,
     schema.mediaPendingUpdates,
+    schema.ownerFiles,
   ],
 };

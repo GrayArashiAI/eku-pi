@@ -1,5 +1,6 @@
 import {
   JUDGMENT_REASON_TEXTS,
+  type SentFiles,
   type TranscriptLive,
   type TranscriptStep,
   type TriggerType,
@@ -63,10 +64,13 @@ function Scroll({ children }: { children: ReactNode }) {
 
 function BatchParts({
   xml,
+  files,
   reveal,
   stood,
 }: {
   xml: string;
+  /** What came with what the owner wrote. */
+  files?: SentFiles;
   reveal: Reveal | null;
   /** Where messages still join it, the ones that were there first. */
   stood?: ReadonlySet<string>;
@@ -152,7 +156,7 @@ function BatchParts({
           {wakeups.map((w) => (
             <WakeupMessage key={w.id} wakeup={w} />
           ))}
-          {rest !== '' && <OwnerText text={rest} />}
+          {rest !== '' && <OwnerText text={rest} files={files} />}
         </div>
       )}
     </>
@@ -249,6 +253,7 @@ export function InputBlock({
                 <BatchParts
                   key={step.id}
                   xml={step.text}
+                  files={step.files}
                   reveal={reveal?.stepId === step.id ? reveal : null}
                 />
               ),

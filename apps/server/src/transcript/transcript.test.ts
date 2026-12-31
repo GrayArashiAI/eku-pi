@@ -8,13 +8,19 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type DatabaseHandle, openDatabase } from '../db/database.js';
 import { IdentityRepository } from '../db/identity.js';
-import { type EntityViewKey, MessageRepository, type NewMessage } from '../db/messages.js';
+import {
+  type EntityViewKey,
+  MessageRepository,
+  type NewMessage,
+  type NewMessageMedia,
+} from '../db/messages.js';
 import {
   accounts,
   entities,
   judgmentPoints,
   mediaItems,
   modelGroups,
+  ownerFiles,
   personas,
 } from '../db/schema.js';
 import { TurnSnapshotRepository } from '../db/turn-snapshots.js';
@@ -295,7 +301,7 @@ describe('TranscriptReader.pageAround', () => {
   });
 });
 
-function insert(id: string, fields: Partial<NewMessage>): void {
+function insert(id: string, fields: Partial<NewMessage>, media: NewMessageMedia[] = []): void {
   new MessageRepository(handle).insertMessage(
     {
       id,
@@ -305,7 +311,7 @@ function insert(id: string, fields: Partial<NewMessage>): void {
       createdAt: NOW,
       ...fields,
     },
-    [],
+    media,
   );
 }
 
@@ -429,6 +435,123 @@ describe('messages and media', () => {
 
     const [chat] = await reader.conversations();
     expect(chat).toMatchObject({ entityId: ENTITY, running: false, preview: '第二条 还有' });
+  });
+});
+
+describe('what is no text', () => {
+  const add = (contentId: string, mediaKind: string, more: object = {}) =>
+    handle.db
+      .insert(mediaItems)
+      .values({
+        contentId,
+        hashType: 'sha256',
+        mediaKind,
+        mimeType: 'image/png',
+        filePath: `${contentId}.bin`,
+        lastSeenAt: NOW,
+        createdAt: NOW,
+        ...more,
+      })
+      .run();
+  const picture = `0a1b2c3d${'e'.repeat(56)}`;
+  const described = { autoDescription: '一只猫', autoKind: 'photo', describeStatus: 'ok' };
+
+  it('is told by what it shows in her messages, not by the name of its file', async () => {
+    add(picture, 'image', described);
+    const attachment = { kind: 'image', contentId: picture, available: true, url: null };
+    insert('msg_1', { rawContent: '', normalizedContent: '' }, [
+      { ordinal: 0, kind: 'image', contentId: picture, status: 'ok', label: 'a.png', updatedAt: 1 },
+    ]);
+    const lines = linesOf(['a1'], 0);
+    const [batch, answer] = lines as [Line, Line];
+    answer.message = {
+      role: 'assistant',
+      content: [{ type: 'toolCall', id: 'c', name: 'send_message', arguments: { file: 'a.png' } }],
+      stopReason: 'toolUse',
+    };
+    const result = {
+      role: 'toolResult',
+      toolCallId: 'c',
+      content: [],
+      details: { sentMessageIds: ['msg_1'] },
+      isError: false,
+    };
+    writeSession('s.jsonl', [
+      batch,
+      answer,
+      { ...answer, id: 'r', parentId: answer.id, message: result },
+    ]);
+    expect((await pageOf({ limit: 1 })).items[0]?.steps.at(-1)).toMatchObject({
+      kind: 'chat',
+      message: { attachments: [{ ...attachment, text: '一只猫' }] },
+    });
+
+    pendingSend = {
+      id: 'apv_1',
+      at: NOW,
+      draft: {
+        text: '',
+        quotes: null,
+        attachment: { kind: 'image', contentId: picture, text: 'a.png', url: null },
+      },
+    };
+    expect((await pageOf({ limit: 1 })).approval?.attachments).toEqual([
+      { ...attachment, text: '一只猫' },
+    ]);
+  });
+
+  it('is shown as it was when the owner sent it along', async () => {
+    const other = 'b'.repeat(64);
+    const paper = 'c'.repeat(64);
+    add(picture, 'image', described);
+    add(other, 'image');
+    add(paper, 'file', { filePath: null });
+    const sent = (path: string, minute: number, contentId: string) => ({
+      entityId: ENTITY,
+      path,
+      sentAt: NOW + minute * 60_000,
+      contentId,
+    });
+    handle.db
+      .insert(ownerFiles)
+      .values([
+        sent('/shared/a.png', 1, picture),
+        // Another file by then, which came with a later message.
+        sent('/shared/a.png', 9, other),
+        sent('稿子/b.pdf', 1, paper),
+      ])
+      .run();
+    const files = '附件，路径如下：\n/shared/a.png\n稿子/b.pdf\n没留.txt';
+    const lines = linesOf(['a1'], 2);
+    (lines[0] as Line).message = { role: 'user', content: `<context />\n\n看看\n\n${files}` };
+    writeSession('s.jsonl', lines);
+    const kept = {
+      '/shared/a.png': {
+        kind: 'image',
+        contentId: picture,
+        available: true,
+        text: '一只猫',
+        url: null,
+      },
+      '稿子/b.pdf': {
+        kind: 'file',
+        contentId: paper,
+        available: false,
+        text: 'b.pdf',
+        url: null,
+      },
+    };
+    const message = { id: 'own_1', text: files, status: 'queued' as const, error: null };
+    ownerMessages = [{ ...message, at: NOW + 10 * 60_000 }];
+    const page = await pageOf({ limit: 1 });
+    expect(page.items[0]?.steps[0]).toMatchObject({ kind: 'input', files: kept });
+    expect(page.ownerMessages[0]?.files).toMatchObject({
+      '/shared/a.png': { contentId: other, text: null },
+      '稿子/b.pdf': kept['稿子/b.pdf'],
+    });
+    // Before it was kept, or without files, there is nothing to say.
+    ownerMessages = [{ ...message, at: NOW }];
+    expect((await pageOf({ limit: 1 })).ownerMessages).toEqual(ownerMessages);
   });
 });
 

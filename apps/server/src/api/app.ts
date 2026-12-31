@@ -18,6 +18,7 @@ import type { MediaCache } from '../media/cache.js';
 import type { MediaDescriptionService } from '../media/describe/service.js';
 import { MediaLibrary } from '../media/library.js';
 import type { MediaFiles } from '../media/media-files.js';
+import type { OwnerFiles } from '../media/owner-files.js';
 import type { SendPreparer } from '../media/send-prep.js';
 import type { MediaStore } from '../media/types.js';
 import type { VideoTool } from '../media/video-tool.js';
@@ -94,6 +95,7 @@ export interface ServerAppDeps {
   uploads: UploadStore;
   sandboxHealth: SandboxHealth;
   openPlace: PlaceFilesFactory;
+  ownerFiles: OwnerFiles;
   catalog: ProviderCatalog;
   keyPool: KeyPool;
   logger: Logger;
@@ -251,6 +253,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
     logger: deps.logger,
     gateway: deps.gateway,
     workspaceAccess: (entity) => workspaceAccess(deps.handle, entity),
+    ownerFiles: deps.ownerFiles,
     entities: entityRepo,
     snapshots: new TurnSnapshotRepository(deps.handle),
   });
