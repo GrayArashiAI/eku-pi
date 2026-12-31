@@ -37,7 +37,7 @@ Please report vulnerabilities privately through the link above, not in a public 
 
 - `bash` 和工作区文件在单独的容器里处理。命令以非 root 用户运行，容器里没有 API 密钥和数据库，每个请求都要带令牌。
 - `bash` 在 Landlock 限制下运行，只能写自己对话的工作区和临时目录，不能访问其他对话的工作区。沙盒启动时会检查隔离是否有效，没有通过就拒绝执行 `bash`。
-- 容器防火墙禁止访问内网 IPv4 地址、IPv6 和 UDP，只允许连接公网上指定的 TCP 端口（默认 80 和 443）。
+- 容器防火墙禁止访问内网 IPv4 地址、IPv6 和 UDP，只允许连接公网上指定的 TCP 端口（默认 80 和 443）。Docker 自己的 DNS 查询除外，命令不能借此直接连接 DNS 服务器。
 
 ## 沙盒不能保护什么
 

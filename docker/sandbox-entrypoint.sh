@@ -60,11 +60,21 @@ command -v iptables >/dev/null 2>&1 || fail "iptables is not installed"
 ipt() {
   iptables -w "$@" || fail "iptables $* failed (is NET_ADMIN granted?)"
 }
+# Where Docker has DNS servers of its own (dns in daemon.json or in the Compose file), its resolver
+# asks them from inside this container. It does so under another uid than the runs, which still
+# reach no DNS server themselves. A kernel without the owner match goes without the exception.
+allow_docker_dns() {
+  for protocol in udp tcp; do
+    "$1" -w -A OUTPUT -p "$protocol" --dport 53 -m owner ! --uid-owner "$SANDBOX_UID" -j ACCEPT ||
+      echo "sandbox-entrypoint: $1 cannot let Docker's DNS queries through" >&2
+  done
+}
 ipt -F OUTPUT
 ipt -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 # Loopback carries Docker's DNS (127.0.0.11) and the daemon port; Landlock keeps runs off the
 # daemon port (ABI 4+).
 ipt -A OUTPUT -o lo -j ACCEPT
+allow_docker_dns iptables
 ipt -A OUTPUT -p udp -j REJECT
 for range in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 \
   192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4; do
@@ -84,6 +94,7 @@ if [ -e /proc/net/if_inet6 ]; then
   ip6t -F OUTPUT
   ip6t -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   ip6t -A OUTPUT -o lo -j ACCEPT
+  allow_docker_dns ip6tables
   ip6t -A OUTPUT -j REJECT
 fi
 
