@@ -1,13 +1,12 @@
 import { ownerTextParts } from '@eku-pi/shared';
 import { File as FileIcon } from 'lucide-react';
 import { createContext, useContext, useState } from 'react';
-import { workspaceFileUrl } from '../../api/workspace.js';
+import { nameOf, workspaceFileUrl } from '../../api/workspace.js';
+import { isPicture } from '../../components/workspace-files.js';
 import { MessageBody } from './ChatMessages.js';
 
 /** The entity whose workspace holds the files named below it. */
 export const WorkspaceContext = createContext<string | null>(null);
-
-const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
 
 /** A picture as itself, any other file by its name, as is a picture that cannot be shown. */
 function SentFile({ path }: { path: string }) {
@@ -15,8 +14,8 @@ function SentFile({ path }: { path: string }) {
   const [broken, setBroken] = useState(false);
   if (entityId === null) return path;
   const url = workspaceFileUrl(entityId, path);
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  if (PICTURE.test(path) && !broken) {
+  const name = nameOf(path);
+  if (isPicture(path) && !broken) {
     return (
       <a href={url} target="_blank" rel="noreferrer" title={path} className="max-w-full">
         <img

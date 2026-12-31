@@ -247,8 +247,9 @@ function Sheet({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A menu or a question on top of the sheet takes the key first.
-      const isCovered = document.querySelector('[role="alertdialog"], [role="listbox"]') !== null;
+      // A menu, a question or a window on top of the sheet takes the key first.
+      const isCovered =
+        document.querySelector('[role="alertdialog"], [role="listbox"], dialog[open]') !== null;
       if (e.key === 'Escape' && !e.defaultPrevented && !isCovered) close();
     };
     window.addEventListener('keydown', onKey);

@@ -1,9 +1,9 @@
 import { formatAbsoluteTimestamp, type WakeupDto, type WorkspaceFileAdded } from '@eku-pi/shared';
 import { useMutation } from '@tanstack/react-query';
-import { Paperclip } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { toWorkspace } from '../../api/workspace.js';
+import { AttachButton } from '../../components/AttachButton.js';
 import { DetailFrame } from '../../components/DetailPane.js';
 import { useUnsavedChanges } from '../../components/detail-sheet.js';
 import { Button } from '../../components/ui/button.js';
@@ -55,10 +55,15 @@ export function WakeupForm({
           : `已新建 ${row.label}，${formatAbsoluteTimestamp(new Date(row.fireAt), timeZone)} 唤醒`,
       ),
   });
-  const pickerRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLInputElement>(null);
   const { uploading, upload } = useUpload();
   /** Files are in the workspace of the chat that was picked, which then stays the one. */
   const [hasFiles, setHasFiles] = useState(false);
+  const nameFile = (path: string) => {
+    setHasFiles(true);
+    // What was typed in the meantime stays.
+    setDraft((now) => ({ ...now, prompt: `${now.prompt}工作区里的 ${path} ` }));
+  };
   const attachMut = useMutation({
     mutationFn: async (files: File[]) => {
       for (const file of files) {
@@ -66,17 +71,12 @@ export function WakeupForm({
           toWorkspace(entityId, file, { existing: 'number' }),
         );
         if (added === null) return;
-        setHasFiles(true);
-        // What was typed in the meantime stays.
-        setDraft((now) => ({ ...now, prompt: `${now.prompt}工作区里的 ${added.path} ` }));
+        nameFile(added.path);
       }
     },
   });
-  const attach = (files: File[]) => {
-    if (files.length > 0) attachMut.mutate(files);
-  };
   const canAttach = entityId !== '' && !attachMut.isPending;
-  const drop = useFileDrop(canAttach ? attach : null);
+  const drop = useFileDrop(canAttach ? attachMut.mutate : null);
   const error = timeError
     ? LOCAL_DATE_TIME_ERROR
     : (saveMut.error?.message ?? attachMut.error?.message ?? null);
@@ -142,34 +142,25 @@ export function WakeupForm({
             }`}
           >
             <Input
+              ref={promptRef}
               aria-label="提示"
               value={draft.prompt}
               placeholder="如 提醒大家今晚八点开黑"
               required
               onChange={(e) => edit({ prompt: e.target.value })}
             />
-            <input
-              ref={pickerRef}
-              type="file"
-              multiple
-              tabIndex={-1}
-              aria-hidden="true"
-              className="hidden"
-              onChange={(e) => {
-                attach([...(e.target.files ?? [])]);
-                e.target.value = '';
-              }}
-            />
-            <Button
-              size="icon"
+            <AttachButton
+              entityId={entityId}
+              align="right"
               className="shrink-0"
-              aria-label="添加附件"
               title="添加附件，也可以拖到输入框里"
               disabled={!canAttach}
-              onClick={() => pickerRef.current?.click()}
-            >
-              <Paperclip className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </Button>
+              onUpload={attachMut.mutate}
+              onChosen={(files) => {
+                for (const { path } of files) nameFile(path);
+                promptRef.current?.focus();
+              }}
+            />
           </div>
         </Field>
         {uploading && <UploadStatus state={uploading} working="已传完，正在放进工作区" />}

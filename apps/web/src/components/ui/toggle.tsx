@@ -51,6 +51,19 @@ export function Switch({
   );
 }
 
+const BOX =
+  'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] transition-colors duration-150';
+const boxLook = (checked: boolean) =>
+  checked
+    ? 'bg-[var(--color-accent)] text-white shadow-[inset_0_0_0_0.5px_rgb(0_0_0/20%)]'
+    : 'bg-[var(--color-paper)] shadow-control';
+const TICK = <Check className="w-3 h-3" strokeWidth={2.5} aria-hidden="true" />;
+
+/** How a checkbox looks, for a row that is one as a whole and brings its own input. */
+export function CheckMark({ checked }: { checked: boolean }) {
+  return <span className={`${BOX} ${boxLook(checked)}`}>{checked && TICK}</span>;
+}
+
 export function Checkbox({
   checked,
   onChange,
@@ -70,13 +83,9 @@ export function Checkbox({
     <div className="inline-flex items-center gap-2">
       <label
         htmlFor={id}
-        className={`relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--color-ring)] ${
+        className={`relative ${BOX} has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--color-ring)] ${
           disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
-        } ${
-          checked
-            ? 'bg-[var(--color-accent)] text-white shadow-[inset_0_0_0_0.5px_rgb(0_0_0/20%)]'
-            : 'bg-[var(--color-paper)] shadow-control hover:bg-[#f7f7f7]'
-        }`}
+        } ${boxLook(checked)} ${checked ? '' : 'hover:bg-[#f7f7f7]'}`}
       >
         <input
           id={id}
@@ -86,7 +95,7 @@ export function Checkbox({
           onChange={(e) => onChange(e.target.checked)}
           className="sr-only"
         />
-        {checked && <Check className="w-3 h-3" strokeWidth={2.5} aria-hidden="true" />}
+        {checked && TICK}
       </label>
       {label && (
         <label

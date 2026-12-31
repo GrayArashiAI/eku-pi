@@ -1,12 +1,16 @@
 import { INLINE_UPLOAD_MAX_BYTES } from '@eku-pi/shared';
-import { ArrowUp, File as FileIcon, Paperclip, Square, X } from 'lucide-react';
+import { ArrowUp, Square, X } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef } from 'react';
+import { workspaceFileUrl } from '../../api/workspace.js';
+import { AttachButton } from '../../components/AttachButton.js';
 import { Button } from '../../components/ui/button.js';
 import { InlineBanner } from '../../components/ui/status.js';
 import { useObjectUrl } from '../../components/use-object-url.js';
+import { FileFace, isPicture, isStillPicture } from '../../components/workspace-files.js';
 import { formatBytes } from '../format.js';
 import {
   attachFiles,
+  attachFromWorkspace,
   type DraftFile,
   detachFile,
   sendDraft,
@@ -16,44 +20,42 @@ import {
 } from './draft.js';
 import { useRefresh } from './OwnerMessages.js';
 
-function fileState({ file, path, progress, failed }: DraftFile): string {
+function fileState({ name, byteLength, file, path, progress, failed }: DraftFile): string {
   if (progress?.phase === 'retrying') return '网络不稳定，正在重试';
   if (progress) return `上传中 ${Math.floor((progress.sent / Math.max(1, progress.total)) * 100)}%`;
   if (failed) return '没有传上去';
-  const size = formatBytes(file.size);
-  if (path !== null) return `${size} · 已上传`;
-  const isStillPicture = file.type.startsWith('image/') && file.type !== 'image/gif';
-  return isStillPicture && file.size > INLINE_UPLOAD_MAX_BYTES
-    ? `${size} · 太大，只能当文件发`
-    : size;
+  const isTooLarge = isStillPicture(name) && (byteLength ?? 0) > INLINE_UPLOAD_MAX_BYTES;
+  const place = file === null ? '来自工作区' : path !== null && '已上传';
+  return [byteLength !== null && formatBytes(byteLength), isTooLarge ? '太大，只能当文件发' : place]
+    .filter((part) => part !== false)
+    .join(' · ');
 }
 
 function AttachedFile({
+  entityId,
   attached,
   onRemove,
 }: {
+  entityId: string;
   attached: DraftFile;
   /** null while it cannot be taken away. */
   onRemove: (() => void) | null;
 }) {
-  const { file, failed } = attached;
-  const picture = useObjectUrl(file.type.startsWith('image/') ? file : null);
+  const { name, file, path, failed } = attached;
+  const local = useObjectUrl(file?.type.startsWith('image/') ? file : null);
+  const stored =
+    file === null && path !== null && isPicture(name) ? workspaceFileUrl(entityId, path) : null;
   return (
     <li className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[260px] h-11 pl-1 pr-1 rounded-[14px] bg-[var(--color-inset)] animate-arrive">
       <span className="shrink-0 grid place-items-center size-9 overflow-hidden rounded-[10px] bg-[var(--color-paper)]">
-        {picture === null ? (
-          <FileIcon
-            className="w-4 h-4 text-[var(--color-graphite)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        ) : (
-          <img src={picture} alt="" className="size-full object-cover" />
-        )}
+        <FileFace src={local ?? stored} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] leading-[18px]" title={file.name}>
-          {file.name}
+        <span
+          className="block truncate text-[13px] leading-[18px]"
+          title={file === null && path !== null ? path : name}
+        >
+          {name}
         </span>
         <span
           className={`block truncate text-[12px] leading-4 tabular-nums ${
@@ -67,7 +69,7 @@ function AttachedFile({
         size="icon"
         variant="ghost"
         className="!size-7 !rounded-full"
-        aria-label={`移除 ${file.name}`}
+        aria-label={`移除 ${name}`}
         title="移除"
         disabled={onRemove === null}
         onClick={onRemove ?? undefined}
@@ -98,7 +100,6 @@ export function Composer({
   const { text, files, sending, error } = useDraft(entityId);
   const refresh = useRefresh(live);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const pickerRef = useRef<HTMLInputElement>(null);
   const isOpen = useRef(false);
   useEffect(() => {
     isOpen.current = true;
@@ -138,7 +139,6 @@ export function Composer({
   };
   const hint = matchMedia('(pointer: coarse)').matches ? undefined : 'Shift+Enter 换行';
   const canStop = sending && files.some((f) => f.progress !== null);
-  const icon = 'w-4 h-4';
   return (
     // The gutter of the transcript's scrollbar, so that both columns line up.
     <div className="relative shrink-0">
@@ -167,6 +167,7 @@ export function Composer({
                 {files.map((attached) => (
                   <AttachedFile
                     key={attached.id}
+                    entityId={entityId}
                     attached={attached}
                     onRemove={sending ? null : () => detachFile(entityId, attached.id)}
                   />
@@ -174,29 +175,16 @@ export function Composer({
               </ul>
             )}
             <div className="flex items-end gap-1 p-1.5">
-              <input
-                ref={pickerRef}
-                type="file"
-                multiple
-                tabIndex={-1}
-                aria-hidden="true"
-                className="hidden"
-                onChange={(e) => {
-                  attachFiles(entityId, [...(e.target.files ?? [])]);
-                  e.target.value = '';
-                }}
-              />
-              <Button
-                size="icon"
+              <AttachButton
+                entityId={entityId}
+                align="left"
                 variant="ghost"
                 className="shrink-0 !rounded-full"
-                aria-label="添加附件"
                 title="添加附件，也可以直接拖进来或粘贴"
                 disabled={!enabled || sending}
-                onClick={() => pickerRef.current?.click()}
-              >
-                <Paperclip className={icon} strokeWidth={1.75} aria-hidden="true" />
-              </Button>
+                onUpload={(chosen) => attachFiles(entityId, chosen)}
+                onChosen={(chosen) => attachFromWorkspace(entityId, chosen)}
+              />
               <textarea
                 ref={textRef}
                 rows={1}
@@ -237,7 +225,7 @@ export function Composer({
                   title="发送"
                   disabled={!ready}
                 >
-                  <ArrowUp className={icon} strokeWidth={1.75} aria-hidden="true" />
+                  <ArrowUp className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </Button>
               )}
             </div>

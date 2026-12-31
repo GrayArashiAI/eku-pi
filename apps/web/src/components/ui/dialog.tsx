@@ -1,6 +1,52 @@
-import { useEffect, useId } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './button.js';
+
+/**
+ * A window over the page. Escape and the area around it close it, and the focus goes back to where
+ * it was.
+ */
+export function Modal({
+  label,
+  className,
+  onClose,
+  children,
+}: {
+  label: string;
+  /** For the window itself. */
+  className: string;
+  onClose: () => void;
+  children: (close: () => void) => ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  // Gives the focus back, which removing the dialog alone does not; `onClose` follows it.
+  const close = () => ref.current?.close();
+  return createPortal(
+    <dialog
+      ref={ref}
+      aria-label={label}
+      onClose={onClose}
+      className="fixed inset-0 m-0 size-full max-w-none max-h-none p-3 md:p-8 open:flex items-center justify-center bg-transparent text-[13px] text-[var(--color-ink)] backdrop:bg-black/40"
+    >
+      <button
+        type="button"
+        aria-label="关闭"
+        tabIndex={-1}
+        onClick={close}
+        className="absolute inset-0 cursor-default"
+      />
+      <div
+        className={`relative flex overflow-hidden rounded-[var(--radius-overlay)] bg-[var(--color-paper)] shadow-overlay animate-popover-enter ${className}`}
+      >
+        {children(close)}
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
 
 export function ConfirmDialog({
   open,

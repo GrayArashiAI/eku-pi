@@ -2,6 +2,16 @@ import type { WorkspaceFolder } from '@eku-pi/shared';
 import { apiFetch } from './client.js';
 import type { UploadRequest } from './upload.js';
 
+/** A file that is in a chat's workspace. */
+export interface WorkspaceFile {
+  /** From the top of the workspace. */
+  path: string;
+  /** null where the sandbox cannot tell. */
+  byteLength: number | null;
+}
+
+export const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
 const urlOf = (entityId: string) => `/api/entities/${entityId}/workspace`;
 const at = (path: string) => `?path=${encodeURIComponent(path)}`;
 

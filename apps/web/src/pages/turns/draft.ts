@@ -2,11 +2,19 @@ import type { OwnerMessage, WorkspaceFileAdded } from '@eku-pi/shared';
 import { useSyncExternalStore } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { type UploadProgress, uploadFile } from '../../api/upload.js';
-import { removeFromWorkspace, toWorkspace } from '../../api/workspace.js';
+import {
+  nameOf,
+  removeFromWorkspace,
+  toWorkspace,
+  type WorkspaceFile,
+} from '../../api/workspace.js';
 
 export interface DraftFile {
   id: number;
-  file: File;
+  name: string;
+  byteLength: number | null;
+  /** null for one that was chosen in the workspace. */
+  file: File | null;
   /** Where it is in the chat's workspace, once it is there. */
   path: string | null;
   /** While it is on its way. */
@@ -58,22 +66,44 @@ export function writeDraft(entityId: string, text: string): void {
   change(entityId, { text });
 }
 
-export function attachFiles(entityId: string, files: readonly File[]): void {
+function attach(
+  entityId: string,
+  files: ReadonlyArray<Pick<DraftFile, 'name' | 'byteLength' | 'file' | 'path'>>,
+): void {
   const draft = draftOf(entityId);
   if (draft.sending) return;
   const added = files.map((file) => {
     lastFileId += 1;
-    return { id: lastFileId, file, path: null, progress: null, failed: false };
+    return { ...file, id: lastFileId, progress: null, failed: false };
   });
   change(entityId, { files: [...draft.files, ...added], error: null });
 }
 
+export function attachFiles(entityId: string, files: readonly File[]): void {
+  attach(
+    entityId,
+    files.map((file) => ({ name: file.name, byteLength: file.size, file, path: null })),
+  );
+}
+
+/** Files that are in the chat's workspace already; one that is attached is not added again. */
+export function attachFromWorkspace(entityId: string, files: readonly WorkspaceFile[]): void {
+  const attached = new Set(draftOf(entityId).files.map((f) => f.path));
+  attach(
+    entityId,
+    files
+      .filter(({ path }) => !attached.has(path))
+      .map((file) => ({ ...file, name: nameOf(file.path), file: null })),
+  );
+}
+
 export function detachFile(entityId: string, id: number): void {
   const { files } = draftOf(entityId);
-  const path = files.find((f) => f.id === id)?.path;
+  const gone = files.find((f) => f.id === id);
   change(entityId, { files: files.filter((f) => f.id !== id), error: null });
-  // It went up for a message that then failed, and nothing else names it.
-  if (path) removeFromWorkspace(entityId, path).catch(() => {});
+  // It went up for a message that then failed, and nothing else names it. What was chosen in the
+  // workspace stays there.
+  if (gone?.file && gone.path !== null) removeFromWorkspace(entityId, gone.path).catch(() => {});
 }
 
 export function postOwnerMessage(
@@ -98,7 +128,10 @@ export async function sendDraft(entityId: string): Promise<boolean> {
   change(entityId, { sending: true, error: null });
   try {
     const paths: string[] = [];
-    for (const { id, file, path } of files) paths.push(path ?? (await put(id, file)));
+    for (const { id, file, path } of files) {
+      if (path !== null) paths.push(path);
+      else if (file !== null) paths.push(await put(id, file));
+    }
     controller.signal.throwIfAborted();
     await postOwnerMessage(entityId, { text: text.trim(), files: paths });
     drafts.delete(entityId);

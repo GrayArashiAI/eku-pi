@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UploadRequest } from '../../api/upload.js';
-import { attachFiles, detachFile, draftOf, sendDraft, stopSending, writeDraft } from './draft.js';
+import {
+  attachFiles,
+  attachFromWorkspace,
+  detachFile,
+  draftOf,
+  sendDraft,
+  stopSending,
+  writeDraft,
+} from './draft.js';
 
 const { upload, fetched } = vi.hoisted(() => ({
   upload: vi.fn<(request: UploadRequest) => Promise<{ path: string }>>(),
@@ -82,7 +90,7 @@ describe('a background message with files', () => {
     stopSending(chat);
     expect(await sent).toBe(false);
     expect(draftOf(chat)).toMatchObject({ sending: false, error: null });
-    expect(draftOf(chat).files.map((f) => [f.file.name, f.failed])).toEqual([['a.png', false]]);
+    expect(draftOf(chat).files.map((f) => [f.name, f.failed])).toEqual([['a.png', false]]);
   });
 
   it('takes a file out of the workspace again when it is taken off the message', async () => {
@@ -96,5 +104,25 @@ describe('a background message with files', () => {
       ['DELETE', `/api/entities/${chat}/workspace?path=a.png`, undefined],
     ]);
     expect(draftOf(chat).files.map((f) => f.path)).toEqual(['b.txt']);
+  });
+
+  it('names the ones chosen in the workspace without an upload, and leaves them there', async () => {
+    const stored = (path: string) => ({ path, byteLength: 3 });
+    attachFromWorkspace(chat, [stored('图/新年.gif'), stored('a.txt')]);
+    attachFromWorkspace(chat, [stored('图/新年.gif'), stored('b.txt')]);
+    expect(draftOf(chat).files.map((f) => f.name)).toEqual(['新年.gif', 'a.txt', 'b.txt']);
+    detachFile(chat, draftOf(chat).files[1]?.id ?? 0);
+    expect(requests()).toEqual([]);
+
+    attachFiles(chat, [file('c.png')]);
+    expect(await sendDraft(chat)).toBe(true);
+    expect(upload.mock.calls.map(([r]) => r.file.name)).toEqual(['c.png']);
+    expect(requests()).toEqual([
+      [
+        'POST',
+        `/api/entities/${chat}/owner-messages`,
+        JSON.stringify({ text: '', files: ['图/新年.gif', 'b.txt', 'c.png'] }),
+      ],
+    ]);
   });
 });

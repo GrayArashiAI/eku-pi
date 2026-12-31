@@ -3,24 +3,12 @@ import {
   type WorkspaceEntry,
   type WorkspaceFileAdded,
 } from '@eku-pi/shared';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ChevronRight,
-  File as FileIcon,
-  Folder,
-  Image as ImageIcon,
-  type LucideIcon,
-  Upload,
-} from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ApiError, downloadFile } from '../../api/client.js';
 import type { EntityRow } from '../../api/responses.js';
-import {
-  listWorkspace,
-  removeFromWorkspace,
-  toWorkspace,
-  workspaceFileUrl,
-} from '../../api/workspace.js';
+import { removeFromWorkspace, toWorkspace, workspaceFileUrl } from '../../api/workspace.js';
 import { DetailFrame } from '../../components/DetailPane.js';
 import { RowMenu } from '../../components/RowMenu.js';
 import { Button } from '../../components/ui/button.js';
@@ -28,25 +16,18 @@ import { ConfirmDialog } from '../../components/ui/dialog.js';
 import { EmptyState, InlineBanner, SkeletonRows } from '../../components/ui/status.js';
 import { UploadStatus, useUpload } from '../../components/upload.js';
 import { useFileDrop } from '../../components/use-file-drop.js';
-import { formatBytes, formatShortDateTime } from '../format.js';
-
-const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
-const STILL_PICTURE = /\.(png|jpe?g|webp)$/i;
+import {
+  FolderWay,
+  factsOf,
+  iconOf,
+  isPicture,
+  isStillPicture,
+  useWorkspaceFolder,
+} from '../../components/workspace-files.js';
+import { formatBytes } from '../format.js';
 
 /** The name the server gives an uploaded file. */
 const storedName = (file: File) => file.name.normalize('NFC').trim();
-
-function iconOf(entry: WorkspaceEntry): LucideIcon {
-  if (entry.isDirectory) return Folder;
-  return PICTURE.test(entry.name) ? ImageIcon : FileIcon;
-}
-
-function factsOf({ byteLength, modifiedAt }: WorkspaceEntry): string {
-  return [
-    ...(byteLength === null ? [] : [formatBytes(byteLength)]),
-    ...(modifiedAt === null ? [] : [formatShortDateTime(modifiedAt)]),
-  ].join(' · ');
-}
 
 /** The files of a chat's workspace: what is there, and adding and deleting it. */
 export function WorkspacePanel({ entity }: { entity: EntityRow }) {
@@ -63,11 +44,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
   const [deleting, setDeleting] = useState<{ entry: WorkspaceEntry; path: string } | null>(null);
   const { uploading, upload } = useUpload();
 
-  const folderQ = useQuery({
-    queryKey: ['workspace', entity.id, way],
-    queryFn: async () => ({ folder: way, ...(await listWorkspace(entity.id, way.join('/'))) }),
-    placeholderData: keepPreviousData,
-  });
+  const folderQ = useWorkspaceFolder(entity.id, way);
   // While a folder loads, the entries of the one before stay on show, and are still in that one.
   const shown = folderQ.data?.folder ?? way;
   const pathOf = (name: string) => [...shown, name].join('/');
@@ -104,7 +81,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
         }
         if (added === null) break;
         await refresh();
-        if (STILL_PICTURE.test(name) && file.size > INLINE_UPLOAD_MAX_BYTES) large.push(name);
+        if (isStillPicture(name) && file.size > INLINE_UPLOAD_MAX_BYTES) large.push(name);
       }
       return { large, taken };
     },
@@ -151,7 +128,6 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
       <DetailFrame
         status={<span className="text-[var(--color-graphite)]">工作区文件</span>}
         title={entity.targetLabel}
-        description="在后台消息或定时唤醒的提示里写上文件名，角色就能把文件发到聊天里。"
         action={
           <Button variant="primary" disabled={!canAdd} onClick={() => pickerRef.current?.click()}>
             <Upload className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -188,30 +164,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
             />
           )}
           {uploading && <UploadStatus state={uploading} working="已传完，正在放进工作区" />}
-          {way.length > 0 && (
-            <nav aria-label="所在文件夹" className="flex flex-wrap items-center -ml-2">
-              {['工作区', ...way].map((name, i) => (
-                <span key={`${i}-${name}`} className="inline-flex items-center min-w-0">
-                  {i > 0 && (
-                    <ChevronRight
-                      className="shrink-0 w-3.5 h-3.5 text-[var(--color-faint)]"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-current={i === way.length ? 'page' : undefined}
-                    className={i === way.length ? '!text-[var(--color-ink)]' : ''}
-                    onClick={() => setWay(way.slice(0, i))}
-                  >
-                    {name}
-                  </Button>
-                </span>
-              ))}
-            </nav>
-          )}
+          <FolderWay way={way} onOpen={setWay} />
           {folderQ.isError ? (
             <InlineBanner
               tone="destructive"
@@ -324,7 +277,7 @@ function FileRow({
     'flex flex-1 min-w-0 items-center gap-2.5 pl-3 py-2 text-left text-[13px] leading-5 -outline-offset-2 cursor-pointer';
   return (
     <li className="flex items-center gap-1 pr-2 transition-colors hover:bg-[var(--color-veil)]">
-      {!entry.isDirectory && PICTURE.test(entry.name) ? (
+      {!entry.isDirectory && isPicture(entry.name) ? (
         <a href={url} target="_blank" rel="noreferrer" title="查看" className={look}>
           {content}
         </a>
