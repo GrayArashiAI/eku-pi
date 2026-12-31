@@ -572,7 +572,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     clock,
     logger,
   });
-  const sandboxMemory = new SandboxMemoryNotice({ health: sandboxHealth, alerts, clock });
+  const sandboxMemory = new SandboxMemoryNotice({ health: sandboxHealth, alerts, clock, logger });
   const updateInstaller = config.updaterToken
     ? new UpdateInstaller({
         token: config.updaterToken,

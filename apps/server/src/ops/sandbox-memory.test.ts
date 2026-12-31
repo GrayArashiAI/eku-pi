@@ -1,4 +1,5 @@
 import type { SandboxHealthStatus } from '@eku-pi/shared';
+import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AlertRepository } from '../db/alerts.js';
 import { type DatabaseHandle, openDatabase } from '../db/database.js';
@@ -21,8 +22,9 @@ const up = (memoryLimitBytes: number | null, browser = true): SandboxHealthStatu
   memoryLimitBytes,
   checkedAt: 0,
 });
+const logger = pino({ level: 'silent' });
 const notice = () =>
-  new SandboxMemoryNotice({ alerts, clock, health: { get: async () => status } });
+  new SandboxMemoryNotice({ alerts, clock, logger, health: { get: async () => status } });
 const unread = () => alerts.list({ acknowledged: false }).map((a) => a.title);
 const TITLE = '沙盒的内存上限只有 512 MB，角色用浏览器打开网页时可能失败';
 
@@ -63,6 +65,19 @@ describe('SandboxMemoryNotice', () => {
     await clock.advanceBy(LOOK_MS);
     expect(unread()).toEqual([]);
     second.stop();
+  });
+
+  it('looks again after the notification could not be saved', async () => {
+    status = up(512 * MB);
+    handle.sqlite.pragma('query_only = ON');
+    const kept = notice();
+    kept.start();
+    await clock.advanceBy(0);
+    expect(unread()).toEqual([]);
+    handle.sqlite.pragma('query_only = OFF');
+    await clock.advanceBy(LOOK_MS);
+    expect(unread()).toEqual([TITLE]);
+    kept.stop();
   });
 
   it('says nothing without a limit or without a browser', async () => {

@@ -1,3 +1,4 @@
+import type { Logger } from 'pino';
 import type { AlertRepository } from '../db/alerts.js';
 import type { SandboxHealth } from '../pi/sandbox-types.js';
 import type { Clock, TimerHandle } from '../util/clock.js';
@@ -21,11 +22,12 @@ export class SandboxMemoryNotice {
       health: SandboxHealth;
       alerts: Pick<AlertRepository, 'has' | 'record' | 'acknowledgeCode'>;
       clock: Clock;
+      logger: Logger;
     },
   ) {}
 
   start(): void {
-    void this.look();
+    this.lookInTurn();
   }
 
   stop(): void {
@@ -34,12 +36,19 @@ export class SandboxMemoryNotice {
     this.timer = null;
   }
 
+  private lookInTurn(): void {
+    this.timer = this.opts.clock.setTimeout(() => this.lookInTurn(), LOOK_MS);
+    // A database that cannot be written, as on a full disk, must not end the process.
+    this.look().catch((err: unknown) => {
+      this.opts.logger.warn({ err }, "Could not check the sandbox's memory limit");
+    });
+  }
+
   private async look(): Promise<void> {
     const status = await this.opts.health.get();
     // The database may be closed by now.
-    if (this.stopped) return;
-    if (status.reachable) this.judge(status.browser ? status.memoryLimitBytes : null);
-    this.timer = this.opts.clock.setTimeout(() => void this.look(), LOOK_MS);
+    if (this.stopped || !status.reachable) return;
+    this.judge(status.browser ? status.memoryLimitBytes : null);
   }
 
   private judge(limit: number | null): void {
