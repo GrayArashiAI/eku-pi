@@ -28,6 +28,10 @@ RUN apt-get update \
 COPY apps/sandbox/native/landlock-exec.c /src/landlock-exec.c
 RUN mkdir /out && gcc -O2 -Wall -Wextra -Werror -o /out/landlock-exec /src/landlock-exec.c
 
+# Chrome without a window, which opens web pages. Debian's own package is updated too rarely for that.
+FROM chromedp/headless-shell:stable@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0 AS browser
+RUN rm /headless-shell/run.sh /headless-shell/libVkLayer_khronos_validation.so /headless-shell/libVkICD_mock_icd.so
+
 FROM node:26-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
@@ -40,6 +44,7 @@ ENV SANDBOX_HELPER_PATH=/usr/local/libexec/eku/landlock-exec
 # user, and RLIMIT_NPROC counts every process of a uid on the host.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git jq iptables util-linux \
+      libexpat1 libfontconfig1 libnspr4 libnss3 libuuid1 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 ekusbx \
  && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home \
@@ -51,6 +56,8 @@ RUN apt-get update \
 # by their owner only, so those files get an explicit mode for uid 10001. COPY --chmod would also
 # apply it to a directory it creates, so the directories are made above.
 COPY --from=native --chmod=0755 /out/landlock-exec /usr/local/libexec/eku/landlock-exec
+COPY --from=browser /headless-shell /opt/headless-shell
+RUN ! ldd /opt/headless-shell/headless-shell | grep 'not found'
 COPY --chmod=0644 LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --from=builder --chmod=0644 /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder /app/node_modules ./node_modules

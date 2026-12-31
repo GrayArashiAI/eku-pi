@@ -40,6 +40,7 @@ import { pictureLabel } from './pi/turn-pictures.js';
 import { AppSettingsService } from './settings/app-settings.js';
 import { MockPlatformAdapter } from './test-harness/mock-adapter.js';
 import { createBilibiliTools } from './tools/bilibili.js';
+import { createDouyinPostTool } from './tools/douyin-post.js';
 import { createFetchUrlTool } from './tools/fetch-url.js';
 import { createGroupInfoTool } from './tools/group-info.js';
 import { createInspectMediaTool } from './tools/inspect-media.js';
@@ -381,12 +382,20 @@ function toolTexts(): Visible[] {
           settings,
           bilibiliTools: offered,
           xPostTool: offered,
+          douyinTool: offered,
           media: offered ? { opener: { open: noTurn }, entityId: 'ent_1' } : null,
           time: { begin: noTurn },
         }),
       ),
       createXPostTool({
         reader: { read: noTurn },
+        settings,
+        opensMedia: true,
+        time: { begin: noTurn },
+      }),
+      createDouyinPostTool({
+        posts: { read: noTurn },
+        chapters: { read: noTurn },
         settings,
         opensMedia: true,
         time: { begin: noTurn },

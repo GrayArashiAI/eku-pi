@@ -3,6 +3,7 @@ import { SafeFetchError, type SafeFetcher } from '../net/safe-fetch.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import type { Clock } from '../util/clock.js';
 import { abortedByDeadline, stageTimeoutMs, type ToolTimeSlot } from '../util/tool-budget.js';
+import { httpsUrl, linkCandidates } from '../util/web-address.js';
 
 /** FxTwitter reads public posts without a login; X itself offers no such access. */
 const FXTWITTER_STATUS_URL = 'https://api.fxtwitter.com/2/status/';
@@ -14,15 +15,9 @@ const POST_HOSTS: ReadonlySet<string> = new Set(
   ),
 );
 
-/**
- * The first web address in a text. One that follows a printable ASCII character directly is part
- * of something longer, such as the query of an address written without its scheme.
- */
-const WEB_ADDRESS_RE = /(?<![!-~])https?:\/\/\S+/i;
-
 /** The id of the post a link names, or null when it is no link to a post on X. */
 export function parsePostId(link: string): string | null {
-  const url = URL.parse(WEB_ADDRESS_RE.exec(link)?.[0] ?? `https://${link.trim()}`);
+  const url = URL.parse(linkCandidates(link)[0] ?? '');
   if (!url || !POST_HOSTS.has(url.host)) return null;
   const segments = url.pathname.split('/').slice(1);
   // Links without the author's name have /i/ or /i/web/ in its place.
@@ -134,10 +129,6 @@ const replySchema = z.looseObject({ code: z.number(), status: postSchema.nullish
 
 type RawPost = z.infer<typeof quotedSchema>;
 type RawMedia = NonNullable<NonNullable<RawPost['media']>['all']>[number];
-
-function httpsUrl(url: string | null | undefined): string | null {
-  return url && URL.canParse(url) && new URL(url).protocol === 'https:' ? url : null;
-}
 
 /**
  * The MP4 with the highest bitrate whose size, estimated from it, is within the limit, or the

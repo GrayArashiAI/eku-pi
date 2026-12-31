@@ -8,14 +8,16 @@ import {
   type SandboxListResponse,
 } from '@eku-pi/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadSandboxConfig } from './config.js';
+import { loadSandboxConfig, readMemoryLimit } from './config.js';
 import { isInsideDir } from './fs-ops.js';
 import {
   type BashRunner,
   type BashRunRequest,
+  BrowserError,
   createSandboxApp,
   createUnavailableRunner,
   type IsolationStatus,
+  type PageBrowser,
   WorkspaceUsage,
 } from './server.js';
 
@@ -605,6 +607,84 @@ describe('sandbox daemon', () => {
   });
 });
 
+describe('browser', () => {
+  const app = (browser?: PageBrowser, memoryLimitBytes: number | null = null) =>
+    createSandboxApp({
+      workspacesRoot: os.tmpdir(),
+      authToken: TOKEN,
+      runner: createUnavailableRunner('none'),
+      maxReadBytes: 1024,
+      memoryLimitBytes,
+      ...(browser && { browser }),
+    });
+  const post = (to: ReturnType<typeof app>, endpoint: string, body: object, token = TOKEN) =>
+    to.request(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  const wanted = { url: 'https://a.example/', timeoutMs: 1000 };
+
+  it('opens pages for the server only', async () => {
+    const asked: object[] = [];
+    const with_ = app({
+      page: async (req) => {
+        asked.push(req);
+        return { finalUrl: req.url, html: '<p>好</p>', truncated: false };
+      },
+      reply: async () => {
+        throw new BrowserError('the page answered 403');
+      },
+    });
+    const page = { ...wanted, maxBytes: 100 };
+    expect((await post(with_, '/rpc/page', page, 'wrong')).status).toBe(401);
+    const read = await post(with_, '/rpc/page', page);
+    expect(await read.json()).toEqual({
+      finalUrl: wanted.url,
+      html: '<p>好</p>',
+      truncated: false,
+    });
+    for (const url of ['file:///etc/passwd', 'chrome://version', 'a.example']) {
+      expect((await post(with_, '/rpc/page', { ...page, url })).status, url).toBe(400);
+    }
+    expect(asked).toEqual([page]);
+    const failed = await post(with_, '/rpc/page-reply', { ...wanted, path: '/a', query: {} });
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toEqual({ error: 'the page answered 403' });
+  });
+
+  it('says in the headers of /health whether there is one, and the memory limit', async () => {
+    const none = await app().request('/health');
+    expect(none.headers.get('x-eku-browser')).toBeNull();
+    expect(none.headers.get('x-eku-memory-limit')).toBeNull();
+    const refused = await post(app(), '/rpc/page', { ...wanted, maxBytes: 100 });
+    expect(refused.status).toBe(502);
+    const unused = () => Promise.reject(new Error('not asked'));
+    const health = await app({ page: unused, reply: unused }, 536_870_912).request('/health');
+    expect(health.headers.get('x-eku-browser')).toBe('ready');
+    expect(health.headers.get('x-eku-memory-limit')).toBe('536870912');
+    // Servers up to 0.1.6 refuse a body with more in it.
+    expect(Object.keys((await health.json()) as object)).toEqual(['ok', 'isolation']);
+  });
+});
+
+describe('readMemoryLimit', () => {
+  const limit = (files: Record<string, string>) =>
+    readMemoryLimit((file) => {
+      const text = files[path.posix.basename(file)];
+      if (text === undefined) throw new Error('ENOENT');
+      return text;
+    });
+
+  it('reads the limit of either cgroup version', () => {
+    expect(limit({ 'memory.max': '536870912\n' })).toBe(536_870_912);
+    expect(limit({ 'memory.max': 'max\n' })).toBeNull();
+    expect(limit({ 'memory.limit_in_bytes': '1073741824\n' })).toBe(1_073_741_824);
+    expect(limit({ 'memory.limit_in_bytes': '9223372036854771712\n' })).toBeNull();
+    expect(limit({})).toBeNull();
+  });
+});
+
 describe('isInsideDir', () => {
   it('treats only a whole .. component as leaving the base', () => {
     const base = path.resolve('/workspaces', ENT_A);
@@ -641,7 +721,8 @@ describe('loadSandboxConfig', () => {
       egressTcpPorts: [80, 443],
       procAccess: 'none',
       maxConcurrentRuns: 4,
-      nproc: 128,
+      nproc: 320,
+      browserPath: '/opt/headless-shell/headless-shell',
       fsizeBytes: 256_000_000,
       workspaceQuotaBytes: 1_000_000_000,
       workspaceMaxEntries: 100_000,

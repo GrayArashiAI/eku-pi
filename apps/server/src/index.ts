@@ -33,6 +33,7 @@ async function main() {
   // Not awaited for the same reason: it asks each service for its models and prices.
   void services.catalog.start();
   services.updates.start();
+  services.sandboxMemory.start();
 
   const app = createServerApp({
     config,

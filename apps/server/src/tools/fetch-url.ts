@@ -1,6 +1,7 @@
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { headOf, sanitizeUntrustedText, sliceEnd } from '@eku-pi/shared';
 import { Type } from 'typebox';
+import { parseDouyinRef } from '../douyin/posts.js';
 import type { OpenableKind, OpenedMedia, OpenMediaResult } from '../media/opened-media.js';
 import type { PagePicture } from '../net/html-text.js';
 import type { PageReader, ReadPageResult } from '../net/page-reader.js';
@@ -35,7 +36,13 @@ export type FetchUrlDetails =
   | { ok: true; contentId: string }
   | {
       ok: false;
-      reason: ReadFailure['reason'] | MediaFailure['reason'] | 'x_post' | 'offset' | 'tool_budget';
+      reason:
+        | ReadFailure['reason']
+        | MediaFailure['reason']
+        | 'x_post'
+        | 'douyin_post'
+        | 'offset'
+        | 'tool_budget';
     };
 
 function result(text: string, details: FetchUrlDetails) {
@@ -150,6 +157,8 @@ export function createFetchUrlTool(deps: {
   bilibiliTools: boolean;
   /** x_post is registered too, so links to posts on X are pointed to it. */
   xPostTool: boolean;
+  /** The same for douyin_post and links to Douyin. */
+  douyinTool: boolean;
   /** Opens pictures and videos for the entity; null where she could not tell what one shows. */
   media: { opener: Pick<OpenedMedia, 'open'>; entityId: string } | null;
   time: ToolTime;
@@ -158,9 +167,17 @@ export function createFetchUrlTool(deps: {
   const elsewhere = [
     ...(deps.bilibiliTools ? ['B 站视频用 bilibili_video。'] : []),
     ...(deps.xPostTool ? ['X 帖子用 x_post。'] : []),
+    ...(deps.douyinTool ? ['抖音用 douyin_post。'] : []),
   ].join('');
-  const isPost = (url: string) => deps.xPostTool && parsePostId(url) !== null;
-  const pointToPostTool = () => result('X 帖子用 x_post 看。', { ok: false, reason: 'x_post' });
+  const pointToPostTool = (url: string) => {
+    if (deps.xPostTool && parsePostId(url) !== null) {
+      return result('X 帖子用 x_post 看。', { ok: false, reason: 'x_post' });
+    }
+    if (deps.douyinTool && parseDouyinRef(url) !== null) {
+      return result('抖音用 douyin_post 看。', { ok: false, reason: 'douyin_post' });
+    }
+    return null;
+  };
   return defineTool({
     name: FETCH_URL_TOOL,
     label: '打开网页',
@@ -169,7 +186,8 @@ export function createFetchUrlTool(deps: {
       : `打开一个网页，读出正文。只能打开公开的 http 和 https 网页；图片、视频、压缩包这类文件读不了。${elsewhere}正文很长时分段返回，用 offset 继续读。`,
     parameters: fetchUrlSchema,
     async execute(_toolCallId, params, signal) {
-      if (isPost(params.url)) return pointToPostTool();
+      const pointed = pointToPostTool(params.url);
+      if (pointed) return pointed;
       const span = beginSpan(deps.time, signal);
       if (!span) return result(TOOL_BUDGET_TEXT, { ok: false, reason: 'tool_budget' });
       let read: ReadPageResult;
@@ -192,7 +210,8 @@ export function createFetchUrlTool(deps: {
         });
       }
       const { page } = read;
-      if (isPost(page.finalUrl)) return pointToPostTool();
+      const ended = pointToPostTool(page.finalUrl);
+      if (ended) return ended;
       const total = page.text.length;
       const offset = params.offset ?? 0;
       if (offset >= total) {

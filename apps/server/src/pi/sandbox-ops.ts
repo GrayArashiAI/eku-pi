@@ -6,6 +6,8 @@ import type {
   WriteOperations,
 } from '@earendil-works/pi-coding-agent';
 import {
+  SANDBOX_BROWSER_HEADER,
+  SANDBOX_MEMORY_HEADER,
   SANDBOX_MIN_TIMEOUT_MS,
   SANDBOX_VERSION_HEADER,
   type SandboxBashRequest,
@@ -366,10 +368,13 @@ export class SandboxHealthMonitor implements SandboxHealth {
         return { reachable: false, error: `HTTP ${res.status}`, checkedAt: this.clock.now() };
       }
       const body = sandboxHealthResponseSchema.parse(await res.json());
+      const memory = res.headers.get(SANDBOX_MEMORY_HEADER);
       return {
         reachable: true,
         isolation: body.isolation,
         version: res.headers.get(SANDBOX_VERSION_HEADER),
+        browser: res.headers.get(SANDBOX_BROWSER_HEADER) === 'ready',
+        memoryLimitBytes: memory === null ? null : Number(memory),
         checkedAt: this.clock.now(),
       };
     } catch (err) {

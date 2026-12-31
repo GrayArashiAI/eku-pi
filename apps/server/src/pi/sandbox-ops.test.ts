@@ -380,6 +380,8 @@ describe('SandboxHealthMonitor', () => {
       reachable: true,
       isolation: healthy.isolation,
       version: null,
+      browser: false,
+      memoryLimitBytes: null,
       checkedAt: clock.now(),
     });
     clock.setNow(clock.now() + 29_999);
@@ -389,6 +391,21 @@ describe('SandboxHealthMonitor', () => {
     clock.setNow(clock.now() + 1);
     await monitor.get();
     expect(calls).toHaveLength(2);
+  });
+
+  it('reads from the headers what the sandbox has', async () => {
+    const headers = {
+      'x-eku-version': '0.1.7',
+      'x-eku-browser': 'ready',
+      'x-eku-memory-limit': '5',
+    };
+    const { fetch } = fakeFetch(() => Response.json(healthy, { headers }));
+    const monitor = new SandboxHealthMonitor({ baseUrl: 'http://sandbox.test', fetchImpl: fetch });
+    expect(await monitor.get()).toMatchObject({
+      version: '0.1.7',
+      browser: true,
+      memoryLimitBytes: 5,
+    });
   });
 
   it('shares one request between concurrent callers and caches failures', async () => {

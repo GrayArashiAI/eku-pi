@@ -112,6 +112,37 @@ export const sandboxBashResponseSchema = z.strictObject({
   killedReason: z.enum(['timeout', 'output_limit', 'aborted']).nullable(),
 });
 
+/** Longest a page may take in the sandbox's browser. */
+export const SANDBOX_MAX_PAGE_TIMEOUT_MS = 60_000;
+
+const sandboxPageFields = {
+  url: z.url({ protocol: /^https?$/ }).max(4096),
+  timeoutMs: z.number().int().min(SANDBOX_MIN_TIMEOUT_MS).max(SANDBOX_MAX_PAGE_TIMEOUT_MS),
+};
+
+/** Opens a page in the browser and returns it as its scripts left it. */
+export const sandboxPageRequestSchema = z.strictObject({
+  ...sandboxPageFields,
+  /** The page is cut there. */
+  maxBytes: z.number().int().min(1).max(20_000_000),
+});
+
+export const sandboxPageResponseSchema = z.strictObject({
+  finalUrl: z.string(),
+  html: z.string(),
+  truncated: z.boolean(),
+});
+
+/** Opens a page and returns what one of its own requests was answered. */
+export const sandboxPageReplyRequestSchema = z.strictObject({
+  ...sandboxPageFields,
+  /** The request: its path, and the query parameters that tell it from others. */
+  path: z.string().startsWith('/').max(1024),
+  query: z.record(z.string(), z.string()),
+});
+
+export const sandboxPageReplyResponseSchema = z.strictObject({ body: z.string() });
+
 export const sandboxIsolationSchema = z.strictObject({
   available: z.boolean(),
   reason: z.string().nullable(),
@@ -127,6 +158,10 @@ export const sandboxIsolationSchema = z.strictObject({
  * a body with a field they do not know.
  */
 export const SANDBOX_VERSION_HEADER = 'x-eku-version';
+/** Set to `ready` where the sandbox has a browser; a header for the same reason. */
+export const SANDBOX_BROWSER_HEADER = 'x-eku-browser';
+/** The most memory in bytes the sandbox may take; absent without a limit. */
+export const SANDBOX_MEMORY_HEADER = 'x-eku-memory-limit';
 
 export const sandboxHealthResponseSchema = z.strictObject({
   ok: z.literal(true),
@@ -142,6 +177,10 @@ export const sandboxErrorResponseSchema = z.strictObject({
 export type SandboxListResponse = z.infer<typeof sandboxListResponseSchema>;
 export type SandboxBashRequest = z.infer<typeof sandboxBashRequestSchema>;
 export type SandboxBashResponse = z.infer<typeof sandboxBashResponseSchema>;
+export type SandboxPageRequest = z.infer<typeof sandboxPageRequestSchema>;
+export type SandboxPageResponse = z.infer<typeof sandboxPageResponseSchema>;
+export type SandboxPageReplyRequest = z.infer<typeof sandboxPageReplyRequestSchema>;
+export type SandboxPageReplyResponse = z.infer<typeof sandboxPageReplyResponseSchema>;
 export type SandboxIsolation = z.infer<typeof sandboxIsolationSchema>;
 export type SandboxErrorResponse = z.infer<typeof sandboxErrorResponseSchema>;
 
@@ -153,5 +192,9 @@ export type SandboxHealthStatus =
       isolation: SandboxIsolation;
       /** Null for a sandbox up to 0.1.6, which does not say. */
       version: string | null;
+      /** It has a browser that opens pages. */
+      browser: boolean;
+      /** Null when it has no limit, or does not say. */
+      memoryLimitBytes: number | null;
       checkedAt: number;
     };

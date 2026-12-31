@@ -24,6 +24,8 @@ describe('workspaceProblem', () => {
   const open: SandboxHealthStatus = {
     reachable: true,
     version: null,
+    browser: false,
+    memoryLimitBytes: null,
     isolation: {
       available: false,
       reason: '内核不支持',

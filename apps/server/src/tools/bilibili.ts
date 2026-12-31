@@ -12,7 +12,7 @@ import {
 import type { RoleScope } from '../providers/role-steps.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import type { Clock } from '../util/clock.js';
-import { formatCount } from '../util/text.js';
+import { formatCount, formatDuration } from '../util/text.js';
 import { beginSpan, TOOL_BUDGET_TEXT, type ToolTime } from '../util/tool-budget.js';
 import { formatLocalDateTime } from '../util/zoned-time.js';
 
@@ -154,15 +154,6 @@ function searchFailureText(failure: Failure, now: number, webSearch: boolean): s
     default:
       return bilibiliFailureText(failure, now);
   }
-}
-
-/** H:MM:SS from an hour on, M:SS below. */
-function formatDuration(totalSec: number): string {
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 function cutDescription(text: string, maxChars: number): string {

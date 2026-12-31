@@ -19,7 +19,7 @@
 | `EKU_PORT`                 | `3000`      | 后台在主机上的端口                                                                       |
 | `APP_MEM_LIMIT`            | `2g`        | `app` 容器的内存上限，`0` 表示不限制                                                     |
 | `SANDBOX_CPUS`             | `1.0`       | 沙盒能使用的 CPU 数。内核不支持 CPU 配额时，Docker 会拒绝启动沙盒，这时设为 `0`          |
-| `SANDBOX_EGRESS_TCP_PORTS` | `80,443`    | `bash` 可以连接的公网 TCP 端口，最多 15 个。空字符串表示都不允许                         |
+| `SANDBOX_EGRESS_TCP_PORTS` | `80,443`    | `bash` 和浏览器可以连接的公网 TCP 端口，最多 15 个。空字符串表示都不允许                 |
 | `COMPOSE_PROFILES`         | 空          | 设为 `updater` 时启动更新容器，见[在后台更新](./operations.md#在后台更新)                |
 
 ## 程序的变量
@@ -111,7 +111,7 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 - 不用 Docker 运行时，写在 `.env` 里的 `NODE_USE_ENV_PROXY` 不起作用，要在启动命令里加上 `--use-env-proxy`：`node --use-env-proxy --env-file=.env apps/server/dist/index.js`。
 - 容器里的 `127.0.0.1` 指容器自己。代理运行在同一台主机上时，地址写 `host.docker.internal`，并让代理软件接受来自局域网的连接。
 - `NO_PROXY` 里要保留 `sandbox`，否则 `bash` 和工作区文件不能使用；要保留 `updater`，否则不能[在后台更新](./operations.md#在后台更新)。模型运行在局域网的其他机器上时，把它的地址也加进去。
-- 角色打开网页、读取 X 推文和 B 站内容时不使用这个代理，仍然直接连接。
+- 角色打开网页、读取 X 推文、抖音和 B 站内容时不使用这个代理，仍然直接连接。
 - 代理软件使用 fake-ip 模式时，所有域名都会解析到 `198.18` 开头的地址，程序会拒绝打开网页和下载图片。请改用 redir-host 模式，或者让这台主机不使用 fake-ip。
 
 ## 登录
@@ -154,29 +154,32 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 
 | 变量                              | 默认值                | 说明                                                                                                           |
 | --------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `SANDBOX_EGRESS_TCP_PORTS`        | `80,443`              | `bash` 可以连接的公网 TCP 端口，最多 15 个。空字符串表示都不允许                                               |
+| `SANDBOX_EGRESS_TCP_PORTS`        | `80,443`              | `bash` 和浏览器可以连接的公网 TCP 端口，最多 15 个。空字符串表示都不允许                                       |
 | `SANDBOX_WORKSPACE_QUOTA_BYTES`   | `1000000000`（1 GB）  | 每个工作区的总大小                                                                                             |
 | `SANDBOX_WORKSPACE_MAX_ENTRIES`   | `100000`              | 每个工作区最多的文件和目录数                                                                                   |
 | `SANDBOX_QUOTA_CHECK_INTERVAL_MS` | `1000`                | `bash` 运行时每隔多久检查一次用量，范围是 100 到 60000。超出限制的命令会被停止，间隔越长，停止前可能多写的越多 |
 | `SANDBOX_FSIZE_BYTES`             | `256000000`（256 MB） | `bash` 能写的单个文件大小                                                                                      |
 | `SANDBOX_MAX_READ_BYTES`          | `20000000`（20 MB）   | 能读取的最大文件                                                                                               |
 | `SANDBOX_MAX_CONCURRENT_RUNS`     | `4`                   | 同时运行的 `bash` 命令数                                                                                       |
-| `SANDBOX_NPROC`                   | `128`                 | 沙盒用户的进程数上限，同时运行的命令合在一起计算                                                               |
+| `SANDBOX_NPROC`                   | `320`                 | 沙盒用户的进程和线程数上限，同时运行的命令和浏览器合在一起计算，浏览器大约使用 100 个                          |
 | `SANDBOX_BASH_PROC`               | `none`                | `bash` 能否读取 `/proc`：`none` 或 `ro`（只读）                                                                |
 | `SANDBOX_MIN_LANDLOCK_ABI`        | `2`                   | 内核的 Landlock ABI 低于它时拒绝执行 `bash`，不能小于 2                                                        |
 | `LOG_LEVEL`                       | `info`                | 沙盒的日志级别                                                                                                 |
 
 容器的内存、CPU 和进程数由同一处的 `mem_limit`、`cpus` 和 `pids_limit` 限制。
 
+沙盒里还有一个没有窗口的 Chrome。网页要运行脚本才显示正文，或者读取抖音的章节要点时，程序才启动它，读完就关闭。这时沙盒一共使用 350 到 420 MB 内存，所以 `mem_limit` 建议不低于 `1g`，低于它时后台会有一条通知。`SANDBOX_EGRESS_TCP_PORTS` 里没有 443，或者内核不支持 Landlock 时，不使用浏览器。
+
 下面这些由镜像和 Compose 文件设置，一般不用修改：
 
-| 变量                  | 默认值                                 | 说明                                                     |
-| --------------------- | -------------------------------------- | -------------------------------------------------------- |
-| `SANDBOX_HOST`        | `0.0.0.0`                              | 监听的地址                                               |
-| `SANDBOX_PORT`        | `4100`                                 | 监听的端口，不能同时出现在 `SANDBOX_EGRESS_TCP_PORTS` 里 |
-| `WORKSPACES_DIR`      | `/workspaces`                          | 工作区的目录                                             |
-| `SANDBOX_HELPER_PATH` | `/usr/local/libexec/eku/landlock-exec` | Landlock 辅助程序的路径                                  |
-| `SANDBOX_TOKEN_FILE`  | 由入口脚本设置                         | 和程序共用的令牌文件                                     |
+| 变量                   | 默认值                                 | 说明                                                     |
+| ---------------------- | -------------------------------------- | -------------------------------------------------------- |
+| `SANDBOX_HOST`         | `0.0.0.0`                              | 监听的地址                                               |
+| `SANDBOX_PORT`         | `4100`                                 | 监听的端口，不能同时出现在 `SANDBOX_EGRESS_TCP_PORTS` 里 |
+| `WORKSPACES_DIR`       | `/workspaces`                          | 工作区的目录                                             |
+| `SANDBOX_HELPER_PATH`  | `/usr/local/libexec/eku/landlock-exec` | Landlock 辅助程序的路径                                  |
+| `SANDBOX_BROWSER_PATH` | `/opt/headless-shell/headless-shell`   | Chrome 的路径，文件不存在时不使用浏览器                  |
+| `SANDBOX_TOKEN_FILE`   | 由入口脚本设置                         | 和程序共用的令牌文件                                     |
 
 `docker/workspaces` 由沙盒容器在启动时创建并设置权限，属主是 `root:10001`。里面每个对话有一个工作区，`.run-tmp` 存放命令运行时的临时文件，运行结束就删除。
 

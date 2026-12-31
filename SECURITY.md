@@ -45,6 +45,7 @@ Please report vulnerabilities privately through the link above, not in a public 
 - 角色的「工作区」选了「文件和运行命令」时，命令可以把工作区的内容发到任何公网主机的 80 和 443 端口，也可以查询 DNS。
 - 内核的 Landlock ABI 低于 4 时，`bash` 内部没有按端口的限制；低于 6 时，命令可以结束沙盒里的其他进程，包括监督它的进程。发生这种情况时沙盒会重新启动，正在运行的命令都会中断。
 - 防火墙按地址判断内网。主机自己的公网 IP 不在拦截范围内，`bash` 可以访问它的 80 和 443 端口。
+- 要运行脚本才显示正文的网页由沙盒里的 Chrome 打开。Chrome 自己的沙盒在容器里不能用，所以用 Landlock 限制它：只能读写自己的临时目录，只能连接公网上允许的 TCP 端口，读不到工作区。它能看到沙盒里有哪些进程，不能读取它们的内存和环境变量。每个网页使用一个新的浏览器，读完就关闭并删除数据。
 - ffmpeg、sharp 和 yt-dlp 在 `app` 容器里处理聊天里的文件和链接，不在沙盒里。它们和程序使用同一个用户，如果其中有漏洞被利用，主密钥和数据都可能泄露。`app` 容器去掉了所有 capability，并禁止提升权限。
 
 ## 密钥和数据保存在哪里
@@ -61,7 +62,7 @@ Please report vulnerabilities privately through the link above, not in a public 
 
 - 聊天内容会发给你配置的模型服务，搜索词会发给搜索服务。
 - 收到 B 站视频卡片时，程序会自动在 B 站搜索它的标题，以便找到对应的视频。角色关闭「B 站视频」后不会搜索。
-- X 链接通过 `api.fxtwitter.com` 读取，B 站内容由 yt-dlp 读取，Skill 从 GitHub 下载，模型价格从 `models.dev` 读取。
+- X 链接通过 `api.fxtwitter.com` 读取，抖音内容从它的分享页面和视频网页读取，B 站内容由 yt-dlp 读取，Skill 从 GitHub 下载，模型价格从 `models.dev` 读取。
 - 程序启动时和之后每天会向 GitHub 查询一次最新版本，请求里没有你的数据。
 - 角色打开网页时，会直接访问那个网站。程序会拒绝内网地址；你自己填写的服务地址不受这个限制，方便使用本地模型。
 

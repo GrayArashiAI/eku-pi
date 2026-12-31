@@ -20,6 +20,8 @@ import type { EntityRow } from '../db/entities.js';
 import { type EntityViewKey, MessageRepository } from '../db/messages.js';
 import { personaStickerPacks, stickers } from '../db/schema.js';
 import type { WakeupRepository } from '../db/wakeups.js';
+import type { DouyinChapterReader } from '../douyin/chapters.js';
+import type { DouyinPostReader } from '../douyin/posts.js';
 import type { MediaDescriptionService } from '../media/describe/service.js';
 import type { ForwardedMedia } from '../media/forwarded-media.js';
 import type { MediaFiles } from '../media/media-files.js';
@@ -33,6 +35,7 @@ import type { WebSearchClient } from '../providers/search/client.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import type { PersonaSkill, SkillLibrary } from '../skills/library.js';
 import { createBilibiliTools } from '../tools/bilibili.js';
+import { createDouyinPostTool } from '../tools/douyin-post.js';
 import { createFetchUrlTool } from '../tools/fetch-url.js';
 import { createGroupInfoTool, type GroupInfoOffer } from '../tools/group-info.js';
 import { createInspectMediaTool, type InspectTurnPort } from '../tools/inspect-media.js';
@@ -98,13 +101,17 @@ export interface SessionToolsOptions {
   /** Behind recall_memory and remember, which a persona with memory on gets. */
   memoryTools: MemoryToolsPort;
   /**
-   * Behind the tools that reach outside (web_search, fetch_url, x_post and the Bilibili tools)
-   * and schedule_wakeup.
+   * Behind the tools that reach outside (web_search, fetch_url, x_post, douyin_post and the
+   * Bilibili tools) and schedule_wakeup.
    */
   external: {
     search: WebSearchClient;
     pages: Pick<PageReader, 'read' | 'preview'>;
     xPosts: Pick<XPostReader, 'read'>;
+    douyin: {
+      posts: Pick<DouyinPostReader, 'read'>;
+      chapters: Pick<DouyinChapterReader, 'read'>;
+    };
     bilibili: Pick<BilibiliService, 'available' | 'hasLogin' | 'videoInfo' | 'search' | 'speech'>;
     audio: Pick<AudioTranscriber, 'available'>;
     wakeups: { service: WakeupService; repo: WakeupRepository };
@@ -230,7 +237,7 @@ export class SessionTools {
       return turn;
     };
 
-    const { search, pages, xPosts, bilibili, audio, wakeups } = this.opts.external;
+    const { search, pages, xPosts, douyin, bilibili, audio, wakeups } = this.opts.external;
     const { openedMedia, describer } = this.opts;
     const mediaIds = new MediaIdResolver({
       messages: new MessageRepository(this.opts.handle),
@@ -425,6 +432,7 @@ export class SessionTools {
             settings: this.opts.settings,
             bilibiliTools,
             xPostTool: capabilities.xPostEnabled,
+            douyinTool: capabilities.douyinEnabled,
             media: opensFromWeb ? { opener: openedMedia, entityId: entity.id } : null,
             time: toolTime,
           }),
@@ -436,6 +444,18 @@ export class SessionTools {
         defineTool(
           createXPostTool({
             reader: xPosts,
+            settings: this.opts.settings,
+            opensMedia: opensFromWeb,
+            time: toolTime,
+          }),
+        ),
+      );
+    }
+    if (capabilities.douyinEnabled) {
+      tools.push(
+        defineTool(
+          createDouyinPostTool({
+            ...douyin,
             settings: this.opts.settings,
             opensMedia: opensFromWeb,
             time: toolTime,

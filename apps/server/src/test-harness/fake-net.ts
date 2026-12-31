@@ -27,6 +27,12 @@ export function takeFakeNetStrays(): string[] {
   return strays.splice(0);
 }
 
+/** The sandbox without a browser. */
+export const NO_BROWSER = {
+  available: async () => false,
+  page: () => Promise.reject(stray('page in the browser')),
+};
+
 /** A fetch with nothing scripted: every call fails the test. */
 export const strayFetch: FetchLike = (input) =>
   Promise.reject(stray(`fetch: unexpected request ${input}`));

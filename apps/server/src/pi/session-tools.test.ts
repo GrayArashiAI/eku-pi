@@ -14,7 +14,7 @@ import { SafeFetcher } from '../net/safe-fetch.js';
 import type { RoleScope } from '../providers/role-steps.js';
 import type { SearchAnswer, WebSearchClient } from '../providers/search/client.js';
 import type { FakeLLMResponsePlan } from '../test-harness/fake-llm.js';
-import { FakeHopClient, FakeResolver } from '../test-harness/fake-net.js';
+import { FakeHopClient, FakeResolver, NO_BROWSER } from '../test-harness/fake-net.js';
 import { FakeProcessRunner } from '../test-harness/fake-process.js';
 import { seedMemoryEntries } from '../test-harness/memory-seed.js';
 import {
@@ -128,7 +128,13 @@ describe('web_search and fetch_url', () => {
     };
 
     const on = await prepared({}, true);
-    expect(on.tools.slice(-4)).toEqual(['web_search', 'fetch_url', 'x_post', 'schedule_wakeup']);
+    expect(on.tools.slice(-5)).toEqual([
+      'web_search',
+      'fetch_url',
+      'x_post',
+      'douyin_post',
+      'schedule_wakeup',
+    ]);
     expect(on.asked).toEqual([on.modelGroupId]);
     expect((await prepared({}, false)).tools).not.toContain('web_search');
     const off = await prepared({ webSearchEnabled: false }, true);
@@ -381,6 +387,8 @@ describe('web_search and fetch_url', () => {
             hop,
             clock,
           }),
+          browser: NO_BROWSER,
+          logger: silentLogger,
           settings,
           clock,
         }),
@@ -597,16 +605,17 @@ describe('Bilibili tools', () => {
     };
 
     const on = await turn({}, true);
-    expect(on.req?.toolNames.slice(-6)).toEqual([
+    expect(on.req?.toolNames.slice(-7)).toEqual([
       'fetch_url',
       'x_post',
+      'douyin_post',
       'bilibili_video',
       'bilibili_search',
       'bilibili_subtitles',
       'schedule_wakeup',
     ]);
     expect(descriptionOf(on.req, 'fetch_url')).toBe(
-      '打开一个网址：网页读出正文，图片和 MP4 视频给出 #编号和描述。只能打开公开的 http 和 https 网址；压缩包这类文件读不了。B 站视频用 bilibili_video。X 帖子用 x_post。正文很长时分段返回，用 offset 继续读。',
+      '打开一个网址：网页读出正文，图片和 MP4 视频给出 #编号和描述。只能打开公开的 http 和 https 网址；压缩包这类文件读不了。B 站视频用 bilibili_video。X 帖子用 x_post。抖音用 douyin_post。正文很长时分段返回，用 offset 继续读。',
     );
     expect(descriptionOf(on.req, 'bilibili_subtitles')).toBe(
       '读 B 站视频的字幕，问视频内容时用它，不要只看标题和简介就下结论。先给 UP 主上传的中文字幕，没有就给 B 站的 AI 字幕。没有字幕的视频读不了。很长时分段返回，用 offset 继续读。',
@@ -629,7 +638,7 @@ describe('Bilibili tools', () => {
       expect(off.req?.toolNames).not.toContain('bilibili_video');
       expect(off.req?.toolNames).not.toContain('bilibili_subtitles');
       expect(descriptionOf(off.req, 'fetch_url')).toBe(
-        '打开一个网址：网页读出正文，图片和 MP4 视频给出 #编号和描述。只能打开公开的 http 和 https 网址；压缩包这类文件读不了。X 帖子用 x_post。正文很长时分段返回，用 offset 继续读。',
+        '打开一个网址：网页读出正文，图片和 MP4 视频给出 #编号和描述。只能打开公开的 http 和 https 网址；压缩包这类文件读不了。X 帖子用 x_post。抖音用 douyin_post。正文很长时分段返回，用 offset 继续读。',
       );
     }
   });

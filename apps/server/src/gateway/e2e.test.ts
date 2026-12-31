@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Message } from '@earendil-works/pi-ai';
-import { createSandboxApp, createUnavailableRunner } from '@eku-pi/sandbox';
+import { createSandboxApp, createUnavailableRunner, type PageBrowser } from '@eku-pi/sandbox';
 import type { ModelGroupOptions } from '@eku-pi/shared';
 import { asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,7 @@ import {
   createFakeLLMProvider,
   type FakeLLMResponsePlan,
 } from '../test-harness/fake-llm.js';
+import { FakeHopClient, FakeResolver } from '../test-harness/fake-net.js';
 import { noiseImage } from '../test-harness/media-fixtures.js';
 import { seedMemoryEntries } from '../test-harness/memory-seed.js';
 import { MockPlatformAdapter } from '../test-harness/mock-adapter.js';
@@ -75,7 +76,7 @@ afterEach(async () => {
 
 /** The server as index.ts wires it, with the real sandbox daemon app minus isolation. */
 async function harness(
-  opts: Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'>,
+  opts: Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'> & { browser?: PageBrowser },
 ): Promise<ServerHarness> {
   const workspacesRoot = path.join(tmpDir, 'workspaces');
   fs.mkdirSync(workspacesRoot, { recursive: true });
@@ -84,6 +85,7 @@ async function harness(
     authToken: TEST_SANDBOX_TOKEN,
     runner: createUnavailableRunner('no isolation in tests'),
     maxReadBytes: 1_000_000,
+    ...(opts.browser && { browser: opts.browser }),
   });
   const h = await createServerHarness({
     dataDir: tmpDir,
@@ -1185,6 +1187,72 @@ describe('looking things up', () => {
       .from(usageLedger)
       .all();
     expect(ledger).toContainEqual({ role: 'web_search', providerId: tavilyId });
+  });
+
+  it('reads pages and Douyin videos with the browser of the sandbox', async () => {
+    const VIDEO = '7000000000000000001';
+    const html = (body: string) => ({
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+      body,
+    });
+    const shared = { aweme_id: VIDEO, desc: '猫', video: { duration: 60_000 } };
+    const loaderData = { 'video_(id)/page': { videoInfoRes: { item_list: [shared] } } };
+    const opened: string[] = [];
+    const fake = createFakeLLMProvider({
+      providerId: FAKE_PROVIDER,
+      modelId: 'm1',
+      script: [
+        { toolCalls: [{ name: 'fetch_url', arguments: { url: 'https://a.example/app' } }] },
+        { toolCalls: [{ name: 'douyin_post', arguments: { url: `douyin.com/video/${VIDEO}` } }] },
+        sendCall('看完了'),
+      ],
+    });
+    const h = await harness({
+      fakes: [fake.registration],
+      hostResolver: new FakeResolver({
+        'a.example': ['93.184.215.14'],
+        'www.iesdouyin.com': ['93.184.215.15'],
+      }),
+      hopClient: new FakeHopClient({
+        'https://a.example/app': html('<div id="app"></div>'),
+        [`https://www.iesdouyin.com/share/video/${VIDEO}/`]: html(
+          `<script>window._ROUTER_DATA = ${JSON.stringify({ loaderData })}</script>`,
+        ),
+      }),
+      browser: {
+        page: async ({ url }) => {
+          opened.push(url);
+          return { finalUrl: url, html: '<p>脚本写出的正文</p>', truncated: false };
+        },
+        reply: async ({ url }) => {
+          opened.push(url);
+          const detail = { aweme_id: VIDEO, chapter_abstract: '讲一只猫。' };
+          return { body: JSON.stringify({ aweme_detail: detail }) };
+        },
+      },
+    });
+    const bot = await seedBot(h);
+    const { accountId, adapter } = await seedMockAccount(h);
+    const entity = await h.json<{ id: string }>('/api/entities', 'POST', {
+      accountId,
+      chatType: 'dm',
+      platformTargetId: 'OPENID_DM',
+      ...bot,
+    });
+    adapter.injectDirectMessage({
+      platformUserId: 'OPENID_DM',
+      platformUsername: '甲',
+      text: '看看这两个',
+    });
+    await h.clock.advanceBy(3000);
+    await h.services.gateway.whenIdle(entity.body.id);
+
+    const [, second, third] = fake.capturedRequests;
+    if (!second || !third) throw new Error('no request after a tool');
+    expect(lastToolResult(second)).toContain('脚本写出的正文');
+    expect(lastToolResult(third)).toContain('章节要点：\n讲一只猫。');
+    expect(opened).toEqual(['https://a.example/app', `https://www.douyin.com/video/${VIDEO}`]);
   });
 
   it('runs a lookup turn at the step level when the persona sets no floor', async () => {

@@ -17,6 +17,8 @@ export interface SandboxConfig {
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   authToken: string;
   helperPath: string;
+  /** Chrome's headless shell. Without the file no page is opened. */
+  browserPath: string;
   minLandlockAbi: number;
   egressTcpPorts: number[];
   procAccess: 'none' | 'ro';
@@ -135,6 +137,22 @@ function readToken(env: NodeJS.ProcessEnv, readFile: (path: string) => string): 
   return parsed.data;
 }
 
+/** The most memory the container may take, or null without a limit. */
+export function readMemoryLimit(
+  readFile: (path: string) => string = (p) => fs.readFileSync(p, 'utf8'),
+): number | null {
+  // The first is that of cgroup v2, which says `max` without a limit; v1 says a number past any memory.
+  for (const file of ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes']) {
+    try {
+      const limit = Number(readFile(file).trim());
+      return Number.isSafeInteger(limit) ? limit : null;
+    } catch {
+      // Not this version.
+    }
+  }
+  return null;
+}
+
 export function loadSandboxConfig(
   env: NodeJS.ProcessEnv,
   readFile: (path: string) => string = (p) => fs.readFileSync(p, 'utf8'),
@@ -154,12 +172,14 @@ export function loadSandboxConfig(
     logLevel: enumVar(env, 'LOG_LEVEL', LOG_LEVELS, 'info'),
     authToken: readToken(env, readFile),
     helperPath,
+    browserPath: env.SANDBOX_BROWSER_PATH ?? '/opt/headless-shell/headless-shell',
     // ABI 1 denies every rename across directories, which breaks git.
     minLandlockAbi: intVar(env, 'SANDBOX_MIN_LANDLOCK_ABI', 2, 2, 1000),
     egressTcpPorts: parsePorts(env.SANDBOX_EGRESS_TCP_PORTS ?? '80,443', port),
     procAccess: enumVar(env, 'SANDBOX_BASH_PROC', ['none', 'ro'] as const, 'none'),
     maxConcurrentRuns: intVar(env, 'SANDBOX_MAX_CONCURRENT_RUNS', 4, 1, 1024),
-    nproc: intVar(env, 'SANDBOX_NPROC', 128, 1, 4_194_304),
+    // The browser alone takes about a hundred, since threads count too.
+    nproc: intVar(env, 'SANDBOX_NPROC', 320, 1, 4_194_304),
     fsizeBytes: intVar(env, 'SANDBOX_FSIZE_BYTES', 256_000_000, 1, Number.MAX_SAFE_INTEGER),
     workspaceQuotaBytes: intVar(
       env,

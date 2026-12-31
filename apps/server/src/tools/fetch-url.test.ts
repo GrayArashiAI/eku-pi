@@ -5,7 +5,13 @@ import { PageReader } from '../net/page-reader.js';
 import { SafeFetcher } from '../net/safe-fetch.js';
 import { AppSettingsService } from '../settings/app-settings.js';
 import { DEFAULT_SETTINGS, type RuntimeSettings } from '../settings/runtime-settings.js';
-import { FakeHopClient, type FakeHopRoute, FakeResolver } from '../test-harness/fake-net.js';
+import {
+  FakeHopClient,
+  type FakeHopRoute,
+  FakeResolver,
+  NO_BROWSER,
+} from '../test-harness/fake-net.js';
+import { silentLogger } from '../test-harness/session-world.js';
 import { ToolBudgetExhaustedError, type ToolTime } from '../util/tool-budget.js';
 import { VirtualClock } from '../util/virtual-clock.js';
 import { createFetchUrlTool } from './fetch-url.js';
@@ -57,6 +63,7 @@ function setup(
   opts: {
     bilibiliTools?: boolean;
     xPostTool?: boolean;
+    douyinTool?: boolean;
     /** Present where pictures and videos can be opened. */
     open?: OpenedMedia['open'];
     time?: ToolTime;
@@ -71,10 +78,17 @@ function setup(
   });
   const time = openTime();
   const tool = createFetchUrlTool({
-    reader: new PageReader({ fetcher, settings, clock }),
+    reader: new PageReader({
+      fetcher,
+      browser: NO_BROWSER,
+      settings,
+      clock,
+      logger: silentLogger,
+    }),
     settings,
     bilibiliTools: opts.bilibiliTools ?? false,
     xPostTool: opts.xPostTool ?? false,
+    douyinTool: opts.douyinTool ?? false,
     media: opts.open ? { opener: { open: opts.open }, entityId: 'ent_1' } : null,
     time: opts.time ?? time,
   });
@@ -209,6 +223,22 @@ describe('fetch_url', () => {
     expect(await read(post)).toEqual({ text: 'X 帖子用 x_post 看。', isError: true });
     expect(hop.urls).toEqual([]);
     expect((await read('https://a.example/t')).isError).toBe(false);
+  });
+
+  it('points links to Douyin to the tool that reads them, also after a redirect', async () => {
+    const video = 'https://www.douyin.com/video/7000000000000000001';
+    const { hop, read } = setup(
+      {
+        'https://a.example/t': { status: 302, headers: { location: video } },
+        [video]: { status: 200, headers: HTML, body: page('文字') },
+      },
+      { douyinTool: true, dns: { 'www.douyin.com': [PUBLIC] } },
+    );
+    const pointed = { text: '抖音用 douyin_post 看。', isError: true };
+    expect(await read(video)).toEqual(pointed);
+    expect(await read('https://v.douyin.com/iAbC_-12/')).toEqual(pointed);
+    expect(hop.urls).toEqual([]);
+    expect(await read('https://a.example/t')).toEqual(pointed);
   });
 
   it('never splits a surrogate pair at the end of a page', async () => {

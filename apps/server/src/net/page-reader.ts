@@ -1,11 +1,24 @@
+import { SANDBOX_MIN_TIMEOUT_MS } from '@eku-pi/shared';
+import type { Logger } from 'pino';
 import { isBilibiliHost } from '../bilibili/ids.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import type { RuntimeSettings } from '../settings/runtime-settings.js';
 import type { Clock } from '../util/clock.js';
 import { abortedByDeadline, stageTimeoutMs, type ToolTimeSlot } from '../util/tool-budget.js';
+import { BrowserError, type SandboxBrowser } from './browser.js';
 import type { PagePicture, PageShareInfo } from './html-text.js';
 import { PageExtractor } from './page-extractor.js';
-import { SafeFetchError, type SafeFetcher, type SafeFetchFailure } from './safe-fetch.js';
+import {
+  SafeFetchError,
+  type SafeFetcher,
+  type SafeFetchFailure,
+  type SafeFetchResult,
+} from './safe-fetch.js';
+
+/** A page with less text than this may show the rest only once its scripts have run. */
+const SHORT_PAGE_CHARS = 200;
+/** A page takes the browser three to fifteen seconds. */
+const BROWSER_MS = 25_000;
 
 export type ReadPageFailure = SafeFetchFailure | 'bilibili_host' | 'empty';
 
@@ -20,7 +33,11 @@ export interface ReadPage {
   share: PageShareInfo | null;
   /** Its cover first, then those of its text; absolute http or https URLs. */
   pictures: readonly PagePicture[];
+  /** It was opened in the browser too, so this is all there is. */
+  opened: boolean;
 }
+
+type PageSettings = RuntimeSettings['fetchUrl'];
 
 /** What a card about the page is made of. */
 export interface PagePreview extends PageShareInfo {
@@ -40,7 +57,7 @@ export type PagePreviewResult = { ok: true; preview: PagePreview } | ReadFailed;
  * The fetchUrl settings that shape a read page: which hosts and ports it may come from, how much
  * of it is read and how its text is taken. A page read under other values is not served.
  */
-function pageSettingsKey(s: RuntimeSettings['fetchUrl']): string {
+function pageSettingsKey(s: PageSettings): string {
   return JSON.stringify([
     s.maxBytes,
     s.maxRedirects,
@@ -71,7 +88,8 @@ function absolutePictures(pictures: readonly PagePicture[], base: string): PageP
 const sharedExtractor = new PageExtractor();
 
 /**
- * The fetch, extraction and cache behind fetch_url and the cards of shared pages. Bilibili pages
+ * The fetch, extraction and cache behind fetch_url and the cards of shared pages. A page that says
+ * next to nothing is opened in the browser of the sandbox, where there is one. Bilibili pages
  * are refused, on the first URL and on every redirect: they need the Bilibili tools, and the app
  * requests no Bilibili page itself.
  * Read pages stay in an in-memory LRU keyed by the requested URL, so the next offset of a page
@@ -79,8 +97,10 @@ const sharedExtractor = new PageExtractor();
  */
 export class PageReader {
   private readonly fetcher: SafeFetcher;
+  private readonly browser: Pick<SandboxBrowser, 'available' | 'page'>;
   private readonly settings: AppSettingsService;
   private readonly clock: Clock;
+  private readonly logger: Logger;
   private readonly extractor: PageExtractor;
   /** Insertion order is recency order: a hit moves its entry to the end. */
   private readonly cache = new Map<
@@ -90,25 +110,36 @@ export class PageReader {
 
   constructor(opts: {
     fetcher: SafeFetcher;
+    browser: Pick<SandboxBrowser, 'available' | 'page'>;
     settings: AppSettingsService;
     clock: Clock;
+    logger: Logger;
     extractor?: PageExtractor;
   }) {
     this.fetcher = opts.fetcher;
+    this.browser = opts.browser;
     this.settings = opts.settings;
     this.clock = opts.clock;
+    this.logger = opts.logger;
     this.extractor = opts.extractor ?? sharedExtractor;
   }
 
   /** The page's text; a page without any fails as 'empty'. */
   async read(url: string, time: ToolTimeSlot): Promise<ReadPageResult> {
-    const res = await this.load(url, time);
-    return res.ok && res.page.text === '' ? { ok: false, reason: 'empty' } : res;
+    const s = this.settings.get().fetchUrl;
+    const res = await this.load(url, s, time);
+    if (!res.ok) return res;
+    let { page } = res;
+    // Without share info it is not HTML, and has no scripts.
+    if (page.text.length < SHORT_PAGE_CHARS && page.share !== null && !page.opened) {
+      page = await this.openInBrowser(page, s, time);
+    }
+    return page.text === '' ? { ok: false, reason: 'empty' } : { ok: true, page };
   }
 
   /** What the page says for sharing it, a page without readable text included. */
   async preview(url: string, time: ToolTimeSlot): Promise<PagePreviewResult> {
-    const res = await this.load(url, time);
+    const res = await this.load(url, this.settings.get().fetchUrl, time);
     if (!res.ok) return res;
     const { finalUrl, title, share } = res.page;
     return {
@@ -127,10 +158,8 @@ export class PageReader {
    * The slot's signal aborting at its deadline is a timeout like the fetch's own; any other abort
    * (the turn was halted) rejects with the signal's reason. A page without text is not cached.
    */
-  private async load(url: string, time: ToolTimeSlot): Promise<ReadPageResult> {
-    const s = this.settings.get().fetchUrl;
-    const settingsKey = pageSettingsKey(s);
-    const cached = this.cached(url, settingsKey);
+  private async load(url: string, s: PageSettings, time: ToolTimeSlot): Promise<ReadPageResult> {
+    const cached = this.cached(url, pageSettingsKey(s));
     if (cached) return { ok: true, page: cached };
 
     const timeoutMs = stageTimeoutMs(s.timeoutSec * 1000, time.deadline, this.clock.now());
@@ -160,25 +189,7 @@ export class PageReader {
       });
       if (res.kind !== 'body')
         throw new Error('The page fetch followed every redirect yet got one back');
-      const limits = {
-        readabilityMinChars: s.readabilityMinChars,
-        readabilityMaxElements: s.readabilityMaxElements,
-        readabilityMaxDepth: s.readabilityMaxDepth,
-      };
-      const { page: extracted, share } = await this.extractor.extract(
-        { page: res, limits },
-        time.signal,
-      );
-      const cover = share?.image ? [{ url: share.image, alt: null }] : [];
-      page = {
-        requestedUrl: url,
-        finalUrl: res.finalUrl,
-        title: extracted.title,
-        text: extracted.text,
-        bytesTruncated: res.truncated,
-        share,
-        pictures: absolutePictures([...cover, ...extracted.pictures], res.finalUrl),
-      };
+      page = await this.extract(res, url, s, time.signal);
     } catch (err) {
       if (err instanceof SafeFetchError) {
         const reason = err.reason === 'blocked_host' && bilibili ? 'bilibili_host' : err.reason;
@@ -187,8 +198,70 @@ export class PageReader {
       if (abortedByDeadline(time.signal)) return { ok: false, reason: 'timeout' };
       throw err;
     }
-    if (page.text !== '') this.store(page, settingsKey, s.cacheSec, s.cacheEntries);
+    this.store(page, s);
     return { ok: true, page };
+  }
+
+  /** The page as its scripts show it, or as it was when the browser shows no more. */
+  private async openInBrowser(
+    page: ReadPage,
+    s: PageSettings,
+    time: ToolTimeSlot,
+  ): Promise<ReadPage> {
+    const timeoutMs = stageTimeoutMs(BROWSER_MS, time.deadline, this.clock.now());
+    if (timeoutMs < SANDBOX_MIN_TIMEOUT_MS || !(await this.browser.available())) return page;
+    const url = page.requestedUrl;
+    try {
+      const res = await this.browser.page({ url, timeoutMs, maxBytes: s.maxBytes }, time.signal);
+      const shown = await this.extract(
+        {
+          kind: 'body',
+          finalUrl: res.finalUrl,
+          status: 200,
+          contentType: 'text/html',
+          charset: 'utf-8',
+          body: Buffer.from(res.html),
+          truncated: res.truncated,
+        },
+        url,
+        s,
+        time.signal,
+      );
+      const refused = isBilibiliHost(new URL(res.finalUrl).hostname);
+      const better = !refused && shown.text.length > page.text.length ? shown : page;
+      const opened = { ...better, opened: true };
+      this.store(opened, s);
+      return opened;
+    } catch (err) {
+      if (err instanceof BrowserError || err instanceof SafeFetchError) {
+        this.logger.warn({ error: err.message }, 'The browser could not read a page');
+        return page;
+      }
+      if (abortedByDeadline(time.signal)) return page;
+      throw err;
+    }
+  }
+
+  private async extract(
+    res: Extract<SafeFetchResult, { kind: 'body' }>,
+    requestedUrl: string,
+    s: PageSettings,
+    signal: AbortSignal,
+  ): Promise<ReadPage> {
+    const { readabilityMinChars, readabilityMaxElements, readabilityMaxDepth } = s;
+    const limits = { readabilityMinChars, readabilityMaxElements, readabilityMaxDepth };
+    const { page, share } = await this.extractor.extract({ page: res, limits }, signal);
+    const cover = share?.image ? [{ url: share.image, alt: null }] : [];
+    return {
+      requestedUrl,
+      finalUrl: res.finalUrl,
+      title: page.title,
+      text: page.text,
+      bytesTruncated: res.truncated,
+      share,
+      pictures: absolutePictures([...cover, ...page.pictures], res.finalUrl),
+      opened: false,
+    };
   }
 
   private cached(url: string, settingsKey: string): ReadPage | null {
@@ -200,12 +273,14 @@ export class PageReader {
     return entry.page;
   }
 
-  private store(page: ReadPage, settingsKey: string, cacheSec: number, cacheEntries: number): void {
+  private store(page: ReadPage, s: PageSettings): void {
+    if (page.text === '') return;
+    const { cacheSec, cacheEntries } = s;
     this.cache.delete(page.requestedUrl);
     this.cache.set(page.requestedUrl, {
       page,
       expiresAt: this.clock.now() + cacheSec * 1000,
-      settingsKey,
+      settingsKey: pageSettingsKey(s),
     });
     for (const key of this.cache.keys()) {
       if (this.cache.size <= cacheEntries) break;

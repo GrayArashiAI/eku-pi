@@ -16,6 +16,7 @@ export const ABILITY_LABELS = {
   fetchUrlEnabled: '打开网页',
   bilibiliEnabled: 'B 站视频',
   xPostEnabled: 'X 推文',
+  douyinEnabled: '抖音',
   wakeupEnabled: '定时唤醒',
 } as const satisfies Partial<Record<keyof Capabilities, string>>;
 
@@ -35,6 +36,7 @@ const CARD_TOOLS = [
   'fetchUrlEnabled',
   'bilibiliEnabled',
   'xPostEnabled',
+  'douyinEnabled',
   'groupInfoEnabled',
   'wakeupEnabled',
   'memoryEnabled',

@@ -442,6 +442,8 @@ export function startManager(world: World, options: ManagerOptions = {}, scripts
           options.health ?? {
             reachable: true,
             version: null,
+            browser: false,
+            memoryLimitBytes: null,
             checkedAt: clock.now(),
             isolation: {
               available: true,
@@ -489,6 +491,10 @@ export function startManager(world: World, options: ManagerOptions = {}, scripts
         preview: () => Promise.reject(new Error('No page scripted')),
       },
       xPosts: { read: () => Promise.reject(new Error('No X post scripted')) },
+      douyin: {
+        posts: { read: () => Promise.reject(new Error('No Douyin post scripted')) },
+        chapters: { read: () => Promise.reject(new Error('No Douyin chapters scripted')) },
+      },
       bilibili: options.bilibili?.({ settings, clock, handle }) ?? {
         available: () => false,
         hasLogin: () => false,

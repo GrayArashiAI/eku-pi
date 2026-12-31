@@ -41,6 +41,15 @@ export const SCRIPT_PROGRAM: readonly string[] = [
   `/dev/fd/${SCRIPT_FD}`,
 ];
 
+interface ConfinementRules {
+  rox: readonly string[];
+  ro: readonly string[];
+  rw: readonly string[];
+  rwx?: readonly string[];
+  shrink?: readonly string[];
+  egressTcpPorts: readonly number[];
+}
+
 interface SystemRules {
   rox: string[];
   ro: string[];
@@ -76,6 +85,23 @@ function pathList(paths: readonly string[]): string {
   return paths.join('\n');
 }
 
+/** The rules as the helper reads them from its environment. */
+function rulesEnv(rules: ConfinementRules): Record<string, string> {
+  for (const port of rules.egressTcpPorts) {
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw new Error(`invalid egress TCP port: ${port}`);
+    }
+  }
+  return {
+    LANDLOCK_EXEC_ROX: pathList(rules.rox),
+    LANDLOCK_EXEC_RO: pathList(rules.ro),
+    LANDLOCK_EXEC_RW: pathList(rules.rw),
+    LANDLOCK_EXEC_RWX: pathList(rules.rwx ?? []),
+    LANDLOCK_EXEC_SHRINK: pathList(rules.shrink ?? []),
+    LANDLOCK_EXEC_CONNECT_TCP: rules.egressTcpPorts.join(','),
+  };
+}
+
 /**
  * Builds the helper invocation for one run. Paths and ports go into the environment, which the
  * helper removes before exec; argv would show them in /proc/<pid>/cmdline. The returned env is
@@ -108,23 +134,13 @@ export function buildConfinement(input: {
     rwx.push(input.workspaceReal);
     rw.push(input.runTmpDir);
   }
-  for (const port of input.egressTcpPorts) {
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-      throw new Error(`invalid egress TCP port: ${port}`);
-    }
-  }
   const env: Record<string, string> = {
     PATH: RUN_PATH,
     HOME: input.workspaceReal,
     TMPDIR: input.runTmpDir,
     LANG: 'C.UTF-8',
     LC_ALL: 'C.UTF-8',
-    LANDLOCK_EXEC_ROX: pathList(system.rox),
-    LANDLOCK_EXEC_RO: pathList(ro),
-    LANDLOCK_EXEC_RW: pathList(rw),
-    LANDLOCK_EXEC_RWX: pathList(rwx),
-    LANDLOCK_EXEC_SHRINK: pathList(shrink),
-    LANDLOCK_EXEC_CONNECT_TCP: input.egressTcpPorts.join(','),
+    ...rulesEnv({ rox: system.rox, ro, rw, rwx, shrink, egressTcpPorts: input.egressTcpPorts }),
   };
   const args = [
     '--min-abi',
@@ -140,6 +156,47 @@ export function buildConfinement(input: {
     String(RUN_OOM_SCORE_ADJ),
   ];
   return { env, args };
+}
+
+/**
+ * The same for the browser. It has a directory of its own in place of a workspace, and it reads
+ * /proc, without which Chrome does not start: Landlock still keeps it from the memory and the
+ * environment of every process outside its own run.
+ */
+export function buildBrowserConfinement(input: {
+  programDir: string;
+  dataDir: string;
+  egressTcpPorts: readonly number[];
+  limits: RunLimits;
+  minAbi: number;
+}): { env: Record<string, string>; args: string[] } {
+  const system = getSystemRules();
+  return {
+    env: {
+      PATH: RUN_PATH,
+      HOME: input.dataDir,
+      TMPDIR: input.dataDir,
+      LANG: 'C.UTF-8',
+      ...rulesEnv({
+        rox: [...system.rox, input.programDir],
+        ro: [...system.ro, '/proc'],
+        rw: [...system.rw, input.dataDir],
+        egressTcpPorts: input.egressTcpPorts,
+      }),
+    },
+    args: [
+      '--min-abi',
+      String(input.minAbi),
+      '--scope',
+      '--supervise',
+      '--nproc',
+      String(input.limits.nproc),
+      '--fsize',
+      String(input.limits.fsizeBytes),
+      '--oom-adj',
+      String(RUN_OOM_SCORE_ADJ),
+    ],
+  };
 }
 
 export interface ProbeConfig {

@@ -65,7 +65,8 @@ services:
     init: true
     read_only: true
     tmpfs:
-      - /tmp:size=64m,mode=1777
+      # The browser keeps its data here while it opens a page.
+      - /tmp:size=256m,mode=1777
       # The entrypoint copies the token here for uid 10001; the secret mount keeps the host owner.
       - /run/eku:size=1m,mode=0700
     security_opt:
@@ -82,7 +83,8 @@ services:
       - SETGID
       - SETPCAP
       - NET_ADMIN
-    mem_limit: 512m
+    # The browser takes up to about 400 MB while it opens a page.
+    mem_limit: 1g
     pids_limit: 512
     # 0 means no limit, for kernels without CFS quota, where Docker refuses any other value.
     cpus: "${SANDBOX_CPUS:-1.0}"
@@ -97,7 +99,8 @@ services:
       SANDBOX_PORT: "4100"
       SANDBOX_HOST: "0.0.0.0"
       WORKSPACES_DIR: /workspaces
-      # TCP ports bash may connect to on public addresses; empty allows none (at most 15).
+      # TCP ports bash and the browser may connect to on public addresses; empty allows none (at
+      # most 15).
       SANDBOX_EGRESS_TCP_PORTS: "${SANDBOX_EGRESS_TCP_PORTS-80,443}"
     secrets:
       - sandbox_token

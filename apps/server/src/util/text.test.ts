@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCount, oneLine } from './text.js';
+import { formatCount, formatDuration, oneLine } from './text.js';
 
 describe('oneLine', () => {
   it('collapses whitespace and line breaks and trims the ends', () => {
@@ -15,6 +15,18 @@ describe('formatCount', () => {
       '1万',
       '1.2万',
       '123.5万',
+    ]);
+  });
+});
+
+describe('formatDuration', () => {
+  it('shows hours only when there are any', () => {
+    expect([0, 46, 524, 3600, 3725].map(formatDuration)).toEqual([
+      '0:00',
+      '0:46',
+      '8:44',
+      '1:00:00',
+      '1:02:05',
     ]);
   });
 });

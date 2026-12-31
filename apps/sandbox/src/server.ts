@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import {
+  SANDBOX_BROWSER_HEADER,
+  SANDBOX_MEMORY_HEADER,
   SANDBOX_VERSION_HEADER,
   type SandboxErrorResponse,
   sandboxAccessRequestSchema,
@@ -7,12 +9,15 @@ import {
   sandboxHealthResponseSchema,
   sandboxListRequestSchema,
   sandboxMkdirRequestSchema,
+  sandboxPageReplyRequestSchema,
+  sandboxPageRequestSchema,
   sandboxReadRequestSchema,
   sandboxRemoveRequestSchema,
   sandboxWriteRequestSchema,
 } from '@eku-pi/shared';
 import { type Context, Hono } from 'hono';
 import { ZodError, type z } from 'zod';
+import { BrowserError, type PageBrowser } from './browser.js';
 import { EntityLock } from './entity-lock.js';
 import {
   ensureEntityWorkspace,
@@ -32,6 +37,12 @@ import { VERSION } from './version.js';
 
 // Re-exported so the package entry (dist/server.js, and the vitest alias to this file) gives
 // index.ts, tests and the server everything they need.
+export {
+  BrowserError,
+  ChromeBrowser,
+  type ChromeBrowserOptions,
+  type PageBrowser,
+} from './browser.js';
 export { EntityLock } from './entity-lock.js';
 export { type WorkspaceLimits, type WorkspaceMeasure, WorkspaceUsage } from './fs-ops.js';
 export {
@@ -58,6 +69,10 @@ export interface SandboxAppOptions {
   maxReadBytes: number;
   /** Write and mkdir that would add data are refused over quota when set; index.ts always sets it. */
   workspaceUsage?: WorkspaceUsage;
+  /** Absent where no page can be opened. */
+  browser?: PageBrowser;
+  /** Null without a limit. */
+  memoryLimitBytes?: number | null;
 }
 
 class BadRequestError extends Error {}
@@ -94,6 +109,8 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
   app.get('/health', (c) =>
     c.json(sandboxHealthResponseSchema.parse({ ok: true, isolation: opts.runner.isolation }), 200, {
       [SANDBOX_VERSION_HEADER]: VERSION,
+      ...(opts.browser && { [SANDBOX_BROWSER_HEADER]: 'ready' }),
+      ...(opts.memoryLimitBytes && { [SANDBOX_MEMORY_HEADER]: String(opts.memoryLimitBytes) }),
     }),
   );
 
@@ -113,6 +130,7 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
       if (err.reason !== null) unavailable.reason = err.reason;
       return c.json(unavailable, 503);
     }
+    if (err instanceof BrowserError) return c.json(body(err.message), 502);
     if (err instanceof SandboxSecurityError) return c.json(body(err.message), 403);
     if (err instanceof SandboxRequestError) return c.json(body(err.message), err.statusCode);
     if (err instanceof ZodError) {
@@ -205,6 +223,21 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
       );
     });
     return c.json(result);
+  });
+
+  const browser = (): PageBrowser => {
+    if (!opts.browser) throw new BrowserError('the sandbox has no browser');
+    return opts.browser;
+  };
+
+  app.post('/rpc/page', async (c) => {
+    const req = await parseBody(c, sandboxPageRequestSchema);
+    return c.json(await browser().page(req, c.req.raw.signal));
+  });
+
+  app.post('/rpc/page-reply', async (c) => {
+    const req = await parseBody(c, sandboxPageReplyRequestSchema);
+    return c.json(await browser().reply(req, c.req.raw.signal));
   });
 
   return app;

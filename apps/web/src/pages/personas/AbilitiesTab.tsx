@@ -48,6 +48,10 @@ const ONLINE: readonly Ability[] = [
     help: '搜索视频，看视频的信息和字幕，也会认出群里分享的 B 站小程序卡片。',
   },
   { key: 'xPostEnabled', help: '看单条推文的内容。通过 FxTwitter 的公开接口读取，不需要登录。' },
+  {
+    key: 'douyinEnabled',
+    help: '看视频和图文的文案、作者和点赞数，部分视频还能看到抖音整理的章节要点。',
+  },
 ];
 
 const TIMING: readonly Ability[] = [

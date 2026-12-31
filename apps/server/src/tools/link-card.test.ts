@@ -4,7 +4,13 @@ import { type DatabaseHandle, openDatabase } from '../db/database.js';
 import { PageReader } from '../net/page-reader.js';
 import { SafeFetcher } from '../net/safe-fetch.js';
 import { AppSettingsService } from '../settings/app-settings.js';
-import { FakeHopClient, type FakeHopRoute, FakeResolver } from '../test-harness/fake-net.js';
+import {
+  FakeHopClient,
+  type FakeHopRoute,
+  FakeResolver,
+  NO_BROWSER,
+} from '../test-harness/fake-net.js';
+import { silentLogger } from '../test-harness/session-world.js';
 import { ToolBudgetExhaustedError, type ToolTime } from '../util/tool-budget.js';
 import { VirtualClock } from '../util/virtual-clock.js';
 import { type CardSources, LinkCards } from './link-card.js';
@@ -72,7 +78,13 @@ function setup(
         return o.video;
       },
     },
-    pages: new PageReader({ fetcher, settings, clock }),
+    pages: new PageReader({
+      fetcher,
+      browser: NO_BROWSER,
+      settings,
+      clock,
+      logger: silentLogger,
+    }),
     time,
     clock,
   });

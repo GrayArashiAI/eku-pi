@@ -108,5 +108,12 @@ jobs:
         run: |
           docker compose exec -T sandbox curl -fsS http://127.0.0.1:4100/health | tee health.json
           jq -e '.isolation.available' health.json
+      - name: The sandbox can open a web page
+        run: |
+          docker compose exec -T sandbox curl -fsS http://127.0.0.1:4100/rpc/page \
+            -H "Authorization: Bearer $(sudo cat docker/secrets/sandbox_token)" \
+            -H 'Content-Type: application/json' \
+            -d '{"url":"https://example.com/","timeoutMs":30000,"maxBytes":100000}' | tee page.json
+          jq -e '.html | contains("Example Domain")' page.json
       - if: failure()
         run: docker compose logs --no-color

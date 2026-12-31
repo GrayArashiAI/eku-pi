@@ -1,8 +1,10 @@
+import fs from 'node:fs';
 import { serve } from '@hono/node-server';
 import pino from 'pino';
-import { loadSandboxConfig, type SandboxConfig } from './config.js';
+import { loadSandboxConfig, readMemoryLimit, type SandboxConfig } from './config.js';
 import {
   type BashRunner,
+  ChromeBrowser,
   clearRunTmpRoot,
   createSandboxApp,
   createUnavailableRunner,
@@ -77,12 +79,27 @@ if (isolation.available) {
   runner = createUnavailableRunner(isolation.reason ?? 'the isolation probe failed');
 }
 
+// Every page worth opening is on this port.
+const opensPages =
+  isolation.available && config.egressTcpPorts.includes(443) && fs.existsSync(config.browserPath);
+logger.info({ opensPages }, 'browser');
+
 const app = createSandboxApp({
   workspacesRoot: config.workspacesRoot,
   authToken: config.authToken,
   runner,
   maxReadBytes: config.maxReadBytes,
   workspaceUsage,
+  memoryLimitBytes: readMemoryLimit(),
+  ...(opensPages && {
+    browser: new ChromeBrowser({
+      programPath: config.browserPath,
+      helperPath: config.helperPath,
+      minAbi: config.minLandlockAbi,
+      egressTcpPorts: config.egressTcpPorts,
+      limits,
+    }),
+  }),
 });
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {

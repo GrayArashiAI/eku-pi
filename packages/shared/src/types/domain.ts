@@ -54,6 +54,8 @@ export interface PersonaCapabilities {
   bilibiliEnabled: boolean;
   /** x_post: reads a post on X. */
   xPostEnabled: boolean;
+  /** douyin_post: reads a video or picture post on Douyin. */
+  douyinEnabled: boolean;
   /** group_info: the group's profile, its announcements and its members' avatars. */
   groupInfoEnabled: boolean;
   wakeupEnabled: boolean;
@@ -271,6 +273,7 @@ export const DEFAULT_PERSONA_CAPABILITIES: PersonaCapabilities = {
   fetchUrlEnabled: true,
   bilibiliEnabled: true,
   xPostEnabled: true,
+  douyinEnabled: true,
   groupInfoEnabled: true,
   wakeupEnabled: true,
   memoryEnabled: true,

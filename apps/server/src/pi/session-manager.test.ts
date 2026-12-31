@@ -121,6 +121,7 @@ describe('turns and the static prompt', () => {
     expect(withFs.requests('prvA')[0]?.systemSections).not.toHaveProperty('skills');
     expect(withFs.requests('prvA')[0]?.toolNames.sort()).toEqual(
       [
+        'douyin_post',
         'edit',
         'fetch_url',
         'group_info',
@@ -146,6 +147,7 @@ describe('turns and the static prompt', () => {
           fetchUrlEnabled: false,
           wakeupEnabled: false,
           xPostEnabled: false,
+          douyinEnabled: false,
           groupInfoEnabled: false,
           allowUnsend: false,
         },
@@ -415,6 +417,8 @@ describe('turns and the static prompt', () => {
       health: {
         reachable: true,
         version: null,
+        browser: false,
+        memoryLimitBytes: null,
         checkedAt: 0,
         isolation: {
           available: false,
@@ -969,6 +973,7 @@ describe('stored session with a changed prompt', () => {
         'remember',
         'fetch_url',
         'x_post',
+        'douyin_post',
         'schedule_wakeup',
       ]),
       webSearch: null,

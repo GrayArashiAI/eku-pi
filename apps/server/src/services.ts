@@ -19,6 +19,8 @@ import type { DatabaseHandle } from './db/database.js';
 import { sweepRawInbox } from './db/raw-inbox.js';
 import { accounts } from './db/schema.js';
 import { UrlCacheRepository } from './db/url-cache.js';
+import { DouyinChapterReader } from './douyin/chapters.js';
+import { DouyinPostReader } from './douyin/posts.js';
 import { Gateway } from './gateway/gateway.js';
 import { JudgmentEngine } from './judgment/engine.js';
 import { JudgmentInputBuilder } from './judgment/input.js';
@@ -45,6 +47,7 @@ import { FfmpegVideoTool, type VideoTool } from './media/video-tool.js';
 import { visualMatchConfig } from './media/visual-match.js';
 import { MemoryService } from './memory/service.js';
 import { MessageViewBuilder } from './messages/message-view.js';
+import { SandboxBrowser } from './net/browser.js';
 import { NodeHopClient } from './net/node-hop.js';
 import { PageReader } from './net/page-reader.js';
 import {
@@ -53,6 +56,7 @@ import {
   type HostResolver,
   SafeFetcher,
 } from './net/safe-fetch.js';
+import { SandboxMemoryNotice } from './ops/sandbox-memory.js';
 import { ChatCompactionHandler } from './pi/compaction.js';
 import { invalidateProvider } from './pi/invalidate-provider.js';
 import { OneShotLlm } from './pi/one-shot.js';
@@ -170,6 +174,7 @@ export interface CoreServices {
   decisionClient: DecisionClient;
   judgment: JudgmentEngine;
   sandboxHealth: SandboxHealthMonitor;
+  sandboxMemory: SandboxMemoryNotice;
   openWorkspace: WorkspaceFilesFactory;
   memory: MemoryService;
   sessionManager: EntitySessionManager;
@@ -501,7 +506,13 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     hop: opts.hopClient ?? new NodeHopClient(),
     clock,
   });
-  const pages = new PageReader({ fetcher, settings, clock });
+  const browser = new SandboxBrowser({
+    baseUrl: config.sandboxUrl,
+    authToken: config.sandboxToken,
+    health: sandboxHealth,
+    ...(opts.sandboxFetch ? { fetchImpl: opts.sandboxFetch } : {}),
+  });
+  const pages = new PageReader({ fetcher, browser, settings, clock, logger });
   openedMedia = new OpenedMedia({
     handle,
     fetcher,
@@ -561,6 +572,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     clock,
     logger,
   });
+  const sandboxMemory = new SandboxMemoryNotice({ health: sandboxHealth, alerts, clock });
   const updateInstaller = config.updaterToken
     ? new UpdateInstaller({
         token: config.updaterToken,
@@ -595,6 +607,10 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
       search,
       pages,
       xPosts: new XPostReader({ fetcher, settings, clock }),
+      douyin: {
+        posts: new DouyinPostReader({ fetcher, settings, clock }),
+        chapters: new DouyinChapterReader({ browser, clock, logger }),
+      },
       bilibili,
       audio,
       wakeups: { service: wakeups, repo: wakeups.repo },
@@ -740,6 +756,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     sweepTimer?.cancel();
     sweepTimer = null;
     updates.stop();
+    sandboxMemory.stop();
     wakeups.stop();
     await memory.stop();
     await gw.stop();
@@ -839,6 +856,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     decisionClient,
     judgment,
     sandboxHealth,
+    sandboxMemory,
     openWorkspace: sandboxClientFactory,
     memory,
     sessionManager,

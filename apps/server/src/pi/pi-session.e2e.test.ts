@@ -304,6 +304,10 @@ function setupWorld(script: FakeLLMResponsePlan[]) {
         preview: () => Promise.reject(new Error('No pages in this test')),
       },
       xPosts: { read: () => Promise.reject(new Error('No X posts in this test')) },
+      douyin: {
+        posts: { read: () => Promise.reject(new Error('No Douyin posts in this test')) },
+        chapters: { read: () => Promise.reject(new Error('No Douyin chapters in this test')) },
+      },
       bilibili: {
         available: () => false,
         hasLogin: () => false,

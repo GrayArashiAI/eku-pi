@@ -326,6 +326,7 @@ const personaCapabilityFields = {
   fetchUrlEnabled: z.boolean(),
   bilibiliEnabled: z.boolean(),
   xPostEnabled: z.boolean(),
+  douyinEnabled: z.boolean(),
   groupInfoEnabled: z.boolean(),
   wakeupEnabled: z.boolean(),
   memoryEnabled: z.boolean(),

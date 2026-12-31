@@ -1,12 +1,20 @@
+import type { SandboxPageRequest, SandboxPageResponse } from '@eku-pi/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type DatabaseHandle, openDatabase } from '../db/database.js';
 import { AppSettingsService } from '../settings/app-settings.js';
 import { DEFAULT_SETTINGS, type RuntimeSettings } from '../settings/runtime-settings.js';
-import { FakeHopClient, type FakeHopRoute, FakeResolver } from '../test-harness/fake-net.js';
+import {
+  FakeHopClient,
+  type FakeHopRoute,
+  FakeResolver,
+  NO_BROWSER,
+} from '../test-harness/fake-net.js';
+import { silentLogger } from '../test-harness/session-world.js';
 import { ToolDeadlineError, type ToolTimeSlot } from '../util/tool-budget.js';
 import { VirtualClock } from '../util/virtual-clock.js';
+import { BrowserError } from './browser.js';
 import { PageExtractor } from './page-extractor.js';
-import { PageReader } from './page-reader.js';
+import { PageReader, type ReadPageResult } from './page-reader.js';
 import { SafeFetcher } from './safe-fetch.js';
 
 const PUBLIC = '93.184.215.14';
@@ -42,7 +50,14 @@ function reader(routes: Record<string, FakeHopRoute>, extractor?: PageExtractor)
     hop,
     clock,
   });
-  return { hop, pages: new PageReader({ fetcher, settings, clock, extractor }) };
+  const o = { fetcher, settings, clock, extractor, logger: silentLogger };
+  return {
+    hop,
+    pages: new PageReader({ ...o, browser: NO_BROWSER }),
+    /** The same with a browser. */
+    withBrowser: (page: (req: SandboxPageRequest) => Promise<SandboxPageResponse>) =>
+      new PageReader({ ...o, browser: { available: async () => true, page } }),
+  };
 }
 
 /** A slot whose budget runs `ms` from now. */
@@ -91,6 +106,7 @@ describe('PageReader', () => {
         bytesTruncated: false,
         share: { title: null, description: null, siteName: null, image: null },
         pictures: [],
+        opened: false,
       },
     });
     expect(hop.exchanges[0]?.request.headers['user-agent']).toBe(
@@ -222,6 +238,117 @@ describe('PageReader', () => {
       detail: { contentType: 'application/zip' },
     });
     expect(hop.urls).toHaveLength(4);
+  });
+
+  describe('with a browser', () => {
+    const ONE = 'https://a.example/1';
+    const long = '正文'.repeat(100);
+    const route = (body: string, type = HTML) => ({ status: 200, headers: type, body });
+    const textOf = (res: ReadPageResult) => (res.ok ? res.page.text : res.reason);
+
+    it('opens a page there when it says next to nothing, once', async () => {
+      const asked: SandboxPageRequest[] = [];
+      const { hop, withBrowser } = reader({ [ONE]: route(page('加载中')) });
+      const pages = withBrowser(async (req) => {
+        asked.push(req);
+        const html = `<title>真的标题</title><p>${long}</p><img src="/2.jpg" alt="图">`;
+        return { finalUrl: 'https://a.example/end', html, truncated: true };
+      });
+      const res = await pages.read(ONE, slot());
+      expect(res).toEqual({
+        ok: true,
+        page: {
+          requestedUrl: ONE,
+          finalUrl: 'https://a.example/end',
+          title: '真的标题',
+          text: long,
+          bytesTruncated: true,
+          share: { title: null, description: null, siteName: null, image: null },
+          pictures: [{ url: 'https://a.example/2.jpg', alt: '图' }],
+          opened: true,
+        },
+      });
+      const { maxBytes } = DEFAULT_SETTINGS.fetchUrl;
+      expect(asked).toEqual([{ url: ONE, timeoutMs: 25_000, maxBytes }]);
+      expect(await pages.read(ONE, slot())).toEqual(res);
+      expect(asked).toHaveLength(1);
+      expect(hop.urls).toHaveLength(1);
+    });
+
+    it('keeps the page as it was when the browser shows no more', async () => {
+      const shown = {
+        less: { finalUrl: ONE, html: '<p>空</p>', truncated: false },
+        bilibili: {
+          finalUrl: 'https://www.bilibili.com/',
+          html: `<p>${long}</p>`,
+          truncated: false,
+        },
+      };
+      for (const answer of Object.values(shown)) {
+        let asked = 0;
+        const { withBrowser } = reader({ [ONE]: route(page('就这些')) });
+        const pages = withBrowser(async () => {
+          asked += 1;
+          return answer;
+        });
+        for (let i = 0; i < 2; i++) {
+          expect(await pages.read(ONE, slot())).toMatchObject({
+            page: { text: '就这些', finalUrl: ONE },
+          });
+        }
+        expect(asked).toBe(1);
+      }
+    });
+
+    it('gives the page as it was when the browser fails, and asks it again next time', async () => {
+      let asked = 0;
+      const { withBrowser } = reader({
+        [ONE]: route(page('就这些')),
+        'https://a.example/': route(''),
+      });
+      const pages = withBrowser(async () => {
+        asked += 1;
+        throw new BrowserError('the page answered 403');
+      });
+      expect(textOf(await pages.read(ONE, slot()))).toBe('就这些');
+      expect(textOf(await pages.read(ONE, slot()))).toBe('就这些');
+      expect(asked).toBe(2);
+      expect(textOf(await pages.read('https://a.example/', slot()))).toBe('empty');
+    });
+
+    it('leaves alone what a browser does not help with', async () => {
+      const { withBrowser } = reader({
+        'https://a.example/long': route(page(long)),
+        'https://a.example/text': route('短', { 'content-type': 'text/plain' }),
+        'https://a.example/gone': { status: 403, headers: HTML, body: '不行' },
+      });
+      const pages = withBrowser(() => Promise.reject(new Error('asked')));
+      expect(textOf(await pages.read('https://a.example/long', slot()))).toBe(long);
+      expect(textOf(await pages.read('https://a.example/text', slot()))).toBe('短');
+      expect(textOf(await pages.read('https://a.example/gone', slot()))).toBe('http_status');
+      // A card is made of what the page says about itself.
+      const { withBrowser: other } = reader({ [ONE]: route(page('短')) });
+      const cards = other(() => Promise.reject(new Error('asked')));
+      expect(await cards.preview(ONE, slot())).toMatchObject({ ok: true });
+    });
+
+    it('stays within the time of the turn', async () => {
+      const asked: number[] = [];
+      const { withBrowser } = reader({ [ONE]: route(page('短')) });
+      const caller = new AbortController();
+      const pages = withBrowser(async ({ timeoutMs }) => {
+        asked.push(timeoutMs);
+        caller.signal.throwIfAborted();
+        throw new BrowserError('nothing');
+      });
+      await pages.read(ONE, slot(4_000));
+      expect(textOf(await pages.read(ONE, slot(400)))).toBe('短');
+      expect(asked).toEqual([4_000]);
+      caller.abort(new ToolDeadlineError('late'));
+      expect(textOf(await pages.read(ONE, slot(4_000, caller.signal)))).toBe('短');
+      const halted = withBrowser(() => Promise.reject(new Error('halted')));
+      await expect(halted.read(ONE, slot())).rejects.toThrow('halted');
+    });
   });
 
   it('marks a page cut at maxBytes', async () => {
