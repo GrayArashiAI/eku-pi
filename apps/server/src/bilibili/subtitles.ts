@@ -60,7 +60,6 @@ export function pickSubtitle(subtitles: SubtitleMap): SubtitleTrack | null {
 }
 
 const CUE_NUMBER = /^\d+$/;
-const TIME_LINE = /-->/;
 
 /**
  * The spoken text of an SRT file: cue numbers, time lines and blank lines dropped, one cue per
@@ -76,7 +75,7 @@ export function srtToText(srt: string): string {
       .filter((l) => l !== '');
     if (lines.length > 0 && CUE_NUMBER.test(lines[0] ?? '')) lines.shift();
     const text = lines
-      .filter((l) => !TIME_LINE.test(l))
+      .filter((l) => !l.includes('-->'))
       .join(' ')
       .trim();
     if (text === '' || text === cues[cues.length - 1]) continue;

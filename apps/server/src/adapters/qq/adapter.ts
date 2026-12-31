@@ -67,6 +67,14 @@ const receiveScopeEventSchema = z.looseObject({
 });
 const groupJoinedEventSchema = z.looseObject({ group_openid: z.string().min(1) });
 
+/** What QQ names in its Hello. */
+const HEARTBEAT_MS = 41_250;
+
+/** An interval that cannot be meant would send without a pause, or never notice a dead connection. */
+function heartbeatIntervalOf(named: unknown): number {
+  return typeof named === 'number' && named >= 1_000 && named <= 600_000 ? named : HEARTBEAT_MS;
+}
+
 interface WsPayload {
   op: number;
   d?: unknown;
@@ -116,7 +124,7 @@ export class QqOfficialAdapter implements PlatformAdapter {
   private reconnectTimer: TimerHandle | null = null;
   /** Set while the current socket has no session yet. */
   private sessionTimer: TimerHandle | null = null;
-  private heartbeatIntervalMs = 41_250;
+  private heartbeatIntervalMs = HEARTBEAT_MS;
   private awaitingHeartbeatAck = false;
   private sessionId: string | null = null;
   private lastSeq: number | null = null;
@@ -684,8 +692,8 @@ export class QqOfficialAdapter implements PlatformAdapter {
     switch (frame.op) {
       case 10: {
         // Hello
-        const hello = (frame.d ?? {}) as { heartbeat_interval?: number };
-        this.heartbeatIntervalMs = hello.heartbeat_interval ?? 41_250;
+        const hello = (frame.d ?? {}) as { heartbeat_interval?: unknown };
+        this.heartbeatIntervalMs = heartbeatIntervalOf(hello.heartbeat_interval);
         this.startHeartbeatLoop();
         const token = await this.rest.getAccessToken();
         // The socket may have closed, or the adapter stopped, while the token was fetched.

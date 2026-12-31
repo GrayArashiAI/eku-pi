@@ -1545,6 +1545,24 @@ describe('QqOfficialAdapter gateway connection', () => {
     await adapter.stop();
   });
 
+  it.each([0, -5, 1e12, '41250', null, undefined])(
+    'keeps to its own heartbeat when the hello names %j',
+    async (heartbeat_interval) => {
+      const adapter = fx.makeAdapter();
+      await adapter.start();
+      const socket = socketAt(0);
+      socket.frame({ op: 10, d: { heartbeat_interval } });
+      await until(() => socket.sent.length > 0);
+      const beats = () => socket.sent.filter(({ op }) => op === 1).length;
+      await fx.clock.advanceBy(20_000);
+      expect(beats()).toBe(0);
+      socket.dispatch('READY', { session_id: 'sess', user: { id: 'BOT' } }, 1);
+      await fx.clock.advanceBy(21_250);
+      expect(beats()).toBe(1);
+      await adapter.stop();
+    },
+  );
+
   const GROUP_AND_DIRECT = (1 << 25) | (1 << 26);
   const WITH_MEMBERS = GROUP_AND_DIRECT | (1 << 24);
 
