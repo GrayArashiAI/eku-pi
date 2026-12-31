@@ -3,7 +3,7 @@ import { folderOf } from '../../api/files.js';
 import { factsOf } from '../../components/files.js';
 import { RowMenu } from '../../components/RowMenu.js';
 import { formatBytes, formatShortDateTime } from '../format.js';
-import { clicked, type Entries, ItemFace, PickBox, useDrawn } from './entries.js';
+import { clicked, dragPropsOf, type Entries, ItemFace, PickBox, useDrawn } from './entries.js';
 import type { FileItem } from './places.js';
 import { SORT_LABELS, type Sorting, type SortKey, sortedBy } from './sorting.js';
 
@@ -51,6 +51,7 @@ function Row({ item, entries }: { item: FileItem; entries: Entries }) {
   const facts = factsOf(item);
   return (
     <tr
+      {...dragPropsOf(entries, item)}
       className={`transition-colors ${checked ? 'bg-[var(--color-inset)]' : 'hover:bg-[var(--color-veil)]'}`}
     >
       <td className={`${CELL} relative`}>

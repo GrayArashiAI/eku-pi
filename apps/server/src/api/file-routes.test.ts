@@ -208,13 +208,13 @@ describe('an uploaded file', () => {
     expect(added.filter(({ body }) => body.created)).toHaveLength(3);
   });
 
-  it('is refused when it is empty or its name is no file name', async () => {
+  it('is refused when its name is no file name', async () => {
     const { own } = await setup();
     for (const name of ['', ' ', '..', 'a/b', 'a\\b', 'a\nb', '图'.repeat(86)]) {
       expect((await own.add(name, 'x')).status, name).toBe(400);
     }
     expect((await own.add(' か\u3099.txt ', 'x')).body.path).toBe('が.txt');
-    expect((await own.add('empty', '')).body).toEqual({ error: '「empty」是空文件' });
+    expect((await own.add('empty', '')).body).toEqual({ path: 'empty', created: true });
   });
 });
 

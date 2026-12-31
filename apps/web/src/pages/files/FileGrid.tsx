@@ -1,7 +1,7 @@
 import { folderOf } from '../../api/files.js';
 import { factsOf } from '../../components/files.js';
 import { RowMenu } from '../../components/RowMenu.js';
-import { clicked, type Entries, ItemFace, PickBox, useDrawn } from './entries.js';
+import { clicked, dragPropsOf, type Entries, ItemFace, PickBox, useDrawn } from './entries.js';
 import type { FileItem } from './places.js';
 
 function Tile({ item, entries }: { item: FileItem; entries: Entries }) {
@@ -9,6 +9,7 @@ function Tile({ item, entries }: { item: FileItem; entries: Entries }) {
   const checked = selected.has(item.path);
   return (
     <li
+      {...dragPropsOf(entries, item)}
       className={`relative min-w-0 p-1.5 rounded-[var(--radius-panel)] transition-colors ${
         checked ? 'bg-[var(--color-inset)]' : 'hover:bg-[var(--color-veil)]'
       }`}

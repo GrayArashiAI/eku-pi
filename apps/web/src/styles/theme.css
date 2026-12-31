@@ -121,6 +121,12 @@
     outline-offset: 1px;
   }
 
+  /* What is dragged would go into this one. */
+  [data-over]:not([data-pane]) {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -2px;
+  }
+
   a {
     text-underline-offset: 3px;
   }

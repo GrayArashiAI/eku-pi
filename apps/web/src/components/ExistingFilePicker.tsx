@@ -2,13 +2,14 @@ import { characterPath, type FileEntry, SHARED_PLACE } from '@eku-pi/shared';
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { type PlacedFile, thumbUrl } from '../api/files.js';
+import type { Where } from '../pages/files/places.js';
 import { sorted } from '../pages/files/sorting.js';
 import { hasThumb } from './file-kinds.js';
 import { FileFace, FolderWay, factsOf, iconOf, useFolder } from './files.js';
 import { Button } from './ui/button.js';
 import { Modal } from './ui/dialog.js';
 import { EmptyState, InlineBanner, SkeletonRows } from './ui/status.js';
-import { CheckMark, SegmentedToggle } from './ui/toggle.js';
+import { CheckMark } from './ui/toggle.js';
 
 const ROW =
   'relative flex items-center gap-2.5 w-full px-4 py-1.5 text-left text-[13px] leading-5 -outline-offset-2 cursor-pointer transition-colors hover:bg-[var(--color-veil)]';
@@ -35,46 +36,45 @@ function RowContent({ entry, src }: { entry: FileEntry; src: string | null }) {
   );
 }
 
-/** A window to pick files the character can read, from any folders of the two places. */
-export function ExistingFilePicker({
-  entityId,
-  onChosen,
-  onClose,
+/** What is in one folder of a place, or why it cannot be shown. */
+function FolderRows({
+  place,
+  listing: { data, error, refetch },
+  chosen,
+  onOpen,
+  onToggle,
 }: {
-  entityId: string;
-  onChosen: (files: PlacedFile[]) => void;
-  onClose: () => void;
+  place: string;
+  listing: ReturnType<typeof useFolder>;
+  chosen: readonly PlacedFile[];
+  onOpen: (where: Where) => void;
+  onToggle: (file: PlacedFile) => void;
 }) {
-  const [place, setPlace] = useState<string>(SHARED_PLACE);
-  /** The open folder of each place. */
-  const [ways, setWays] = useState<Readonly<Record<string, readonly string[]>>>({});
-  const [chosen, setChosen] = useState<readonly PlacedFile[]>([]);
-  const placesRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const shared = useFolder(SHARED_PLACE, ways[SHARED_PLACE] ?? []);
-  const own = useFolder(entityId, ways[entityId] ?? []);
-  const { data, error, refetch } = place === SHARED_PLACE ? shared : own;
-  const placeName = place === SHARED_PLACE ? '共享区域' : '工作区';
-  const way = ways[place] ?? [];
-  const open = (to: readonly string[]) => setWays({ ...ways, [place]: to });
-  // While a folder loads, the entries of the one before stay on show, and are still in that one.
-  const shown = data && `${place}/${data.folder.join('/')}`;
-  // Another folder starts at its top. The row that was clicked for it is gone, while the choice of
-  // the place stays under the hand.
-  useEffect(() => {
-    listRef.current?.scrollTo(0, 0);
-    if (!placesRef.current?.contains(document.activeElement)) listRef.current?.focus();
-  }, [shown]);
-
-  const toggle = (file: PlacedFile) => {
-    const others = chosen.filter((f) => keyOf(f) !== keyOf(file));
-    setChosen(others.length < chosen.length ? others : [...chosen, file]);
-  };
+  if (error) {
+    return (
+      <div className="p-4">
+        <InlineBanner
+          tone="destructive"
+          title="打不开这个文件夹"
+          detail={error.message}
+          action={<Button onClick={() => void refetch()}>重试</Button>}
+        />
+      </div>
+    );
+  }
+  if (data === undefined) {
+    return (
+      <div className="p-4">
+        <SkeletonRows rows={4} />
+      </div>
+    );
+  }
   const row = (entry: FileEntry): ReactNode => {
-    const path = [...(data?.folder ?? []), entry.name].join('/');
+    // While another folder loads, these are still the entries of the one before.
+    const way = [...data.folder, entry.name];
     if (entry.isDirectory) {
       return (
-        <button type="button" className={ROW} onClick={() => open(path.split('/'))}>
+        <button type="button" className={ROW} onClick={() => onOpen({ place, way })}>
           <RowContent entry={entry} src={null} />
           <ChevronRight
             className="shrink-0 w-4 h-4 text-[var(--color-faint)]"
@@ -85,7 +85,7 @@ export function ExistingFilePicker({
       );
     }
     const { byteLength, modifiedAt } = entry;
-    const file = { place, path, byteLength, modifiedAt };
+    const file = { place, path: way.join('/'), byteLength, modifiedAt };
     const checked = chosen.some((f) => keyOf(f) === keyOf(file));
     return (
       <label
@@ -95,15 +95,119 @@ export function ExistingFilePicker({
           type="checkbox"
           className="sr-only"
           checked={checked}
-          onChange={() => toggle(file)}
+          onChange={() => onToggle(file)}
         />
         <RowContent
           entry={entry}
-          src={hasThumb(entry.name) ? thumbUrl(place, path, 96, modifiedAt) : null}
+          src={hasThumb(entry.name) ? thumbUrl(place, file.path, 96, modifiedAt) : null}
         />
         <CheckMark checked={checked} />
       </label>
     );
+  };
+  return (
+    <ul>
+      {sorted(data.entries, { key: 'name', descending: false }).map((entry) => (
+        <li key={entry.name}>{row(entry)}</li>
+      ))}
+      {data.more > 0 && (
+        <li className="px-4 py-2 text-[12px] text-[var(--color-graphite)]">
+          还有 {data.more} 项没有列出
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** A window to pick files the character can read, the shared ones and the chat's own in one list. */
+export function ExistingFilePicker({
+  entityId,
+  onChosen,
+  onClose,
+}: {
+  entityId: string;
+  onChosen: (files: PlacedFile[]) => void;
+  onClose: () => void;
+}) {
+  /** The open folder. null is the start, with what is at the top of both places. */
+  const [at, setAt] = useState<Where | null>(null);
+  const [chosen, setChosen] = useState<readonly PlacedFile[]>([]);
+  const listRef = useRef<HTMLDivElement>(null);
+  /** How far the start was scrolled when a folder was opened from it. */
+  const startRef = useRef(0);
+  const wayIn = (place: string) => (at?.place === place ? at.way : []);
+  const shared = useFolder(SHARED_PLACE, wayIn(SHARED_PLACE));
+  const own = useFolder(entityId, wayIn(entityId));
+  const places = [
+    { id: SHARED_PLACE, name: '共享区域', listing: shared },
+    { id: entityId, name: '工作区', listing: own },
+  ];
+  // The start stays on show until the first folder is there.
+  const opened = places.find(
+    ({ id, listing }) => id === at?.place && listing.data?.folder.length !== 0,
+  );
+  const shown = opened && [opened.id, ...(opened.listing.data?.folder ?? [])].join('/');
+  // The row that was clicked for a folder is gone.
+  useEffect(() => {
+    listRef.current?.scrollTo(0, shown === undefined ? startRef.current : 0);
+    listRef.current?.focus({ preventScroll: true });
+  }, [shown]);
+
+  const rowsOf = ({ id, listing }: (typeof places)[number]) => (
+    <FolderRows
+      place={id}
+      listing={listing}
+      chosen={chosen}
+      onOpen={(to) => {
+        if (opened === undefined) startRef.current = listRef.current?.scrollTop ?? 0;
+        setAt(to);
+      }}
+      onToggle={(file) => {
+        const others = chosen.filter((f) => keyOf(f) !== keyOf(file));
+        setChosen(others.length < chosen.length ? others : [...chosen, file]);
+      }}
+    />
+  );
+  const listed = (): ReactNode => {
+    // Only the workspace's own listing tells it, and it holds for the shared files too.
+    if (own.data?.access === 'off') {
+      return (
+        <div className="p-4">
+          <InlineBanner
+            tone="warning"
+            title="角色没有打开工作区，共享区域的文件也用不了"
+            detail="在角色设定的「能力」里打开。"
+          />
+        </div>
+      );
+    }
+    if (opened) {
+      return opened.listing.data?.entries.length === 0 ? (
+        <EmptyState title="空文件夹" />
+      ) : (
+        <div className="py-1.5">{rowsOf(opened)}</div>
+      );
+    }
+    // Together, so that nothing moves away under the hand.
+    if (places.some(({ listing }) => listing.isPending)) {
+      return (
+        <div className="p-4">
+          <SkeletonRows rows={4} />
+        </div>
+      );
+    }
+    const filled = places.filter(
+      ({ listing: { data, error } }) => error || (data && data.entries.length > 0),
+    );
+    if (filled.length === 0) return <EmptyState title="还没有文件" />;
+    return filled.map((place) => (
+      <section key={place.id} aria-label={place.name} className="pb-1.5">
+        <h3 className="sticky top-0 z-10 px-4 pt-3 pb-1.5 bg-[var(--color-paper)] text-[12px] leading-[18px] text-[var(--color-graphite)]">
+          {place.name}
+        </h3>
+        {rowsOf(place)}
+      </section>
+    ));
   };
 
   return (
@@ -115,65 +219,21 @@ export function ExistingFilePicker({
       {(close) => (
         <>
           <div className="shrink-0 px-4 py-3 space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <h2 className="text-[15px] leading-5 font-medium">选择已有文件</h2>
-              <div ref={placesRef}>
-                <SegmentedToggle
-                  ariaLabel="文件在哪里"
-                  value={place}
-                  options={[
-                    { value: SHARED_PLACE, label: '共享区域' },
-                    { value: entityId, label: '工作区' },
-                  ]}
-                  onChange={setPlace}
-                />
-              </div>
-            </div>
-            {way.length > 0 && <FolderWay root={placeName} way={way} onOpen={open} />}
+            <h2 className="text-[15px] leading-5 font-medium">选择已有文件</h2>
+            {at && opened && (
+              <FolderWay
+                root={opened.name}
+                way={at.way}
+                onOpen={(way) => setAt(way.length === 0 ? null : { place: at.place, way })}
+              />
+            )}
           </div>
           <div
             ref={listRef}
             tabIndex={-1}
             className="flex-1 min-h-0 overflow-y-auto overscroll-contain border-y border-[var(--color-hairline)] outline-none"
           >
-            {/* Only the workspace's own listing tells it, and it holds for the shared files too. */}
-            {own.data?.access === 'off' ? (
-              <div className="p-4">
-                <InlineBanner
-                  tone="warning"
-                  title="角色没有打开工作区，共享区域的文件也用不了"
-                  detail="在角色设定的「能力」里打开。"
-                />
-              </div>
-            ) : error ? (
-              <div className="p-4">
-                <InlineBanner
-                  tone="destructive"
-                  title="打不开这个文件夹"
-                  detail={error.message}
-                  action={<Button onClick={() => void refetch()}>重试</Button>}
-                />
-              </div>
-            ) : data === undefined || own.isPending ? (
-              <div className="p-4">
-                <SkeletonRows rows={4} />
-              </div>
-            ) : data.entries.length === 0 ? (
-              <EmptyState
-                title={data.folder.length === 0 ? `${placeName}里还没有文件` : '空文件夹'}
-              />
-            ) : (
-              <ul className="py-1.5">
-                {sorted(data.entries, { key: 'name', descending: false }).map((entry) => (
-                  <li key={entry.name}>{row(entry)}</li>
-                ))}
-                {data.more > 0 && (
-                  <li className="px-4 py-2 text-[12px] text-[var(--color-graphite)]">
-                    还有 {data.more} 项没有列出
-                  </li>
-                )}
-              </ul>
-            )}
+            {listed()}
           </div>
           <div className="shrink-0 flex justify-end gap-2 px-4 py-3">
             <Button onClick={close}>取消</Button>

@@ -1,34 +1,47 @@
 import { characterPath } from '@eku-pi/shared';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Plus, Upload, X } from 'lucide-react';
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, FileUp, FolderUp, Plus, Upload, X } from 'lucide-react';
+import {
+  type DragEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { archiveUrl, fileUrl, folderOf, searchFiles, startDownload } from '../../api/files.js';
 import type { EntityRow } from '../../api/responses.js';
 import { FILES_KEY, FolderWay, useFolder } from '../../components/files.js';
 import { MenuButton, type MenuItem } from '../../components/menu.js';
 import { Button, LinkButton } from '../../components/ui/button.js';
 import { EmptyState, InlineBanner, SkeletonRows } from '../../components/ui/status.js';
-import { useFileDrop } from '../../components/use-file-drop.js';
-import { useSearchText } from '../../components/use-search-text.js';
+import type { useSearchText } from '../../components/use-search-text.js';
 import type { NavKey } from '../../nav.js';
 import { attachExisting } from '../turns/draft.js';
-import { ActionWindow, type Asking, type Notice } from './ActionWindow.js';
+import { ActionWindow, type Asking } from './ActionWindow.js';
+import { DragHint } from './DragHint.js';
+import { goalOf, type Over, paneGoalOf } from './drag.js';
 import type { Entries } from './entries.js';
 import { FileGrid } from './FileGrid.js';
 import { FileList } from './FileList.js';
+import { type Dropped, droppedFiles, pickedFiles } from './incoming.js';
 import { Preview, usePreview } from './Preview.js';
-import { type FileItem, itemsIn, type Place, targetOf, type Where, wayOf } from './places.js';
+import {
+  type FileItem,
+  folderText,
+  itemsIn,
+  type Place,
+  targetOf,
+  type Where,
+  wayOf,
+} from './places.js';
 import { extendedTo, NOTHING, toggled } from './selection.js';
 import { readSorting, type Sorting, sorted, sortingText } from './sorting.js';
 import { Toolbar, type View } from './Toolbar.js';
+import type { Notice, Transfer } from './transfer.js';
 import { NamesTaken, UploadLine } from './Uploads.js';
-import {
-  dismissTaken,
-  forgetOutcome,
-  outcomeNotice,
-  storedName,
-  useUploads,
-} from './upload-batch.js';
+import { dismissTaken, forgetOutcome, outcomeNotice, type useUploads } from './upload-batch.js';
 
 /** The order and the look of the files on this device. */
 const SORT_KEY = 'eku-pi:files-sort';
@@ -87,6 +100,14 @@ export function FileBrowser({
   place,
   places,
   way,
+  search,
+  said,
+  onSay,
+  uploads,
+  onUpload,
+  over,
+  moving,
+  onDrag,
   onOpen,
   onBack,
   onNavigate,
@@ -94,6 +115,16 @@ export function FileBrowser({
   place: Place;
   places: readonly Place[];
   way: readonly string[];
+  search: ReturnType<typeof useSearchText>;
+  /** What came of the last action. */
+  said: Notice | null;
+  onSay: (notice: Notice | null) => void;
+  uploads: ReturnType<typeof useUploads>;
+  onUpload: (incoming: Dropped | Promise<Dropped>, to: Where) => void;
+  over: Over | null;
+  /** What was dropped on a folder is on its way there. */
+  moving: Transfer | null;
+  onDrag: (e: DragEvent, items: readonly FileItem[]) => void;
   onOpen: (where: Where) => void;
   /** To the list of places, on a phone. */
   onBack: () => void;
@@ -103,35 +134,39 @@ export function FileBrowser({
   const paneRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const folderPickerRef = useRef<HTMLInputElement>(null);
   const [sorting, setSorting] = useState(() => readSorting(localStorage.getItem(SORT_KEY)));
   const [view, setView] = useState<View>(() =>
     localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list',
   );
   const [selection, setSelection] = useState(NOTHING);
-  const [said, setSaid] = useState<Notice | null>(null);
   /** What is asked about, and the place it is in. */
   const [asked, setAsked] = useState<{ asking: Asking; about: Place } | null>(null);
-  const search = useSearchText();
   const preview = usePreview();
-  const uploads = useUploads();
-  const notice = uploads.outcome ? outcomeNotice(uploads.outcome) : said;
-  const setNotice = (next: Notice | null) => {
-    setSaid(next);
-    forgetOutcome();
-  };
 
   const where = targetOf({ place: place.id, way });
+  const nameOfPlace = (id: string) => places.find((p) => p.id === id)?.name ?? '';
+  const { outcome } = uploads;
+  const notice = outcome
+    ? outcomeNotice(
+        outcome,
+        targetOf(outcome.to) === where
+          ? null
+          : folderText(nameOfPlace(outcome.to.place), outcome.to.way),
+      )
+    : said;
   const [seen, setSeen] = useState({ where, text: search.text });
   if (seen.where !== where || seen.text !== search.text) {
     setSeen({ where, text: search.text });
     // What is not shown is not ticked either.
     setSelection(NOTHING);
-    if (seen.where !== where) {
-      search.clear();
-      // It was about what is no longer shown.
-      setAsked(null);
-    }
+    // It was about what is no longer shown.
+    if (seen.where !== where) setAsked(null);
   }
+  // Files that arrived in sight are nothing to tell of in the next folder.
+  useEffect(() => {
+    if (outcome && notice === null) forgetOutcome();
+  }, [outcome, notice]);
 
   const folderQ = useFolder(place.id, way);
   const isSearching = search.text !== '';
@@ -171,13 +206,13 @@ export function FileBrowser({
   }, [shown, hasWindow]);
 
   const goTo = (to: Where) => {
-    setNotice(null);
+    onSay(null);
     // The folder may be the one that is open under the results.
     search.clear();
     onOpen(to);
   };
   const ask = (asking: Asking, about = place) => {
-    setNotice(null);
+    onSay(null);
     setAsked({ asking, about });
   };
   const sort = (next: Sorting) => {
@@ -186,25 +221,15 @@ export function FileBrowser({
   };
 
   const canAdd = uploads.running === null && folderQ.isSuccess && !folderQ.isPlaceholderData;
-  const add = (added: File[]) => {
-    const names = new Set(folder?.entries.map((entry) => entry.name));
-    // The files show where they arrive.
-    search.clear();
-    setNotice(null);
-    uploads.add({
-      files: added,
-      to: { place: place.id, way },
-      taken: added.map(storedName).filter((name) => names.has(name)),
-    });
-  };
-  const drop = useFileDrop(canAdd ? add : null);
+  const add = (incoming: Dropped | Promise<Dropped>) =>
+    onUpload(incoming, { place: place.id, way });
 
   const open = (item: FileItem) => {
     if (item.isDirectory) goTo({ place: place.id, way: wayOf(item.path) });
     else preview.show(place.id, item);
   };
   const download = async (chosen: readonly FileItem[]) => {
-    setNotice(null);
+    onSay(null);
     const [first] = chosen;
     const url =
       chosen.length === 1 && first && !first.isDirectory
@@ -214,7 +239,7 @@ export function FileBrowser({
             chosen.map((item) => item.path),
           );
     if (url.length > MAX_ADDRESS) {
-      setNotice({
+      onSay({
         tone: 'warning',
         title: '选中的太多，不能一次打包下载',
         detail: '请分几次下载，或者下载它们所在的文件夹。',
@@ -224,17 +249,17 @@ export function FileBrowser({
     try {
       await startDownload(url);
     } catch (err) {
-      setNotice({ tone: 'destructive', title: '下载失败', detail: (err as Error).message });
+      onSay({ tone: 'destructive', title: '下载失败', detail: (err as Error).message });
     }
   };
   const copyPath = async (item: FileItem) => {
     const path = characterPath(place.id, item.path);
     try {
       await navigator.clipboard.writeText(path);
-      setNotice({ tone: 'success', title: `已复制 ${path}` });
+      onSay({ tone: 'success', title: `已复制 ${path}` });
     } catch {
       // Only a page served over HTTPS or from localhost has a clipboard.
-      setNotice({ tone: 'info', title: `浏览器不让这个页面复制，路径是 ${path}` });
+      onSay({ tone: 'info', title: `浏览器不让这个页面复制，路径是 ${path}` });
     }
   };
   const attach = (chat: EntityRow, { path, byteLength, modifiedAt }: FileItem) => {
@@ -242,7 +267,7 @@ export function FileBrowser({
       onNavigate('turns', chat.id);
       return;
     }
-    setNotice({
+    onSay({
       tone: 'warning',
       title: `「${chat.targetLabel}」的后台消息正在发送，发完才能再添加文件`,
     });
@@ -280,12 +305,12 @@ export function FileBrowser({
     }
   });
   const onPaste = useEffectEvent((e: ClipboardEvent) => {
-    const pasted = [...(e.clipboardData?.files ?? [])];
+    const pasted = e.clipboardData;
     // A copied table or paragraph brings a picture of itself along with its text.
-    if (pasted.length === 0 || e.clipboardData?.types.includes('text/plain')) return;
+    if (!pasted?.types.includes('Files') || pasted.types.includes('text/plain')) return;
     if (!canAdd || isTyping(e.target) || !hasInput()) return;
     e.preventDefault();
-    add(pasted);
+    add(droppedFiles(pasted));
   });
   useEffect(() => {
     const keys = (e: KeyboardEvent) => onKey(e);
@@ -312,6 +337,7 @@ export function FileBrowser({
           ? extendedTo(now, item.path, items?.map(({ path }) => path) ?? [])
           : toggled(now, item.path),
       ),
+    onDrag: (item, e) => onDrag(e, selection.paths.has(item.path) ? selected : [item]),
     menuOf,
   };
 
@@ -331,7 +357,7 @@ export function FileBrowser({
       ) : (
         <EmptyState
           title={folder?.folder.length === 0 ? '还没有文件' : '空文件夹'}
-          description="把文件拖到这里或粘贴，也可以点「上传」。"
+          description="把文件或文件夹拖到这里或粘贴，也可以点「上传」。"
         />
       );
     }
@@ -355,17 +381,10 @@ export function FileBrowser({
     <>
       <div
         ref={paneRef}
-        {...drop.dropProps}
+        {...(canAdd && paneGoalOf({ place: place.id, way }))}
         className="@container relative flex flex-1 min-w-0 min-h-0 flex-col"
       >
-        {drop.over && (
-          <div className="absolute inset-0 z-20 grid place-items-center p-4 pointer-events-none bg-white/75">
-            <p className="flex items-center gap-2 max-w-full h-10 px-4 rounded-full bg-[var(--color-paper)] text-[14px] font-medium shadow-floating animate-popover-enter">
-              <Upload className="shrink-0 w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-              <span className="truncate">松开后上传到「{way.at(-1) ?? place.name}」</span>
-            </p>
-          </div>
-        )}
+        <DragHint over={over} moving={moving} places={places} />
 
         <div className="shrink-0 px-3 md:px-4 py-2.5 space-y-2.5 border-b border-[var(--color-hairline)]">
           <div className="flex items-start gap-2">
@@ -383,6 +402,7 @@ export function FileBrowser({
                 root={place.name}
                 way={way}
                 onOpen={(to) => goTo({ place: place.id, way: to })}
+                goalOf={(to) => goalOf({ place: place.id, way: to })}
               />
             </div>
             <div className="shrink-0 flex items-center gap-1.5">
@@ -405,20 +425,44 @@ export function FileBrowser({
                 aria-hidden="true"
                 className="hidden"
                 onChange={(e) => {
-                  const added = [...(e.target.files ?? [])];
+                  add(pickedFiles(e.target.files ?? []));
                   e.target.value = '';
-                  if (added.length > 0) add(added);
                 }}
               />
-              <Button
+              <input
+                ref={folderPickerRef}
+                type="file"
+                webkitdirectory=""
+                tabIndex={-1}
+                aria-hidden="true"
+                className="hidden"
+                onChange={(e) => {
+                  add(pickedFiles(e.target.files ?? []));
+                  e.target.value = '';
+                }}
+              />
+              <MenuButton
+                label="上传"
                 variant="primary"
+                align="right"
                 title="上传，也可以直接拖进来或粘贴"
                 disabled={!canAdd}
-                onClick={() => pickerRef.current?.click()}
+                items={[
+                  {
+                    label: '上传文件',
+                    icon: FileUp,
+                    onSelect: () => pickerRef.current?.click(),
+                  },
+                  {
+                    label: '上传文件夹',
+                    icon: FolderUp,
+                    onSelect: () => folderPickerRef.current?.click(),
+                  },
+                ]}
               >
                 <Upload className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                 上传
-              </Button>
+              </MenuButton>
             </div>
           </div>
           <Toolbar
@@ -453,12 +497,7 @@ export function FileBrowser({
             />
           )}
           {notice && (
-            <NoticeBanner
-              notice={notice}
-              here={where}
-              onGo={goTo}
-              onClose={() => setNotice(null)}
-            />
+            <NoticeBanner notice={notice} here={where} onGo={goTo} onClose={() => onSay(null)} />
           )}
         </div>
 
@@ -507,7 +546,7 @@ export function FileBrowser({
       {uploads.asking && (
         <NamesTaken
           batch={uploads.asking}
-          placeName={places.find((p) => p.id === uploads.asking?.to.place)?.name ?? ''}
+          placeName={nameOfPlace(uploads.asking.to.place)}
           onAnswer={uploads.answer}
           onClose={dismissTaken}
         />
@@ -519,7 +558,7 @@ export function FileBrowser({
           places={places}
           way={way}
           onNotice={(next) => {
-            setNotice(next);
+            onSay(next);
             setSelection(NOTHING);
           }}
           onMade={search.clear}

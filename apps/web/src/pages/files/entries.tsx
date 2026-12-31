@@ -1,10 +1,11 @@
-import { type MouseEvent, useCallback, useState } from 'react';
+import { type DragEvent, type MouseEvent, useCallback, useState } from 'react';
 import { thumbUrl } from '../../api/files.js';
 import { hasThumb } from '../../components/file-kinds.js';
 import { FileFace, iconOf } from '../../components/files.js';
 import type { MenuItem } from '../../components/menu.js';
 import { CheckMark } from '../../components/ui/toggle.js';
-import type { FileItem } from './places.js';
+import { CAN_DRAG, goalOf } from './drag.js';
+import { type FileItem, wayOf } from './places.js';
 
 /** What the list and the grid need of the page. */
 export interface Entries {
@@ -16,8 +17,16 @@ export interface Entries {
   onOpen: (item: FileItem) => void;
   /** Ticks or unticks an item, or with Shift everything up to it. */
   onPick: (item: FileItem, range: boolean) => void;
+  onDrag: (item: FileItem, e: DragEvent) => void;
   menuOf: (item: FileItem) => ReadonlyArray<MenuItem | false>;
 }
+
+/** Lets an item be dragged, and a folder take what is dropped on it. */
+export const dragPropsOf = ({ place, onDrag }: Entries, item: FileItem) => ({
+  draggable: CAN_DRAG,
+  onDragStart: (e: DragEvent) => onDrag(item, e),
+  ...(item.isDirectory && goalOf({ place, way: wayOf(item.path) })),
+});
 
 /** Opens the item, or ticks it with the keys that do so in other file managers. */
 export function clicked({ onOpen, onPick }: Entries, item: FileItem, e: MouseEvent): void {

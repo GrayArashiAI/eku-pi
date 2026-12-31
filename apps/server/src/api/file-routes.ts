@@ -425,8 +425,6 @@ export function registerFileRoutes(app: Hono, deps: FileRouteDeps): void {
     const key = JSON.stringify([place.id, folder, name, existing]);
     const added = await deps.uploads.use(uploadId, 'workspace_file', key, async (file) => {
       const bytes = await fsp.readFile(file);
-      // She refuses to send it, and QQ does too.
-      if (bytes.length === 0) throw new HttpError(400, `「${name}」是空文件`);
       const { files } = place;
       return inTurn(place, () =>
         asking(place, () =>

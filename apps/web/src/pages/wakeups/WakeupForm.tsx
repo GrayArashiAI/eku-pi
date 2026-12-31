@@ -7,7 +7,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
-import { type PlacedFile, toPlace } from '../../api/files.js';
+import { asAttachment, type PlacedFile } from '../../api/files.js';
 import { AttachButton } from '../../components/AttachButton.js';
 import { DetailFrame } from '../../components/DetailPane.js';
 import { useUnsavedChanges } from '../../components/detail-sheet.js';
@@ -79,7 +79,7 @@ export function WakeupForm({
   const attachMut = useMutation({
     mutationFn: async (files: File[]) => {
       for (const file of files) {
-        const added = await upload<FileAdded>(toPlace(SHARED_PLACE, file, { existing: 'number' }));
+        const added = await upload<FileAdded>(asAttachment(file));
         if (added === null) return;
         nameFile({ place: SHARED_PLACE, path: added.path });
       }

@@ -1,7 +1,7 @@
 import { characterPath, type FileAdded, type OwnerMessage, SHARED_PLACE } from '@eku-pi/shared';
 import { useSyncExternalStore } from 'react';
 import { apiFetch } from '../../api/client.js';
-import { nameOf, type PlacedFile, toPlace } from '../../api/files.js';
+import { asAttachment, nameOf, type PlacedFile } from '../../api/files.js';
 import { type UploadProgress, uploadFile } from '../../api/upload.js';
 
 type Stored = Pick<PlacedFile, 'place' | 'path'>;
@@ -171,7 +171,7 @@ export async function sendDraft(entityId: string): Promise<boolean> {
     changeFile(entityId, id, { failed: false });
     try {
       const { path } = await uploadFile<FileAdded>({
-        ...toPlace(SHARED_PLACE, file, { existing: 'number' }),
+        ...asAttachment(file),
         signal: controller.signal,
         onProgress: (progress) => changeFile(entityId, id, { progress }),
       });

@@ -6,14 +6,15 @@ import type { EntityRow } from '../../api/responses.js';
 import { FILES_KEY } from '../../components/files.js';
 import { Button } from '../../components/ui/button.js';
 import { ChatDialog, NameDialog, Question } from './dialogs.js';
-import { type FileItem, folderText, type Place, stemLength, type Where } from './places.js';
-import { TransferDialog, type Transferred } from './TransferDialog.js';
+import { type FileItem, type Place, stemLength } from './places.js';
+import { TransferDialog } from './TransferDialog.js';
+import { type Notice, type Transfer, transferNotice } from './transfer.js';
 
 /** What is asked about before it is done. */
 export type Asking =
   | { kind: 'folder' | 'text' }
   | { kind: 'rename' | 'attach'; item: FileItem }
-  | { kind: 'move' | 'copy'; items: readonly FileItem[] }
+  | { kind: Transfer; items: readonly FileItem[] }
   | {
       kind: 'delete';
       items: readonly FileItem[];
@@ -21,44 +22,7 @@ export type Asking =
       instead?: FileItem | null;
     };
 
-/** What came of an action, over the list. */
-export interface Notice {
-  tone: 'success' | 'warning' | 'destructive' | 'info';
-  title: string;
-  detail?: string;
-  /** A folder the notice leads to. */
-  to?: Where;
-}
-
 const NEW_TEXT = '新文件.txt';
-
-function transferNotice(
-  { action, to, count, renamed, skipped }: Transferred,
-  places: readonly Place[],
-): Notice {
-  const goal = folderText(places.find((p) => p.id === to.place)?.name ?? '', to.way);
-  if (skipped === 0) {
-    const verb = action === 'move' ? '移动' : '复制';
-    return {
-      tone: 'success',
-      title: `已${verb} ${count} 项到「${goal}」`,
-      detail:
-        renamed.length === 0
-          ? undefined
-          : `那里有同名的，所以改名为${renamed
-              .slice(0, 3)
-              .map((name) => `「${name}」`)
-              .join('')}${renamed.length > 3 ? ` 等 ${renamed.length} 项` : ''}。`,
-      to,
-    };
-  }
-  return {
-    tone: 'warning',
-    title: `已复制到「${goal}」，但里面有 ${skipped} 个链接之类的东西不能复制`,
-    detail: action === 'move' ? '原来的文件夹也还留着。' : undefined,
-    to,
-  };
-}
 
 function DeleteQuestion({
   place,

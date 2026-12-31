@@ -1,4 +1,4 @@
-import { Paperclip } from 'lucide-react';
+import { FileUp, FolderOpen, Paperclip } from 'lucide-react';
 import { type ComponentProps, useRef, useState } from 'react';
 import type { PlacedFile } from '../api/files.js';
 import { ExistingFilePicker } from './ExistingFilePicker.js';
@@ -41,8 +41,8 @@ export function AttachButton({
         label="添加附件"
         size="icon"
         items={[
-          { label: '上传文件', onSelect: () => uploadRef.current?.click() },
-          { label: '选择已有文件', onSelect: () => setChoosing(true) },
+          { label: '上传文件', icon: FileUp, onSelect: () => uploadRef.current?.click() },
+          { label: '选择已有文件', icon: FolderOpen, onSelect: () => setChoosing(true) },
         ]}
       >
         <Paperclip className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />

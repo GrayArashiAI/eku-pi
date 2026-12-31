@@ -1,9 +1,10 @@
-import type {
-  FileFolder,
-  FileSaved,
-  FileSearch,
-  FilesTransferred,
-  FileUsage,
+import {
+  type FileFolder,
+  type FileSaved,
+  type FileSearch,
+  type FilesTransferred,
+  type FileUsage,
+  SHARED_PLACE,
 } from '@eku-pi/shared';
 import { apiFetch, readError } from './client.js';
 import type { UploadRequest } from './upload.js';
@@ -102,6 +103,13 @@ export function toPlace(
     url: urlOf(place),
     fields: { folder, name: file.name, existing },
   };
+}
+
+/** For a file that goes along with something for the character: into the shared area. */
+export function asAttachment(file: File): ReturnType<typeof toPlace> {
+  // She refuses to send it, and QQ does too.
+  if (file.size === 0) throw new Error(`「${file.name}」是空文件`);
+  return toPlace(SHARED_PLACE, file, { existing: 'number' });
 }
 
 export function makeFolder(place: string, path: string): Promise<{ path: string }> {

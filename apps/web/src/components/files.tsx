@@ -62,11 +62,14 @@ export function FolderWay({
   root,
   way,
   onOpen,
+  goalOf,
 }: {
   /** What the top is called. */
   root: string;
   way: readonly string[];
   onOpen: (way: readonly string[]) => void;
+  /** Marks each folder as one that things can be dropped on. */
+  goalOf?: (way: readonly string[]) => object;
 }) {
   return (
     <nav aria-label="所在文件夹" className="flex flex-wrap items-center -ml-2 min-w-0">
@@ -85,6 +88,7 @@ export function FolderWay({
             aria-current={i === way.length ? 'page' : undefined}
             className={`min-w-0 ${i === way.length ? '!text-[var(--color-ink)]' : ''}`}
             onClick={() => onOpen(way.slice(0, i))}
+            {...goalOf?.(way.slice(0, i))}
           >
             <span className="truncate">{name}</span>
           </Button>
@@ -119,6 +123,8 @@ export function FileFace({
       alt=""
       loading="lazy"
       decoding="async"
+      // What is dragged is the row or tile around it.
+      draggable={false}
       className={`size-full ${large ? 'object-contain' : 'object-cover'}`}
       onError={() => setBroken(src)}
     />

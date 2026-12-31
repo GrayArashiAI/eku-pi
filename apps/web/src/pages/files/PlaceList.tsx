@@ -2,6 +2,7 @@ import { FolderUsers } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { Avatar, AvatarFrame, type AvatarSize, chatAvatar } from '../../components/Avatar.js';
 import { Tag } from '../../components/ui/status.js';
+import { goalOf } from './drag.js';
 import { type Place, SHARED } from './places.js';
 
 /** The picture of a place, before its name. */
@@ -31,6 +32,7 @@ function PlaceRow({
     <li>
       <button
         type="button"
+        {...goalOf({ place: place.id, way: [] })}
         aria-current={selected ? 'true' : undefined}
         onClick={onOpen}
         className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--radius-control)] text-left transition-colors duration-100 cursor-pointer ${

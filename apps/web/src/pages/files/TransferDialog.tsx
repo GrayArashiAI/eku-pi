@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Folder, FolderPlus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { folderOf, makeFolder, nameOf, transferFiles } from '../../api/files.js';
+import { folderOf, makeFolder } from '../../api/files.js';
 import { FILES_KEY, FolderWay, useFolder } from '../../components/files.js';
 import { Button } from '../../components/ui/button.js';
 import { Modal } from '../../components/ui/dialog.js';
@@ -9,6 +9,7 @@ import { EmptyState, InlineBanner, SkeletonRows } from '../../components/ui/stat
 import { NameDialog } from './dialogs.js';
 import { PlaceFace } from './PlaceList.js';
 import { type FileItem, isWithin, itemsIn, type Place, type Where } from './places.js';
+import { canTransfer, type Transfer, type Transferred, transfer, VERBS } from './transfer.js';
 
 const ROW =
   'flex items-center gap-2.5 w-full px-4 py-1.5 pointer-coarse:py-2.5 text-left -outline-offset-2 transition-colors hover:bg-[var(--color-veil)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent';
@@ -93,16 +94,6 @@ function Folders({
   );
 }
 
-export interface Transferred {
-  action: 'move' | 'copy';
-  to: Where;
-  count: number;
-  /** The new names of those that met another file with theirs. */
-  renamed: string[];
-  /** Links and the like that stayed behind. */
-  skipped: number;
-}
-
 /** A window to pick where files go: the place first, then the folder in it. */
 export function TransferDialog({
   action,
@@ -112,7 +103,7 @@ export function TransferDialog({
   onDone,
   onClose,
 }: {
-  action: 'move' | 'copy';
+  action: Transfer;
   items: readonly FileItem[];
   /** The place they are in. */
   from: Place;
@@ -121,10 +112,9 @@ export function TransferDialog({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const folders = new Set(items.map((item) => folderOf(item.path)));
   /** null while the place is picked. It starts at the folder the files are in. */
   const [to, setTo] = useState<Where | null>(() => {
-    const [folder = ''] = folders;
+    const folder = folderOf(items[0]?.path ?? '');
     return { place: from.id, way: folder === '' ? [] : folder.split('/') };
   });
   const [naming, setNaming] = useState(false);
@@ -137,28 +127,14 @@ export function TransferDialog({
   }, [shown]);
 
   const transferMut = useMutation({
-    mutationFn: (goal: Where) =>
-      transferFiles(from.id, {
-        action,
-        paths: items.map((item) => item.path),
-        to: { place: goal.place, folder: goal.way.join('/') },
-      }),
-    onSuccess: ({ paths, skipped }, goal) =>
-      onDone({
-        action,
-        to: goal,
-        count: items.length,
-        renamed: paths.map(nameOf).filter((name, i) => name !== items[i]?.name),
-        skipped,
-      }),
+    mutationFn: (goal: Where) => transfer({ action, items, from: from.id, to: goal }),
+    onSuccess: onDone,
     onSettled: () => qc.invalidateQueries({ queryKey: [FILES_KEY] }),
   });
 
-  const verb = action === 'move' ? '移动' : '复制';
+  const verb = VERBS[action];
   const title = items.length === 1 ? `${verb}「${items[0]?.name}」` : `${verb} ${items.length} 项`;
   const place = places.find((p) => p.id === to?.place);
-  const isHere =
-    to?.place === from.id && folders.size === 1 && folders.has(to?.way.join('/') ?? '');
   const isBlocked = (folder: string) =>
     to?.place === from.id && items.some((item) => item.isDirectory && isWithin(folder, item));
 
@@ -229,7 +205,11 @@ export function TransferDialog({
               <Button onClick={close}>取消</Button>
               <Button
                 variant="primary"
-                disabled={to === null || transferMut.isPending || (action === 'move' && isHere)}
+                disabled={
+                  to === null ||
+                  transferMut.isPending ||
+                  !canTransfer({ action, items, from: from.id, to })
+                }
                 onClick={() => {
                   if (to !== null) transferMut.mutate(to, { onSuccess: close });
                 }}

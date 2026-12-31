@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import {
   type ComponentProps,
   type KeyboardEvent,
@@ -14,6 +15,8 @@ import { Button } from './ui/button.js';
 export interface MenuItem {
   /** Ends with … when a question follows. */
   label: string;
+  /** Tells choices apart that read alike; a menu has one for all of them or none. */
+  icon?: LucideIcon;
   onSelect: () => void;
   disabled?: boolean;
 }
@@ -154,8 +157,15 @@ export function MenuButton({
                   close();
                   item.onSelect();
                 }}
-                className="flex items-center w-full h-7 pointer-coarse:h-9 px-3 rounded-[var(--radius-chip)] text-left text-[13px] whitespace-nowrap text-[var(--color-ink)] outline-none hover:bg-[var(--color-veil-hover)] focus-visible:bg-[var(--color-veil-hover)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="flex items-center gap-2 w-full h-7 pointer-coarse:h-9 px-3 has-[svg]:pl-2.5 rounded-[var(--radius-chip)] text-left text-[13px] whitespace-nowrap text-[var(--color-ink)] outline-none hover:bg-[var(--color-veil-hover)] focus-visible:bg-[var(--color-veil-hover)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
+                {item.icon && (
+                  <item.icon
+                    className="shrink-0 w-4 h-4 text-[var(--color-graphite)]"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                )}
                 {item.label}
               </button>
             ))}
