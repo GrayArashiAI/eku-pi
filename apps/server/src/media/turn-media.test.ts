@@ -283,6 +283,28 @@ describe('TurnMediaGate.collectUpdates', () => {
     ]);
   });
 
+  it('carries what is above the cursor in her own messages, which never move it', async () => {
+    const { d, gate, ctx, entityId } = setup();
+    const a = await d.storeMedia(await noiseImage(1), 'image');
+    const { seq } = say(d, []);
+    const own = new MessageRepository(d.handle).insertMessage(
+      { id: 'msg_own', ...ctx.view, direction: 'out', createdAt: d.clock.now() },
+      [{ ordinal: 0, kind: 'image', contentId: a, status: 'ok', updatedAt: d.clock.now() }],
+    );
+    gate.recordPending(entityId, [{ messageId: own.id, contentId: a, demand: 'background' }]);
+    const collect = () =>
+      gate.collectUpdates(entityId, ctx, {
+        rowIds: new Set(),
+        firstDelivery: false,
+        cursor: seq,
+      });
+    expect(collect()).toBeNull();
+    described(d, a, { description: '一只猫' });
+    expect(collect()?.xml).toBe(
+      `<media_update>\n<media msg="m${own.seq}">[图片 #${id8(a)} 照片：一只猫]</media>\n</media_update>`,
+    );
+  });
+
   it('carries nothing on a first delivery and drops every unclaimed row', async () => {
     const { d, gate, ctx, entityId } = setup();
     const a = await d.storeMedia(await noiseImage(1), 'image');

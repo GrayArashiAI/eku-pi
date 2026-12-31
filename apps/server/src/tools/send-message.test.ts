@@ -12,7 +12,12 @@ import type { SendDecision, SendDraft } from '../gateway/send-approvals.js';
 import { omittedNote } from '../gateway/turn-input.js';
 import type { PreSendOutcome } from '../judgment/engine.js';
 import { MediaItemRepository } from '../media/repository.js';
-import { animatedGif, animatedWebp, noiseFrames } from '../test-harness/media-fixtures.js';
+import {
+  animatedGif,
+  animatedWebp,
+  noiseFrames,
+  solidPng,
+} from '../test-harness/media-fixtures.js';
 import { setup, text } from '../test-harness/tools-fixture.js';
 import type { PreparedCard } from './link-card.js';
 import type { PreSendCheckInput, PreSendContext, SendMessageToolContext } from './send-message.js';
@@ -223,12 +228,34 @@ describe('send_message', () => {
     const media = () => h.adapter.outbound.at(-1)?.request.media;
     expect(media()).toMatchObject({ contentId, fileType: 4, fileName: '故事.txt' });
     expect(h.filesSent).toEqual([{ contentId, messageId: sent.details.sentMessageIds[1] }]);
+    expect(text(sent)).not.toContain('发出的文件');
     expect(text(await h.readChat(h.view1, { limit: 5 }))).toContain(
       `[文件 #${contentId.slice(0, 8)}：故事.txt]`,
     );
 
     await h.send({ media_id: contentId });
     expect(media()).toMatchObject({ contentId, fileType: 4, fileName: '故事.txt' });
+  });
+
+  it('says what a picture shows that she sent by its file name', async () => {
+    const h = setup();
+    const pinned = await h.media.store.putBuffer(await solidPng(8, 8, [9, 9, 9]), {
+      kindHint: 'image',
+    });
+    const { contentId, relativePath, mimeType, byteSize } = pinned.stored;
+    h.addMediaItem(contentId, relativePath, { mimeType, byteSize });
+    pinned.release();
+    h.workspace.set('新年.png', { ok: true, file: { contentId, name: '新年.png', excerpt: null } });
+    const trigger = h.insertIn(h.view1, { userId: h.alice, text: '发我看看' });
+    h.setCtx(h.makeCtx(h.view1, { ...trigger, userId: h.alice }));
+
+    const sent = text(await h.send({ text: '给你', file: '新年.png' }));
+    expect(sent).toMatch(/^已发送 2 条消息（m2、m3），时间 [\d :-]+。/);
+    expect(sent.endsWith(`发出的文件是 [图片 #${contentId.slice(0, 8)}：两只猫]。`)).toBe(true);
+    // As a file it is one with a name, and she knows a picture of the chat already.
+    const asFile = text(await h.send({ file: '新年.png', as_file: '原图.png' }));
+    expect(asFile).not.toContain('发出的文件');
+    expect(text(await h.send({ media_id: contentId }))).not.toContain('发出的文件');
   });
 
   it('sends a video as a file under the name she gives, and shows it as one', async () => {

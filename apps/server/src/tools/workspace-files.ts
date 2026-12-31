@@ -2,6 +2,7 @@ import path from 'node:path';
 import { headOf, SHARED_ROOT, stripMentionDelimiters } from '@eku-pi/shared';
 import type { MediaDescriptionService } from '../media/describe/service.js';
 import type { OpenedMedia } from '../media/opened-media.js';
+import type { PendingMediaRef } from '../media/turn-media.js';
 import type { SandboxClient } from '../pi/sandbox-types.js';
 import { errorText } from '../util/error-text.js';
 
@@ -40,8 +41,10 @@ export class WorkspaceFiles {
       /** Refuses any path outside the entity's workspace and the shared files. */
       read: Pick<SandboxClient, 'readFile' | 'findShared'>;
       cwd: string;
-      library: Pick<OpenedMedia, 'addFile'>;
+      library: Pick<OpenedMedia, 'addFile' | 'lineOf'>;
       describer: Pick<MediaDescriptionService, 'noteStored'>;
+      /** Has her told the description of an attachment once there is one. */
+      awaitDescription: (ref: PendingMediaRef) => void;
     },
   ) {}
 
@@ -80,5 +83,15 @@ export class WorkspaceFiles {
   /** The file went out as an attachment of this message; a picture is described from now on. */
   noteSent(contentId: string, messageId: string): void {
     this.opts.describer.noteStored({ contentId, messageId, created: false });
+  }
+
+  /**
+   * The picture or video of this message as the chat history shows it. She knows it by its file
+   * name only, and what it shows is what the chat talks about next.
+   */
+  sentAs(contentId: string, messageId: string): string {
+    const { line, pending } = this.opts.library.lineOf(contentId);
+    if (pending) this.opts.awaitDescription({ messageId, contentId, demand: 'background' });
+    return line;
   }
 }

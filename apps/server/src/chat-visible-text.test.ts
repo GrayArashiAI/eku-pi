@@ -260,7 +260,7 @@ function toolTexts(): Visible[] {
             },
           },
           mediaIds: { resolve: noTurn },
-          files: { load: noTurn, noteSent: noTurn },
+          files: { load: noTurn, noteSent: noTurn, sentAs: noTurn },
           clock,
           logger,
           offer: {

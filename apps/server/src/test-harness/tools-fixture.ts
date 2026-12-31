@@ -202,6 +202,7 @@ export function setup() {
       noteSent: (contentId, messageId) => {
         filesSent.push({ contentId, messageId });
       },
+      sentAs: (contentId) => `[图片 #${contentId.slice(0, 8)}：两只猫]`,
     },
     clock,
     logger: pino({ level: 'silent' }),

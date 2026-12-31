@@ -62,6 +62,38 @@ interface ReadyUpdate {
   attachment: SerializableAttachment;
 }
 
+/** The entity's next turn gets the descriptions of these once they exist. */
+export function recordPendingMedia(
+  { db }: DatabaseHandle,
+  entityId: string,
+  refs: readonly PendingMediaRef[],
+  now: number,
+): void {
+  if (refs.length === 0) return;
+  db.transaction(() => {
+    for (const ref of refs) {
+      db.insert(mediaPendingUpdates)
+        .values({
+          entityId,
+          messageId: ref.messageId,
+          contentId: ref.contentId,
+          demand: ref.demand,
+          turnId: null,
+          createdAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [
+            mediaPendingUpdates.entityId,
+            mediaPendingUpdates.messageId,
+            mediaPendingUpdates.contentId,
+          ],
+          set: { demand: ref.demand, createdAt: now },
+        })
+        .run();
+    }
+  });
+}
+
 /**
  * Media around a turn: the wait for downloads and descriptions before a reply, and the
  * descriptions that arrived after a batch was delivered without them. Those are recorded per
@@ -112,10 +144,11 @@ export class TurnMediaGate {
   /**
    * The entity's unclaimed pending attachments that now have a description, as one
    * <media_update>. Rows older than pendingUpdateMaxAgeSec, rows of the batch's own messages
-   * (the batch renders them fresh), rows of messages above the cursor (a batch or steer that
-   * recorded them was never delivered, and the session does not hold them), and rows whose
-   * attachment can no longer be read or is gone are deleted; rows still without a description
-   * stay for a later turn. A first delivery opens a session that holds none of the earlier
+   * (the batch renders them fresh), rows of received messages above the cursor (a batch or steer
+   * that recorded them was never delivered, and the session does not hold them; her own messages
+   * are there by the result of their send, and never move the cursor), and rows whose attachment
+   * can no longer be read or is gone are deleted; rows still without a description stay for a
+   * later turn. A first delivery opens a session that holds none of the earlier
    * messages, so it deletes every row and carries none.
    */
   collectUpdates(
@@ -158,6 +191,7 @@ export class TurnMediaGate {
       const views = this.opts.viewBuilder.build(ctx, messageRows);
       const shown = new Map(views.map((view) => [view.seq, view.attachments]));
       const seqById = new Map(messageRows.map((r) => [r.id, r.seq]));
+      const own = new Set(messageRows.flatMap((r) => (r.direction === 'out' ? [r.id] : [])));
       const ready: ReadyUpdate[] = [];
       for (const row of live) {
         const seq = seqById.get(row.messageId);
@@ -167,7 +201,7 @@ export class TurnMediaGate {
         if (attachment === undefined || seq === undefined) {
           // The message left the view: the description has no attachment to name.
           drop.push(row);
-        } else if (batch.cursor === null || seq > batch.cursor) {
+        } else if (!own.has(row.messageId) && (batch.cursor === null || seq > batch.cursor)) {
           drop.push(row);
         } else if (attachment.describedBy !== undefined) {
           ready.push({ row, seq, index, attachment });
@@ -233,31 +267,7 @@ export class TurnMediaGate {
 
   /** Attachments a delivered batch or steer showed without a description yet. */
   recordPending(entityId: string, refs: readonly PendingMediaRef[]): void {
-    if (refs.length === 0) return;
-    const { db } = this.opts.handle;
-    const now = this.opts.clock.now();
-    db.transaction(() => {
-      for (const ref of refs) {
-        db.insert(mediaPendingUpdates)
-          .values({
-            entityId,
-            messageId: ref.messageId,
-            contentId: ref.contentId,
-            demand: ref.demand,
-            turnId: null,
-            createdAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [
-              mediaPendingUpdates.entityId,
-              mediaPendingUpdates.messageId,
-              mediaPendingUpdates.contentId,
-            ],
-            set: { demand: ref.demand, createdAt: now },
-          })
-          .run();
-      }
-    });
+    recordPendingMedia(this.opts.handle, entityId, refs, this.opts.clock.now());
   }
 
   /**

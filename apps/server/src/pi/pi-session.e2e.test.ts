@@ -285,6 +285,9 @@ function setupWorld(script: FakeLLMResponsePlan[]) {
     openedMedia: {
       open: () => Promise.reject(new Error('No pictures in this test')),
       addFile: () => Promise.reject(new Error('No files in this test')),
+      lineOf: () => {
+        throw new Error('No files in this test');
+      },
       resolve: () => ({ kind: 'not_found' }),
     },
     forwardedMedia: {

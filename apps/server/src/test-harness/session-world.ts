@@ -473,6 +473,9 @@ export function startManager(world: World, options: ManagerOptions = {}, scripts
     openedMedia: {
       open: () => Promise.reject(new Error('No picture scripted')),
       addFile: () => Promise.reject(new Error('No file scripted')),
+      lineOf: () => {
+        throw new Error('No file scripted');
+      },
       resolve: () => ({ kind: 'not_found' }),
       ...options.openedMedia,
     },

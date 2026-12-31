@@ -27,6 +27,7 @@ import type { ForwardedMedia } from '../media/forwarded-media.js';
 import type { MediaFiles } from '../media/media-files.js';
 import type { OpenedMedia } from '../media/opened-media.js';
 import type { SendPreparer } from '../media/send-prep.js';
+import { recordPendingMedia } from '../media/turn-media.js';
 import { visualMatchConfig } from '../media/visual-match.js';
 import { RECALL_MEMORY_TOOL } from '../memory/note.js';
 import type { MemoryToolsPort } from '../memory/recall-service.js';
@@ -96,7 +97,7 @@ export interface SessionToolsOptions {
   /** Answers inspect_media about videos, and about pictures when the step cannot see images. */
   describer: Pick<MediaDescriptionService, 'ask' | 'isAvailable' | 'noteStored'>;
   /** The pictures entities open and the workspace files they send. */
-  openedMedia: Pick<OpenedMedia, 'open' | 'addFile' | 'resolve'>;
+  openedMedia: Pick<OpenedMedia, 'open' | 'addFile' | 'lineOf' | 'resolve'>;
   forwardedMedia: Pick<ForwardedMedia, 'open'>;
   /** Behind recall_memory and remember, which a persona with memory on gets. */
   memoryTools: MemoryToolsPort;
@@ -258,6 +259,8 @@ export class SessionTools {
                 cwd,
                 library: openedMedia,
                 describer,
+                awaitDescription: (ref) =>
+                  recordPendingMedia(this.opts.handle, entity.id, [ref], this.clock.now()),
               })
             : null,
           clock: this.clock,

@@ -304,8 +304,11 @@ interface OutboundMedia {
   stickerDescription: string | null;
   /** What it reads for a file from the sandbox, or for a name she gave a file. */
   file: PreSendCheckInput['draft']['file'];
-  /** Runs once the message carrying it is recorded. */
-  onSent?: (messageId: string) => void;
+  /**
+   * Runs once the message carrying it is recorded. Gives what it shows, for a picture or video
+   * that she knows only by its file name.
+   */
+  onSent?: (messageId: string) => string | null;
   /** Ends the pin that keeps the file until the send is over. */
   release: () => void;
 }
@@ -401,7 +404,7 @@ export function createSendMessageTool(deps: {
   cards: Pick<LinkCards, 'prepare'>;
   mediaIds: Pick<MediaIdResolver, 'resolve'>;
   /** null where the offer has no files. */
-  files: Pick<WorkspaceFiles, 'load' | 'noteSent'> | null;
+  files: Pick<WorkspaceFiles, 'load' | 'noteSent' | 'sentAs'> | null;
   clock: Clock;
   logger: Logger;
   offer: SendMessageOffer;
@@ -671,11 +674,12 @@ export function createSendMessageTool(deps: {
     }
     const given = named(prepared, asFile);
     const name = given ?? loaded.file.name;
+    const kind = given === null ? prepared.file.mediaKind : 'file';
     return {
       payload: toMediaPayload(prepared.file, name),
       row: {
         ordinal: 0,
-        kind: given === null ? prepared.file.mediaKind : 'file',
+        kind,
         contentId,
         status: 'ok',
         label: name,
@@ -683,7 +687,12 @@ export function createSendMessageTool(deps: {
       },
       stickerDescription: null,
       file: { name, excerpt },
-      onSent: (messageId) => files.noteSent(contentId, messageId),
+      onSent: (messageId) => {
+        files.noteSent(contentId, messageId);
+        return kind === 'image' || kind === 'gif' || kind === 'video'
+          ? files.sentAs(contentId, messageId)
+          : null;
+      },
       release: prepared.release,
     };
   }
@@ -804,6 +813,7 @@ export function createSendMessageTool(deps: {
         const sentMessageIds: string[] = [];
         const sentSeqs: number[] = [];
         let lastSentAt = deps.clock.now();
+        let shown: string | null = null;
         /** Mentions that went out as plain text, because QQ refused the Markdown they need. */
         const unnotified = new Set<MentionTarget>();
 
@@ -909,7 +919,7 @@ export function createSendMessageTool(deps: {
           sentSeqs.push(inserted.seq);
           lastSentAt = res.sentAt;
           turn.onSentMessageRecord(inserted.id);
-          segment.media?.onSent?.(inserted.id);
+          shown = segment.media?.onSent?.(inserted.id) ?? shown;
           return null;
         };
 
@@ -972,7 +982,7 @@ export function createSendMessageTool(deps: {
                 unnotified.size > 0
                   ? `@ 没有生效，${[...unnotified].map((t) => t.uid).join('、')} 不会收到通知。`
                   : ''
-              }`,
+              }${shown === null ? '' : `发出的文件是 ${shown}。`}`,
             },
           ],
           details: { sentMessageIds },

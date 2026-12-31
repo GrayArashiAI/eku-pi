@@ -90,13 +90,18 @@ export class OpenedMedia {
       // Out of time: the media is there, only without its description.
       if (!abortedByDeadline(time.signal)) throw err;
     }
+    return { ok: true, contentId, line: this.lineOf(contentId).line };
+  }
+
+  /** A picture or video as the chat history shows it, and whether its description is yet to come. */
+  lineOf(contentId: string): { line: string; pending: boolean } {
+    const shown = this.opts.viewBuilder.storedVisual(contentId);
     return {
-      ok: true,
-      contentId,
-      line: renderAttachmentText(this.opts.viewBuilder.storedVisual(contentId), {
-        maxOcrChars: settings.get().media.maxOcrChars,
+      line: renderAttachmentText(shown, {
+        maxOcrChars: this.opts.settings.get().media.maxOcrChars,
         includeId: true,
       }),
+      pending: shown.describeState === 'pending',
     };
   }
 

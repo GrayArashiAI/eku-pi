@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PendingMediaRef } from '../media/turn-media.js';
 import { WorkspaceFiles } from './workspace-files.js';
 
 const CWD = '/workspaces/ent_1';
@@ -7,6 +8,7 @@ function setup(files: Record<string, Buffer | Error>, shared: string | null = nu
   const reads: string[] = [];
   const added: Buffer[] = [];
   const noted: Array<{ contentId: string; messageId: string; created: boolean }> = [];
+  const awaited: PendingMediaRef[] = [];
   const workspace = new WorkspaceFiles({
     read: {
       readFile: async (target) => {
@@ -24,10 +26,12 @@ function setup(files: Record<string, Buffer | Error>, shared: string | null = nu
         added.push(bytes);
         return `content_${added.length}`;
       },
+      lineOf: (contentId) => ({ line: `[图片 #${contentId}]`, pending: contentId === 'new' }),
     },
     describer: { noteStored: (input) => noted.push(input) },
+    awaitDescription: (ref) => awaited.push(ref),
   });
-  return { workspace, reads, added, noted };
+  return { workspace, reads, added, noted, awaited };
 }
 
 describe('WorkspaceFiles', () => {
@@ -102,5 +106,13 @@ describe('WorkspaceFiles', () => {
     const { workspace, noted } = setup({});
     workspace.noteSent('content_1', 'msg_1');
     expect(noted).toEqual([{ contentId: 'content_1', messageId: 'msg_1', created: false }]);
+  });
+
+  it('tells what a sent picture shows, or has it told once that is known', () => {
+    const { workspace, awaited } = setup({});
+    expect(workspace.sentAs('known', 'msg_1')).toBe('[图片 #known]');
+    expect(awaited).toEqual([]);
+    expect(workspace.sentAs('new', 'msg_2')).toBe('[图片 #new]');
+    expect(awaited).toEqual([{ messageId: 'msg_2', contentId: 'new', demand: 'background' }]);
   });
 });
