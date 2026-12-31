@@ -110,10 +110,23 @@ jobs:
           jq -e '.isolation.available' health.json
       - name: The sandbox can open a web page
         run: |
-          docker compose exec -T sandbox curl -fsS http://127.0.0.1:4100/rpc/page \
-            -H "Authorization: Bearer $(sudo cat docker/secrets/sandbox_token)" \
-            -H 'Content-Type: application/json' \
-            -d '{"url":"https://example.com/","timeoutMs":30000,"maxBytes":100000}' | tee page.json
-          jq -e '.html | contains("Example Domain")' page.json
+          open_page() {
+            docker compose exec -T sandbox curl -sS http://127.0.0.1:4100/rpc/page \
+              -H "Authorization: Bearer $(sudo cat docker/secrets/sandbox_token)" \
+              -H 'Content-Type: application/json' \
+              -d '{"url":"https://example.com/","timeoutMs":30000,"maxBytes":100000}' | tee page.json
+            jq -e '.html | contains("Example Domain")' page.json
+          }
+          open_page
+          # With a DNS server of its own, Docker asks it from inside the container.
+          echo 'services: { sandbox: { dns: [1.1.1.1] } }' > compose.dns.yaml
+          export COMPOSE_FILE="$COMPOSE_FILE:compose.dns.yaml"
+          docker compose up -d --no-deps --wait --wait-timeout 60 sandbox
+          open_page
+          # Commands, which run under this uid, still reach no DNS server themselves.
+          if docker compose exec -T -u 10001 sandbox node -e "
+            const resolver = new (require('node:dns').promises.Resolver)({ timeout: 3000, tries: 1 });
+            resolver.setServers(['1.1.1.1']);
+            resolver.resolve4('example.com').catch(() => process.exit(1));"; then exit 1; fi
       - if: failure()
         run: docker compose logs --no-color
