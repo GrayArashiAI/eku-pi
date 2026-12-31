@@ -138,7 +138,7 @@ export function UpdateBlock({ focused }: { focused: boolean }) {
               <StatusDot
                 tone="info"
                 busy
-                label={away ? '正在重新启动' : `正在下载 ${(canInstall && available) || '新版本'}`}
+                label={away ? '正在重新启动' : `正在下载${canInstall ? ` ${available}` : '新版本'}`}
               />
             ) : (
               <>
