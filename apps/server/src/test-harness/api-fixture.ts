@@ -34,12 +34,15 @@ afterEach(async () => {
 type FixtureOptions = Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'> & {
   /** Nothing answers at the sandbox's address. */
   sandboxDown?: boolean;
+  /** Answers a request in the sandbox's place. */
+  sandboxAnswer?: (route: string) => Response | undefined;
   /** The version the sandbox answers with, when not this one; null for none at all. */
   sandboxVersion?: () => string | null;
 };
 
 export async function harness({
   sandboxDown = false,
+  sandboxAnswer,
   sandboxVersion,
   ...opts
 }: FixtureOptions = {}): Promise<ServerHarness> {
@@ -55,6 +58,8 @@ export async function harness({
     dataDir: tmpDir,
     sandboxFetch: async (url, init) => {
       if (sandboxDown) throw new TypeError('fetch failed');
+      const answer = sandboxAnswer?.(new URL(url).pathname);
+      if (answer) return answer;
       const res = await sandbox.request(url, init);
       const version = sandboxVersion?.();
       if (version === null) res.headers.delete(SANDBOX_VERSION_HEADER);

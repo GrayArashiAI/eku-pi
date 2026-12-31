@@ -110,7 +110,7 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 
 - 不用 Docker 运行时，写在 `.env` 里的 `NODE_USE_ENV_PROXY` 不起作用，要在启动命令里加上 `--use-env-proxy`：`node --use-env-proxy --env-file=.env apps/server/dist/index.js`。
 - 容器里的 `127.0.0.1` 指容器自己。代理运行在同一台主机上时，地址写 `host.docker.internal`，并让代理软件接受来自局域网的连接。
-- `NO_PROXY` 里要保留 `sandbox`，否则 `bash` 和工作区文件不能使用；要保留 `updater`，否则不能[在后台更新](./operations.md#在后台更新)。模型运行在局域网的其他机器上时，把它的地址也加进去。
+- `NO_PROXY` 里要保留 `sandbox`，否则 `bash`、工作区和共享区域不能使用；要保留 `updater`，否则不能[在后台更新](./operations.md#在后台更新)。模型运行在局域网的其他机器上时，把它的地址也加进去。
 - 角色打开网页、读取 X 推文、抖音和 B 站内容时不使用这个代理，仍然直接连接。
 - 代理软件使用 fake-ip 模式时，所有域名都会解析到 `198.18` 开头的地址，程序会拒绝打开网页和下载图片。请改用 redir-host 模式，或者让这台主机不使用 fake-ip。
 
@@ -156,11 +156,11 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 | 变量                              | 默认值                | 说明                                                                                                           |
 | --------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `SANDBOX_EGRESS_TCP_PORTS`        | `80,443`              | `bash` 和浏览器可以连接的公网 TCP 端口，最多 15 个。空字符串表示都不允许                                       |
-| `SANDBOX_WORKSPACE_QUOTA_BYTES`   | `1000000000`（1 GB）  | 每个工作区的总大小                                                                                             |
-| `SANDBOX_WORKSPACE_MAX_ENTRIES`   | `100000`              | 每个工作区最多的文件和目录数                                                                                   |
+| `SANDBOX_WORKSPACE_QUOTA_BYTES`   | `1000000000`（1 GB）  | 每个工作区的总大小，共享区域也按它计算                                                                         |
+| `SANDBOX_WORKSPACE_MAX_ENTRIES`   | `100000`              | 每个工作区最多的文件和目录数，共享区域也按它计算                                                               |
 | `SANDBOX_QUOTA_CHECK_INTERVAL_MS` | `1000`                | `bash` 运行时每隔多久检查一次用量，范围是 100 到 60000。超出限制的命令会被停止，间隔越长，停止前可能多写的越多 |
 | `SANDBOX_FSIZE_BYTES`             | `256000000`（256 MB） | `bash` 能写的单个文件大小                                                                                      |
-| `SANDBOX_MAX_READ_BYTES`          | `20000000`（20 MB）   | 能读取的最大文件                                                                                               |
+| `SANDBOX_MAX_READ_BYTES`          | `20000000`（20 MB）   | 角色能读取的最大文件。在后台预览和下载不受它限制                                                               |
 | `SANDBOX_MAX_CONCURRENT_RUNS`     | `4`                   | 同时运行的 `bash` 命令数                                                                                       |
 | `SANDBOX_NPROC`                   | `320`                 | 沙盒用户的进程和线程数上限，同时运行的命令和浏览器合在一起计算，浏览器大约使用 100 个                          |
 | `SANDBOX_BASH_PROC`               | `none`                | `bash` 能否读取 `/proc`：`none` 或 `ro`（只读）                                                                |
@@ -177,12 +177,12 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 | ---------------------- | -------------------------------------- | -------------------------------------------------------- |
 | `SANDBOX_HOST`         | `0.0.0.0`                              | 监听的地址                                               |
 | `SANDBOX_PORT`         | `4100`                                 | 监听的端口，不能同时出现在 `SANDBOX_EGRESS_TCP_PORTS` 里 |
-| `WORKSPACES_DIR`       | `/workspaces`                          | 工作区的目录                                             |
+| `WORKSPACES_DIR`       | `/workspaces`                          | 工作区和共享区域的目录                                   |
 | `SANDBOX_HELPER_PATH`  | `/usr/local/libexec/eku/landlock-exec` | Landlock 辅助程序的路径                                  |
 | `SANDBOX_BROWSER_PATH` | `/opt/headless-shell/headless-shell`   | Chrome 的路径，文件不存在时不使用浏览器                  |
 | `SANDBOX_TOKEN_FILE`   | 由入口脚本设置                         | 和程序共用的令牌文件                                     |
 
-`docker/workspaces` 由沙盒容器在启动时创建并设置权限，属主是 `root:10001`。里面每个对话有一个工作区，`.run-tmp` 存放命令运行时的临时文件，运行结束就删除。
+`docker/workspaces` 由沙盒容器在启动时创建并设置权限，属主是 `root:10001`。里面每个对话有一个工作区，`shared` 是共享区域，`.run-tmp` 存放命令运行时的临时文件和没有传完的文件，用完就删除。
 
 ## 不用 Docker 运行
 
@@ -192,7 +192,7 @@ pnpm build
 node --env-file=.env apps/server/dist/index.js
 ```
 
-`.env` 里要有 `NODE_ENV=production`、`EKU_MASTER_KEY`、登录方式和 `SANDBOX_TOKEN_FILE`。后台默认只有本机能打开，要让其他设备访问时设置 `HOST`。没有运行沙盒时，令牌文件也是必需的，只是 `bash` 和工作区文件不能用。
+`.env` 里要有 `NODE_ENV=production`、`EKU_MASTER_KEY`、登录方式和 `SANDBOX_TOKEN_FILE`。后台默认只有本机能打开，要让其他设备访问时设置 `HOST`。没有运行沙盒时，令牌文件也是必需的，只是 `bash`、工作区和共享区域不能用。
 
 ## 在 Docker 外运行沙盒
 
@@ -204,10 +204,16 @@ NODE_ENV=development SANDBOX_HOST=127.0.0.1 SANDBOX_TOKEN=local-dev-token-1234 \
   WORKSPACES_DIR="$PWD/data/workspaces" pnpm dev:sandbox
 ```
 
-`WORKSPACES_DIR` 要写绝对路径。这样可以读写工作区文件。`bash` 只能在启用了 Landlock 的 Linux 上运行，还要先编译辅助程序，并用 `SANDBOX_HELPER_PATH` 指向它：
+`WORKSPACES_DIR` 要写绝对路径。这样可以读写工作区和共享区域的文件。`bash` 只能在启用了 Landlock 的 Linux 上运行，还要先编译辅助程序，并用 `SANDBOX_HELPER_PATH` 指向它：
 
 ```bash
 gcc -O2 -o data/landlock-exec apps/sandbox/native/landlock-exec.c
+```
+
+角色在命令里用 `/shared` 读取共享区域，所以还要建一个链接：
+
+```bash
+sudo ln -s "$PWD/data/workspaces/shared" /shared
 ```
 
 直接运行时没有容器里的防火墙，`bash` 可能访问到你的内网，只适合开发。

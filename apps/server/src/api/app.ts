@@ -24,7 +24,7 @@ import type { VideoTool } from '../media/video-tool.js';
 import type { MemoryService } from '../memory/service.js';
 import type { MessageViewBuilder } from '../messages/message-view.js';
 import type { SafeFetcher } from '../net/safe-fetch.js';
-import type { SandboxHealth, WorkspaceFilesFactory } from '../pi/sandbox-types.js';
+import type { PlaceFilesFactory, SandboxHealth } from '../pi/sandbox-types.js';
 import type { EntitySessionManager } from '../pi/session-manager.js';
 import { ModelSyncError, type ProviderCatalog } from '../providers/catalog.js';
 import type { KeyPool } from '../providers/key-pool.js';
@@ -45,6 +45,7 @@ import { registerAuthRoutes } from './auth-routes.js';
 import { registerAvatarRoutes } from './avatar-routes.js';
 import { registerBilibiliRoutes } from './bilibili-routes.js';
 import { registerEntityRoutes } from './entity-routes.js';
+import { registerFileRoutes, workspaceAccess } from './file-routes.js';
 import { noStoreJson, sameOriginOnly } from './http.js';
 import { registerJudgmentRoutes } from './judgment-routes.js';
 import { registerMediaRoutes } from './media-routes.js';
@@ -64,7 +65,6 @@ import { registerTransferRoutes } from './transfer-routes.js';
 import { registerUpdateRoutes } from './update-routes.js';
 import { registerUploadRoutes } from './upload-routes.js';
 import { registerWakeupRoutes } from './wakeup-routes.js';
-import { registerWorkspaceRoutes, workspaceAccess } from './workspace-routes.js';
 
 export interface ServerAppDeps {
   startedAt: number;
@@ -93,7 +93,7 @@ export interface ServerAppDeps {
   sendPrep: SendPreparer;
   uploads: UploadStore;
   sandboxHealth: SandboxHealth;
-  openWorkspace: WorkspaceFilesFactory;
+  openPlace: PlaceFilesFactory;
   catalog: ProviderCatalog;
   keyPool: KeyPool;
   logger: Logger;
@@ -258,7 +258,7 @@ export function createServerApp(options: ServerAppDeps): Hono {
   registerMemoryRoutes(app, deps);
   registerBilibiliRoutes(app, deps);
   registerWakeupRoutes(app, { wakeups: deps.wakeups, entities: entityRepo });
-  registerWorkspaceRoutes(app, { ...deps, entities: entityRepo });
+  registerFileRoutes(app, { ...deps, entities: entityRepo });
   registerStaticApp(app, deps);
 
   return app;

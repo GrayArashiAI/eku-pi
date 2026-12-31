@@ -3,8 +3,9 @@ import path from 'node:path';
 import { sandboxTokenSchema } from '@eku-pi/shared';
 
 /**
- * Directory in the workspaces root that holds every run's TMPDIR. No entity id starts with a dot,
- * so it never collides with a workspace; the entrypoint creates it with the same name.
+ * Directory in the workspaces root that holds every run's TMPDIR, and what the daemon writes until
+ * it is complete. No entity id starts with a dot, so it never collides with a workspace; the
+ * entrypoint creates it with the same name.
  */
 export const RUN_TMP_DIR_NAME = '.run-tmp';
 

@@ -1,22 +1,21 @@
-import type { OwnerMessage, WorkspaceFileAdded } from '@eku-pi/shared';
+import { characterPath, type FileAdded, type OwnerMessage, SHARED_PLACE } from '@eku-pi/shared';
 import { useSyncExternalStore } from 'react';
 import { apiFetch } from '../../api/client.js';
+import { nameOf, type PlacedFile, toPlace } from '../../api/files.js';
 import { type UploadProgress, uploadFile } from '../../api/upload.js';
-import {
-  nameOf,
-  removeFromWorkspace,
-  toWorkspace,
-  type WorkspaceFile,
-} from '../../api/workspace.js';
+
+type Stored = Pick<PlacedFile, 'place' | 'path'>;
 
 export interface DraftFile {
   id: number;
   name: string;
   byteLength: number | null;
-  /** null for one that was chosen in the workspace. */
+  /** null for one that was chosen among those that are there already. */
   file: File | null;
-  /** Where it is in the chat's workspace, once it is there. */
-  path: string | null;
+  /** Where it is, once it is there. */
+  stored: Stored | null;
+  /** Of one that was chosen, when that is known. */
+  modifiedAt: number | null;
   /** While it is on its way. */
   progress: UploadProgress | null;
   failed: boolean;
@@ -66,44 +65,64 @@ export function writeDraft(entityId: string, text: string): void {
   change(entityId, { text });
 }
 
+/** As the character names it, which tells the files of all places in one chat apart. */
+const namedBy = ({ place, path }: Stored) => characterPath(place, path);
+
+const isAttached = (named: string, { files }: Draft) =>
+  files.some(({ stored }) => stored !== null && namedBy(stored) === named);
+
+/** false while the message is being sent, when nothing more goes along. */
 function attach(
   entityId: string,
-  files: ReadonlyArray<Pick<DraftFile, 'name' | 'byteLength' | 'file' | 'path'>>,
-): void {
+  files: ReadonlyArray<Omit<DraftFile, 'id' | 'progress' | 'failed'>>,
+): boolean {
   const draft = draftOf(entityId);
-  if (draft.sending) return;
+  if (draft.sending) return false;
   const added = files.map((file) => {
     lastFileId += 1;
     return { ...file, id: lastFileId, progress: null, failed: false };
   });
   change(entityId, { files: [...draft.files, ...added], error: null });
+  return true;
 }
 
 export function attachFiles(entityId: string, files: readonly File[]): void {
   attach(
     entityId,
-    files.map((file) => ({ name: file.name, byteLength: file.size, file, path: null })),
+    files.map((file) => ({
+      name: file.name,
+      byteLength: file.size,
+      file,
+      stored: null,
+      modifiedAt: null,
+    })),
   );
 }
 
-/** Files that are in the chat's workspace already; one that is attached is not added again. */
-export function attachFromWorkspace(entityId: string, files: readonly WorkspaceFile[]): void {
-  const attached = new Set(draftOf(entityId).files.map((f) => f.path));
-  attach(
+/**
+ * Files of the shared area or of the chat's workspace; one that is attached is not added again.
+ * false when the message is being sent and takes none.
+ */
+export function attachExisting(entityId: string, files: readonly PlacedFile[]): boolean {
+  const draft = draftOf(entityId);
+  return attach(
     entityId,
     files
-      .filter(({ path }) => !attached.has(path))
-      .map((file) => ({ ...file, name: nameOf(file.path), file: null })),
+      .filter((file) => !isAttached(namedBy(file), draft))
+      .map(({ place, path, byteLength, modifiedAt }) => ({
+        name: nameOf(path),
+        byteLength,
+        file: null,
+        stored: { place, path },
+        modifiedAt,
+      })),
   );
 }
 
+/** Takes a file off the message. Where it is stored, it stays. */
 export function detachFile(entityId: string, id: number): void {
   const { files } = draftOf(entityId);
-  const gone = files.find((f) => f.id === id);
   change(entityId, { files: files.filter((f) => f.id !== id), error: null });
-  // It went up for a message that then failed, and nothing else names it. What was chosen in the
-  // workspace stays there.
-  if (gone?.file && gone.path !== null) removeFromWorkspace(entityId, gone.path).catch(() => {});
 }
 
 export function postOwnerMessage(
@@ -117,8 +136,8 @@ export function postOwnerMessage(
 }
 
 /**
- * Puts the files into the chat's workspace, one after another, then sends the message that names
- * them. true once it is sent; otherwise the draft stays, with the files that are there already.
+ * Puts the files into the shared area, one after another, then sends the message that names them.
+ * true once it is sent; otherwise the draft stays, with the files that are there already.
  */
 export async function sendDraft(entityId: string): Promise<boolean> {
   const { text, files, sending } = draftOf(entityId);
@@ -127,13 +146,14 @@ export async function sendDraft(entityId: string): Promise<boolean> {
   running.set(entityId, controller);
   change(entityId, { sending: true, error: null });
   try {
-    const paths: string[] = [];
-    for (const { id, file, path } of files) {
-      if (path !== null) paths.push(path);
-      else if (file !== null) paths.push(await put(id, file));
+    // The same file attached twice is stored once.
+    const named = new Set<string>();
+    for (const { id, file, stored } of files) {
+      if (stored !== null) named.add(namedBy(stored));
+      else if (file !== null) named.add(namedBy(await put(id, file)));
     }
     controller.signal.throwIfAborted();
-    await postOwnerMessage(entityId, { text: text.trim(), files: paths });
+    await postOwnerMessage(entityId, { text: text.trim(), files: [...named] });
     drafts.delete(entityId);
     change(entityId, {});
     return true;
@@ -147,16 +167,17 @@ export async function sendDraft(entityId: string): Promise<boolean> {
     running.delete(entityId);
   }
 
-  async function put(id: number, file: File): Promise<string> {
+  async function put(id: number, file: File): Promise<Stored> {
     changeFile(entityId, id, { failed: false });
     try {
-      const { path } = await uploadFile<WorkspaceFileAdded>({
-        ...toWorkspace(entityId, file, { existing: 'number' }),
+      const { path } = await uploadFile<FileAdded>({
+        ...toPlace(SHARED_PLACE, file, { existing: 'number' }),
         signal: controller.signal,
         onProgress: (progress) => changeFile(entityId, id, { progress }),
       });
-      changeFile(entityId, id, { path, progress: null });
-      return path;
+      const stored = { place: SHARED_PLACE, path };
+      changeFile(entityId, id, { stored, progress: null });
+      return stored;
     } catch (err) {
       const stopped = controller.signal.aborted;
       changeFile(entityId, id, { progress: null, failed: !stopped });

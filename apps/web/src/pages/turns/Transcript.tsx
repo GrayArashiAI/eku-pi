@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ApiError, apiFetch } from '../../api/client.js';
+import { apiFetch } from '../../api/client.js';
 import { FOLD_MS, mark, prefersStill } from '../../components/fold.js';
 import { Button } from '../../components/ui/button.js';
 import { EmptyState, InlineBanner, SkeletonRows } from '../../components/ui/status.js';
@@ -57,8 +57,6 @@ export function useTranscript(target: TranscriptTarget | undefined) {
     queryKey: ['transcript', target],
     enabled: target !== undefined,
     staleTime: 0,
-    // A chat or a turn that is gone stays gone.
-    retry: (count, error) => count < 3 && !(error instanceof ApiError && error.status === 404),
     initialPageParam: { ...target } as Record<string, string>,
     queryFn: ({ pageParam }) =>
       apiFetch<TranscriptPage>(`/api/transcript?${new URLSearchParams(pageParam)}`),

@@ -19,7 +19,7 @@ The person who self-hosts Eku π, a chat agent platform with a QQ bot adapter. W
 The console configures and observes the bots without editing JSON or the database:
 
 - **Configuration**, one page per layer: Providers (one credential each) → Model Groups (ordered steps per purpose, with fallback) → Personas (prompt, tools, sticker packs, skills) → Bot Accounts → Entities, which bind an account, a chat, a persona and a model group.
-- **People and content**: users and groups per bot account, sticker packs with hand-written descriptions, the media library, long-term memories, scheduled wakeups.
+- **People and content**: users and groups per bot account, sticker packs with hand-written descriptions, the media library, the files that all chats share and those in each chat's workspace, long-term memories, scheduled wakeups.
 - **Observation**: the overview, notifications, every turn with its exact prompt, tool calls and cost, and why each message was answered or left.
 
 ## Operating Context
@@ -38,7 +38,7 @@ The console configures and observes the bots without editing JSON or the databas
 ## Brand Commitments
 
 - The name is **Eku π**.
-- Light and near-monochrome: one white panel on pale grey, half-pixel edges, colour only for states and chart data, monospace only for prompts, JSON and XML. `DESIGN.md` has the details.
+- Light and near-monochrome: one white panel on pale grey, half-pixel edges, colour only for states and chart data, monospace only for prompts, JSON, XML and the text of files. `DESIGN.md` has the details.
 
 ## Product Principles
 

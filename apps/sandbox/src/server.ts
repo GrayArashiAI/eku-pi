@@ -1,11 +1,16 @@
 import crypto from 'node:crypto';
 import {
   SANDBOX_BROWSER_HEADER,
+  SANDBOX_FILE_MODIFIED_HEADER,
+  SANDBOX_FILE_SIZE_HEADER,
   SANDBOX_MEMORY_HEADER,
   SANDBOX_VERSION_HEADER,
   type SandboxErrorResponse,
+  SHARED_PLACE,
   sandboxAccessRequestSchema,
   sandboxBashRequestSchema,
+  sandboxFileRequestSchema,
+  sandboxFindRequestSchema,
   sandboxHealthResponseSchema,
   sandboxListRequestSchema,
   sandboxMkdirRequestSchema,
@@ -13,6 +18,9 @@ import {
   sandboxPageRequestSchema,
   sandboxReadRequestSchema,
   sandboxRemoveRequestSchema,
+  sandboxStatRequestSchema,
+  sandboxTransferRequestSchema,
+  sandboxUsageRequestSchema,
   sandboxWriteRequestSchema,
 } from '@eku-pi/shared';
 import { type Context, Hono } from 'hono';
@@ -20,19 +28,24 @@ import { ZodError, type z } from 'zod';
 import { BrowserError, type PageBrowser } from './browser.js';
 import { EntityLock } from './entity-lock.js';
 import {
-  ensureEntityWorkspace,
+  ensurePlace,
   resolveJailedDirectory,
   SandboxRequestError,
   SandboxSecurityError,
   sandboxAccess,
+  sandboxFind,
   sandboxList,
   sandboxMkdir,
+  sandboxOpenFile,
   sandboxReadFile,
   sandboxRemove,
+  sandboxStat,
+  sandboxUsage,
   sandboxWriteFile,
-  type WorkspaceUsage,
+  WorkspaceUsage,
 } from './fs-ops.js';
 import { type BashRunner, SandboxUnavailableError } from './runner.js';
+import { sandboxTransfer } from './transfer.js';
 import { VERSION } from './version.js';
 
 // Re-exported so the package entry (dist/server.js, and the vitest alias to this file) gives
@@ -61,13 +74,14 @@ export {
   type LandlockRunnerOptions,
   SandboxUnavailableError,
 } from './runner.js';
+export { restoreModes } from './tree.js';
 
 export interface SandboxAppOptions {
   workspacesRoot: string;
   authToken: string;
   runner: BashRunner;
   maxReadBytes: number;
-  /** Write and mkdir that would add data are refused over quota when set; index.ts always sets it. */
+  /** The limits of each place; without it there are none. index.ts always sets it. */
   workspaceUsage?: WorkspaceUsage;
   /** Absent where no page can be opened. */
   browser?: PageBrowser;
@@ -105,6 +119,12 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
   const app = new Hono();
   const lock = new EntityLock();
   const root = opts.workspacesRoot;
+  const usage =
+    opts.workspaceUsage ??
+    new WorkspaceUsage({
+      quotaBytes: Number.MAX_SAFE_INTEGER,
+      maxEntries: Number.MAX_SAFE_INTEGER,
+    });
 
   app.get('/health', (c) =>
     c.json(sandboxHealthResponseSchema.parse({ ok: true, isolation: opts.runner.isolation }), 200, {
@@ -165,7 +185,7 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
   app.post('/rpc/write', async (c) => {
     const req = await parseBody(c, sandboxWriteRequestSchema);
     const result = await lock.run(req.entityId, () =>
-      sandboxWriteFile(root, req.entityId, req.path, req.data, req.encoding, opts.workspaceUsage),
+      sandboxWriteFile(root, req.entityId, req.path, req.data, req.encoding, usage),
     );
     return c.json(result);
   });
@@ -180,14 +200,52 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
 
   app.post('/rpc/list', async (c) => {
     const req = await parseBody(c, sandboxListRequestSchema);
-    const result = await lock.run(req.entityId, () => sandboxList(root, req.entityId, req.path));
+    const result = await lock.run(req.entityId, () =>
+      sandboxList(root, req.entityId, req.path, req.limit),
+    );
+    return c.json(result);
+  });
+
+  app.post('/rpc/stat', async (c) => {
+    const req = await parseBody(c, sandboxStatRequestSchema);
+    const result = await lock.run(req.entityId, () => sandboxStat(root, req.entityId, req.path));
+    return c.json(result);
+  });
+
+  app.post('/rpc/file', async (c) => {
+    const req = await parseBody(c, sandboxFileRequestSchema);
+    // Held only until the file is open: a slow reader must not keep the chat waiting.
+    const file = await lock.run(req.entityId, () =>
+      sandboxOpenFile(root, req.entityId, req.path, { start: req.start, end: req.end }),
+    );
+    return new Response(file.body, {
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-length': String(file.byteLength),
+        [SANDBOX_FILE_SIZE_HEADER]: String(file.size),
+        [SANDBOX_FILE_MODIFIED_HEADER]: String(file.modifiedAt),
+      },
+    });
+  });
+
+  app.post('/rpc/find', async (c) => {
+    const req = await parseBody(c, sandboxFindRequestSchema);
+    const result = await lock.run(req.entityId, () =>
+      sandboxFind(root, req.entityId, req.query, req.limit),
+    );
+    return c.json(result);
+  });
+
+  app.post('/rpc/usage', async (c) => {
+    const req = await parseBody(c, sandboxUsageRequestSchema);
+    const result = await lock.run(req.entityId, () => sandboxUsage(root, req.entityId, usage));
     return c.json(result);
   });
 
   app.post('/rpc/mkdir', async (c) => {
     const req = await parseBody(c, sandboxMkdirRequestSchema);
     const result = await lock.run(req.entityId, () =>
-      sandboxMkdir(root, req.entityId, req.path, opts.workspaceUsage),
+      sandboxMkdir(root, req.entityId, req.path, usage),
     );
     return c.json(result);
   });
@@ -195,7 +253,15 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
   app.post('/rpc/remove', async (c) => {
     const req = await parseBody(c, sandboxRemoveRequestSchema);
     const result = await lock.run(req.entityId, () =>
-      sandboxRemove(root, req.entityId, req.path, opts.workspaceUsage),
+      sandboxRemove(root, req.entityId, req.path, usage),
+    );
+    return c.json(result);
+  });
+
+  app.post('/rpc/transfer', async (c) => {
+    const { from, to, move } = await parseBody(c, sandboxTransferRequestSchema);
+    const result = await lock.runBoth(from.entityId, to.entityId, () =>
+      sandboxTransfer(root, from, to, move, usage),
     );
     return c.json(result);
   });
@@ -207,13 +273,14 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
     }
     const signal = c.req.raw.signal;
     const result = await lock.run(req.entityId, () => {
-      const workspaceReal = ensureEntityWorkspace(root, req.entityId);
+      const workspaceReal = ensurePlace(root, req.entityId);
       const cwdReal =
         req.cwd === undefined ? workspaceReal : resolveJailedDirectory(root, req.entityId, req.cwd);
       return opts.runner.run(
         {
           entityId: req.entityId,
           workspaceReal,
+          sharedReal: ensurePlace(root, SHARED_PLACE),
           cwdReal,
           command: req.command,
           timeoutMs: req.timeoutMs,

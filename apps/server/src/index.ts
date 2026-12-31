@@ -62,7 +62,7 @@ async function main() {
     sendPrep: services.sendPrep,
     uploads: services.uploads,
     sandboxHealth: services.sandboxHealth,
-    openWorkspace: services.openWorkspace,
+    openPlace: services.openPlace,
     catalog: services.catalog,
     keyPool: services.keyPool,
     logger,

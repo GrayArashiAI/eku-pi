@@ -82,17 +82,53 @@ export const noStoreJson: MiddlewareHandler = async (c, next) => {
   }
 };
 
-/**
- * The content-disposition of a download named `name`, with `fallback` for clients that read only
- * the ASCII name. encodeURIComponent leaves ' ( ) * as they are, which the RFC 5987 value form
- * does not allow.
- */
+/** The content-disposition of a download named `name`. */
 export function attachment(fallback: string, name: string): string {
+  return `attachment; ${fileName(fallback, name)}`;
+}
+
+/** Of a file that is shown: `name` is what it is called when it is saved from there. */
+export function inline(fallback: string, name: string): string {
+  return `inline; ${fileName(fallback, name)}`;
+}
+
+/**
+ * `fallback` is for clients that read only the ASCII name. encodeURIComponent leaves ' ( ) * as
+ * they are, which the RFC 5987 value form does not allow.
+ */
+function fileName(fallback: string, name: string): string {
   const encoded = encodeURIComponent(name).replace(
     /['()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+  return `filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+/**
+ * The bytes a Range header asks of a file of `size` bytes, inclusive: null when there is no
+ * header or it names a unit other than bytes (HTTP has the whole file served then), and
+ * 'unsatisfiable' unless it is one range that starts inside the file. Browsers play and seek a
+ * video through these requests; Safari plays none that is served without them.
+ */
+export function parseByteRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | null | 'unsatisfiable' {
+  if (header === undefined || !header.startsWith('bytes=')) return null;
+  const match = /^bytes=([0-9]*)-([0-9]*)$/.exec(header);
+  if (match === null || size === 0) return 'unsatisfiable';
+  const [, first = '', last = ''] = match;
+  if (first === '') {
+    // A suffix: the last n bytes.
+    const n = Number(last);
+    return last === '' || n === 0
+      ? 'unsatisfiable'
+      : { start: Math.max(0, size - n), end: size - 1 };
+  }
+  const start = Number(first);
+  const end = last === '' ? size - 1 : Number(last);
+  if (start >= size || end < start) return 'unsatisfiable';
+  return { start, end: Math.min(end, size - 1) };
 }
 
 /**

@@ -50,7 +50,7 @@ const searchQuerySchema = z.strictObject({
 const ownerMessageSchema = z
   .strictObject({
     text: z.string(),
-    /** Files of the chat's workspace, by their paths. */
+    /** Files as the character names them: of the chat's workspace, or under /shared. */
     files: z.array(z.string().regex(/^[^\n]+$/)).default([]),
   })
   .refine(({ text, files }) => text.trim() !== '' || files.length > 0, '内容不能为空');
@@ -154,7 +154,7 @@ export function registerTranscriptRoutes<E extends Env>(
     if (!entity.enabled) throw new HttpError(409, '这个聊天已停用');
     if (!gateway.getAdapter(entity.accountId)) throw new HttpError(409, '机器人账号没有连接');
     if (files.length > 0 && deps.workspaceAccess(entity) === 'off') {
-      throw new HttpError(409, '角色没有工作区，拿不到文件。先在角色设定的「能力」里打开工作区');
+      throw new HttpError(409, '角色用不了文件，先在角色设定的「能力」里打开工作区');
     }
     const message = gateway.sendOwnerMessage(entity.id, withWorkspaceFiles(text, files));
     if (!message) throw new HttpError(409, '这个聊天正在清空上下文或修改，请稍后再试');

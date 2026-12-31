@@ -1,8 +1,8 @@
 import path from 'node:path';
-import type { ReadOperations } from '@earendil-works/pi-coding-agent';
-import { headOf, stripMentionDelimiters } from '@eku-pi/shared';
+import { headOf, SHARED_ROOT, stripMentionDelimiters } from '@eku-pi/shared';
 import type { MediaDescriptionService } from '../media/describe/service.js';
 import type { OpenedMedia } from '../media/opened-media.js';
+import type { SandboxClient } from '../pi/sandbox-types.js';
 import { errorText } from '../util/error-text.js';
 
 /** How much of a text file the check before a send reads. */
@@ -33,12 +33,12 @@ function excerptOf(bytes: Buffer): string | null {
   return text.length > CHECKED_CHARS ? `${headOf(text, CHECKED_CHARS)}…` : text;
 }
 
-/** The files of an entity's workspace, for sending them to the chat. */
+/** The files the character of an entity reads, for sending them to the chat. */
 export class WorkspaceFiles {
   constructor(
     private readonly opts: {
-      /** Reads inside the entity's sandbox, which refuses any path outside the workspace. */
-      read: Pick<ReadOperations, 'readFile'>;
+      /** Refuses any path outside the entity's workspace and the shared files. */
+      read: Pick<SandboxClient, 'readFile' | 'findShared'>;
       cwd: string;
       library: Pick<OpenedMedia, 'addFile'>;
       describer: Pick<MediaDescriptionService, 'noteStored'>;
@@ -52,15 +52,18 @@ export class WorkspaceFiles {
       bytes = await this.opts.read.readFile(target);
     } catch (err) {
       const code = (err as { code?: unknown } | null)?.code;
-      const why = errorText(err);
+      if (code !== 'ENOENT' && code !== 'EACCES') {
+        return { ok: false, reason: `${filePath} 读不了：${errorText(err)}` };
+      }
+      const shared = await this.opts.read.findShared(target);
+      const instead = shared === null ? '' : `，但是有 ${shared}`;
+      const place = target.startsWith(`${SHARED_ROOT}/`) ? '共享区域' : '工作区';
       return {
         ok: false,
         reason:
           code === 'ENOENT'
-            ? `工作区里没有 ${filePath}。`
-            : code === 'EACCES'
-              ? `${filePath} 不在工作区里，不能发。`
-              : `${filePath} 读不了：${why}`,
+            ? `${place}里没有 ${filePath}${instead}。`
+            : `${filePath} 不在工作区和共享区域里${instead}。`,
       };
     }
     if (bytes.byteLength === 0) return { ok: false, reason: `${filePath} 是空文件，不能发。` };

@@ -41,7 +41,8 @@ ENV WORKSPACES_DIR=/workspaces
 ENV SANDBOX_HELPER_PATH=/usr/local/libexec/eku/landlock-exec
 
 # A dedicated uid for the daemon and every bash run: uid 1000 is usually the host's first login
-# user, and RLIMIT_NPROC counts every process of a uid on the host.
+# user, and RLIMIT_NPROC counts every process of a uid on the host. The link lets commands use the
+# same paths of shared files as the other tools.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git jq iptables util-linux \
       libexpat1 libfontconfig1 libnspr4 libnss3 libuuid1 \
@@ -49,7 +50,8 @@ RUN apt-get update \
  && groupadd --system --gid 10001 ekusbx \
  && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home \
       --shell /usr/sbin/nologin ekusbx \
- && mkdir -p /workspaces /app/packages/shared /app/apps/sandbox
+ && mkdir -p /workspaces /app/packages/shared /app/apps/sandbox \
+ && ln -s /workspaces/shared /shared
 
 # Code stays owned by root, so a bash run (uid 10001) cannot replace the daemon.
 # Files from the build context keep the modes they have on the host, where they may be readable

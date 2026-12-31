@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { SHARED_PLACE } from '@eku-pi/shared';
 import { serve } from '@hono/node-server';
 import pino from 'pino';
 import { loadSandboxConfig, readMemoryLimit, type SandboxConfig } from './config.js';
@@ -10,6 +12,7 @@ import {
   createUnavailableRunner,
   LandlockRunner,
   probeIsolation,
+  restoreModes,
   WorkspaceUsage,
 } from './server.js';
 
@@ -24,13 +27,16 @@ try {
 const logger = pino({ level: config.logLevel });
 const limits = { nproc: config.nproc, fsizeBytes: config.fsizeBytes };
 
-const leftRunDirs = clearRunTmpRoot(config.runTmpRoot);
+const leftRunDirs = await clearRunTmpRoot(config.runTmpRoot);
 if (leftRunDirs.length > 0) {
   logger.warn(
     { runTmpRoot: config.runTmpRoot, left: leftRunDirs },
     'could not remove the TMPDIR of earlier runs',
   );
 }
+
+// A run that changed them may have been going on when the daemon died.
+await restoreModes(path.resolve(config.workspacesRoot, SHARED_PLACE));
 
 const isolation = await probeIsolation({
   helperPath: config.helperPath,

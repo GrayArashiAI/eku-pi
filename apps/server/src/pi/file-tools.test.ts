@@ -25,15 +25,15 @@ async function read(content: string, hasBash: boolean): Promise<string> {
 }
 
 describe('createEntityReadTool', () => {
-  it('tells of directories only where there is a workspace', () => {
+  it('tells of directories and the shared files only where there is a workspace', () => {
     const operations = reading('');
     const pi = createReadToolDefinition(CWD, { operations });
     const ours = (workspace: boolean) =>
       createEntityReadTool(CWD, { operations, workspace, hasBash: () => false }).description;
-    expect(pi.description).not.toMatch(/director/i);
+    expect(pi.description).not.toMatch(/director|shared/i);
     expect(ours(false)).toBe(pi.description);
     expect(ours(true)).toBe(
-      `${pi.description} Reading a directory in the current working directory returns the names of what is in it.`,
+      `${pi.description} /shared has files that every chat can read and none can change. Reading /shared, or a directory in it or in the current working directory, returns the names of what is in it.`,
     );
   });
 

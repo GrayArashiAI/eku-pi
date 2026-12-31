@@ -7,7 +7,7 @@ import type { MediaLibrary } from '../media/library.js';
 import type { LocatedFile, MediaFiles } from '../media/media-files.js';
 import type { AppSettingsService } from '../settings/app-settings.js';
 import { HttpError } from '../util/http-error.js';
-import { positiveIntParam, readJson, readQuery } from './http.js';
+import { parseByteRange, positiveIntParam, readJson, readQuery } from './http.js';
 
 export interface MediaRouteDeps {
   files: MediaFiles;
@@ -58,33 +58,6 @@ function parseCursor(cursor: string): { lastSeenAt: number; contentId: string } 
   const lastSeenAt = Number(cursor.slice(0, at));
   if (!Number.isSafeInteger(lastSeenAt)) throw new HttpError(400, '翻页位置无效');
   return { lastSeenAt, contentId: cursor.slice(at + 1) };
-}
-
-/**
- * The bytes a Range header asks of a file of `size` bytes, inclusive: null when there is no
- * header or it names a unit other than bytes (HTTP has the whole file served then), and
- * 'unsatisfiable' unless it is one range that starts inside the file. Browsers play and seek a
- * video through these requests; Safari plays none that is served without them.
- */
-function parseByteRange(
-  header: string | undefined,
-  size: number,
-): { start: number; end: number } | null | 'unsatisfiable' {
-  if (header === undefined || !header.startsWith('bytes=')) return null;
-  const match = /^bytes=([0-9]*)-([0-9]*)$/.exec(header);
-  if (match === null || size === 0) return 'unsatisfiable';
-  const [, first = '', last = ''] = match;
-  if (first === '') {
-    // A suffix: the last n bytes.
-    const n = Number(last);
-    return last === '' || n === 0
-      ? 'unsatisfiable'
-      : { start: Math.max(0, size - n), end: size - 1 };
-  }
-  const start = Number(first);
-  const end = last === '' ? size - 1 : Number(last);
-  if (start >= size || end < start) return 'unsatisfiable';
-  return { start, end: Math.min(end, size - 1) };
 }
 
 function fileResponse(

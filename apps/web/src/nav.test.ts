@@ -18,6 +18,13 @@ describe('routeFromHash', () => {
     expect(hashOf({ page: 'turns' })).toBe('#/turns');
   });
 
+  it('leaves the encoded names of folders as they are', () => {
+    const hash = '#/files/shared/%E7%B4%A0%E6%9D%90/50%25';
+    const route = routeFromHash(hash);
+    expect(route).toEqual({ page: 'files', target: 'shared/%E7%B4%A0%E6%9D%90/50%25' });
+    expect(hashOf(route)).toBe(hash);
+  });
+
   it('falls back to the overview, which has no address of its own', () => {
     expect(routeFromHash('')).toEqual({ page: 'overview' });
     expect(routeFromHash('#/nothing-here')).toEqual({ page: 'overview' });
@@ -28,6 +35,10 @@ describe('routeFromHash', () => {
 describe('findPage', () => {
   it('names the section of a page inside one', () => {
     expect(findPage('stickers').section?.id).toBe('chat');
+    expect(findPage('files')).toMatchObject({
+      page: { label: '文件管理' },
+      section: { id: 'chat' },
+    });
     expect(findPage('alerts').section).toBeUndefined();
   });
 });

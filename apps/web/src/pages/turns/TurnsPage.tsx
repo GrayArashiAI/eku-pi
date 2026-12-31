@@ -9,11 +9,12 @@ import { Button } from '../../components/ui/button.js';
 import { SearchInput } from '../../components/ui/input.js';
 import { EmptyState, InlineBanner, SkeletonRows, StatusDot } from '../../components/ui/status.js';
 import { useFileDrop } from '../../components/use-file-drop.js';
+import { useSearchText } from '../../components/use-search-text.js';
 import { Composer } from './Composer.js';
 import { type Conversation, ConversationList } from './ConversationList.js';
 import { attachFiles } from './draft.js';
 import { useLive } from './live.js';
-import { SearchResults, useSearchText } from './MessageSearch.js';
+import { SearchResults } from './MessageSearch.js';
 import { WorkspaceContext } from './OwnerText.js';
 import { Transcript, useTranscript } from './Transcript.js';
 

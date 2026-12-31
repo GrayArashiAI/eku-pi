@@ -126,7 +126,11 @@ const sendMessageProperties = {
   media_id: Type.Optional(
     Type.String({ description: '要重发的附件编号，即聊天记录里附件的 #编号。' }),
   ),
-  file: Type.Optional(Type.String({ description: '要发的文件在工作区里的路径，例如 notes.md。' })),
+  file: Type.Optional(
+    Type.String({
+      description: '要发的文件的路径，例如工作区里的 notes.md、共享区域里的 /shared/a.png。',
+    }),
+  ),
   as_file: Type.Optional(
     Type.String({ description: '要把图片或视频作为文件发时填文件名，例如 视频.mp4。' }),
   ),
@@ -150,7 +154,7 @@ export interface SendMessageOffer {
   stickers: boolean;
   /** media_id also takes a picture or video she opened. */
   openedMedia: boolean;
-  /** Files of her workspace. */
+  /** Files of her workspace, and the shared ones. */
   files: boolean;
   /** null: no cards. */
   cards: CardSources | null;
@@ -298,7 +302,7 @@ interface OutboundMedia {
   row: NewMessageMedia;
   /** What the pre-send check reads for a sticker; null for any other media. */
   stickerDescription: string | null;
-  /** What it reads for a file of the workspace, or for a name she gave a file. */
+  /** What it reads for a file from the sandbox, or for a name she gave a file. */
   file: PreSendCheckInput['draft']['file'];
   /** Runs once the message carrying it is recorded. */
   onSent?: (messageId: string) => void;
@@ -696,7 +700,7 @@ export function createSendMessageTool(deps: {
     '文字',
     ...(withStickers ? ['表情包'] : []),
     ...(withCards ? ['卡片'] : []),
-    ...(withFiles ? ['工作区里的文件'] : []),
+    ...(withFiles ? ['工作区和共享区域里的文件'] : []),
     ...(deps.offer.openedMedia ? ['打开过的图片和视频'] : []),
   ];
   /** The parameters of which a call needs one, and those of which it can take only one. */

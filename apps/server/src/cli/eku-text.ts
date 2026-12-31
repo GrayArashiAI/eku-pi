@@ -63,8 +63,8 @@ function sandboxText({ files, commands, error }: OpsStatus['sandbox']): string {
   if (commands) return '正常';
   const reason = error ?? '没有说明原因';
   return files
-    ? `角色不能运行命令，工作区的文件不受影响。${reason}`
-    : `连不上，角色用不了工作区，聊天不受影响。${reason}`;
+    ? `角色不能运行命令，文件不受影响。${reason}`
+    : `连不上，角色用不了文件，聊天不受影响。${reason}`;
 }
 
 function noticeText(n: OpsStatus['notifications'][number]): string {

@@ -12,17 +12,18 @@ docker compose exec -T app eku status
 
 在别的目录里，把 `docker compose` 换成 `docker compose -p eku-pi`。下面的例子都省略 `docker compose exec -T app`。
 
-| 命令                                                  | 作用                                             |
-| ----------------------------------------------------- | ------------------------------------------------ |
-| `eku status`                                          | 版本、账号、对话、通知和最近的回复               |
-| `eku messages <对话> [--last 50] [--from …] [--to …]` | 聊天记录，以及每条消息为什么回、为什么没回       |
-| `eku say <对话> <文字>`                               | 给角色发后台消息，等到结果                       |
-| `eku result <own_…>`                                  | 再等一次后台消息的结果                           |
-| `eku approve <apv_…>`、`eku reject <apv_…>`           | 同意或拒绝角色想发到聊天里的草稿                 |
-| `eku put <对话> <文件名> < 文件`                      | 把文件放进这个对话的工作区，角色能读，也能发出去 |
-| `eku upload <用途> <文件名> < 文件`                   | 上传文件，输出的 id 给其他接口用                 |
-| `eku api <方法> <路径> [JSON]`                        | 调用网页后台的任何接口                           |
-| `eku help api`                                        | 列出所有接口                                     |
+| 命令                                                  | 作用                                         |
+| ----------------------------------------------------- | -------------------------------------------- |
+| `eku status`                                          | 版本、账号、对话、通知和最近的回复           |
+| `eku messages <对话> [--last 50] [--from …] [--to …]` | 聊天记录，以及每条消息为什么回、为什么没回   |
+| `eku say <对话> <文字>`                               | 给角色发后台消息，等到结果                   |
+| `eku result <own_…>`                                  | 再等一次后台消息的结果                       |
+| `eku approve <apv_…>`、`eku reject <apv_…>`           | 同意或拒绝角色想发到聊天里的草稿             |
+| `eku put <文件名> < 文件`                             | 把文件放进共享区域，所有对话的角色都能读和发 |
+| `eku put <对话> <文件名> < 文件`                      | 把文件放进这个对话的工作区，角色还能修改     |
+| `eku upload <用途> <文件名> < 文件`                   | 上传文件，输出的 id 给其他接口用             |
+| `eku api <方法> <路径> [JSON]`                        | 调用网页后台的任何接口                       |
+| `eku help api`                                        | 列出所有接口                                 |
 
 - `<对话>` 写 id、名字或名字的一部分。名字里有空格或符号时写 id。
 - `<文字>` 和 `[JSON]` 写成 `-` 时，从标准输入读。内容里有引号、换行或密钥时都这样写：`eku say 猫咪茶会 - < 消息.txt`。
@@ -93,16 +94,20 @@ eku say 猫咪茶会 '去跟大家说明晚八点一起看电影'
 ### 让角色发图片或文件
 
 ```bash
-eku put 猫咪茶会 新年.png < 新年.png
-eku say 猫咪茶会 '把工作区里的 新年.png 发到群里，说一句新年快乐'
+eku put 新年.png < 新年.png
+eku say 猫咪茶会 '把 /shared/新年.png 发到群里，说一句新年快乐'
 ```
 
-文件名以 `eku put` 输出的为准，同名的文件会自动编号。单个文件最大 20 MB。
+路径以 `eku put` 输出的为准，同名的文件会自动编号，内容也一样时不会再存一份。单个文件最大 20 MB。
+
+- 共享区域的文件，角色写成 `/shared/新年.png`，所有对话都能用，但不能修改。
+- 工作区只属于一个对话，里面的文件写成 `新年.png`。想让角色修改文件时，放进工作区：`eku put 猫咪茶会 稿子.md < 稿子.md`。
+- 角色设定里关掉了工作区时，角色读不了也发不了这些文件。
 
 想让角色到时间再发，就新建定时唤醒。`entityId` 是 `eku status` 里对话的 id：
 
 ```bash
-eku api POST wakeups '{"entityId":"ent_…","at":"2027-01-01T00:00","prompt":"把工作区里的 新年.png 发到群里，祝大家新年快乐"}'
+eku api POST wakeups '{"entityId":"ent_…","at":"2027-01-01T00:00","prompt":"把 /shared/新年.png 发到群里，祝大家新年快乐"}'
 eku api GET 'wakeups?status=scheduled'
 eku api POST wakeups/wku_…/cancel
 ```
@@ -288,14 +293,27 @@ id 的开头表示它是什么：
 - `POST entities/{id}/switch-account`：换成另一个机器人账号，聊天记录和记忆一起带过去。两个账号看到的同一个群通常是不同的 `grp_…`，这时 `groupId` 写新账号的那个。选错了会把两个群合并，拆不开
 - `POST entities/{id}/reset-session`：清空上下文，从新消息开始。聊天记录和记忆不变
 - `GET entities/{id}/messages`：`eku messages` 用的数据。可以写 `limit`（最多 200）、`from`、`to`
-- `POST entities/{id}/owner-messages`：发后台消息，不等结果。`text` 是内容，`files` 是工作区里文件的路径
+- `POST entities/{id}/owner-messages`：发后台消息，不等结果。`text` 是内容，`files` 是文件的路径，写成 `/shared/新年.png` 或者工作区里的 `稿子.md`
 - `DELETE entities/{id}/owner-messages/{messageId}`：撤回还没有开始处理的后台消息，或者去掉失败的
 - `GET owner-messages/{id}`：后台消息的结果，还没有时最多等 30 秒
 - `POST entities/{id}/send-approvals/{approvalId}`：回答草稿，`approved` 写 `true` 或 `false`
-- `GET entities/{id}/workspace`：工作区里一个文件夹的内容。`path` 是文件夹，不写就是最上层
-- `GET entities/{id}/workspace/file`：取出 `path` 这个文件
-- `POST entities/{id}/workspace/files`：把上传的文件放进工作区，平时用 `eku put`
-- `DELETE entities/{id}/workspace`：删除 `path` 这个文件或文件夹
+
+### 文件
+
+`{place}` 写 `shared` 时是共享区域，写对话的 id 时是它的工作区。这里的路径都从最上层写起，不写 `/shared/`，例如 `图/新年.png`。
+
+- `GET files/{place}`：一个文件夹的内容。`path` 是文件夹，不写就是最上层
+- `GET files/{place}/search`：在所有文件夹里找名字里有 `q` 的文件和文件夹，最多 200 个
+- `GET files/{place}/usage`：用了多少空间，上限是多少
+- `GET files/{place}/content`：取出 `path` 这个文件
+- `GET files/{place}/thumb`：`path` 这张图的缩略图，要写 `size`：`96` 或 `256`
+- `GET files/{place}/archive`：把 `path` 打包成 zip，可以写几个 `path`
+- `POST files/{place}`：把上传的文件放进去，平时用 `eku put`。`folder` 是文件夹，最上层写 `""`；已经有同名的文件时，`existing` 写 `refuse` 会报错，写 `replace` 会替换，写 `number` 会自动编号
+- `POST files/{place}/folders`：新建 `path` 这个文件夹
+- `PUT files/{place}/text`：保存文本文件。`text` 是全部内容；`modifiedAt` 照抄 `GET files/{place}` 返回的值，文件在那之后又改过时不会保存；新建文件时写 `null`
+- `POST files/{place}/rename`：把 `path` 改名为 `name`
+- `POST files/{place}/transfer`：移动或复制。写成 `{"action":"copy","paths":["新年.png"],"to":{"place":"ent_…","folder":""}}`，移动写 `move`。有同名的会自动编号，返回的 `paths` 是它们现在的路径
+- `POST files/{place}/delete`：删除 `paths` 里的文件和文件夹
 
 ### 定时唤醒
 

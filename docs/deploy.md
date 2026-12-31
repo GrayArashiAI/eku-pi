@@ -159,7 +159,7 @@ docker compose logs app sandbox
 ```
 
 - **镜像下载不下来**：确认主机能访问 `ghcr.io`，不能时可以[从源码构建](#从源码构建)。
-- **`sandbox` 反复重启**：后台仍然可以使用，只是 `bash` 和工作区文件不能用。先看 `sandbox` 的日志。沙盒需要 iptables 的 conntrack 和 multiport 模块（系统启用 IPv6 时还需要 ip6tables）来设置防火墙，设置失败就会退出。
+- **`sandbox` 反复重启**：后台仍然可以使用，只是 `bash`、工作区和共享区域不能用。先看 `sandbox` 的日志。沙盒需要 iptables 的 conntrack 和 multiport 模块（系统启用 IPv6 时还需要 ip6tables）来设置防火墙，设置失败就会退出。
 - **启动时提示不支持 CPU 配额（`CFS`）**：在 `.env` 里设 `SANDBOX_CPUS=0`，再运行启动命令。
 - **日志里说 `DATA_DIR` 不可写**：按[安装](#安装)的第 4 步把 `docker/data` 的属主改成 uid 1000。
 - **日志里说缺少或拒绝某个变量**：按提示修改 `.env`，再运行启动命令。每个有问题的变量占一行。

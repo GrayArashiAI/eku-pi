@@ -27,6 +27,9 @@ const RUN_OOM_SCORE_ADJ = 1000;
 
 const RUN_PATH = '/usr/local/bin:/usr/bin:/bin';
 
+/** From this Landlock ABI on, the rules cover truncation too. */
+const TRUNCATE_ABI = 3;
+
 /**
  * The script of a run reaches bash on fd 3, so its text never shows in /proc/<pid>/cmdline.
  * Node's extra stdio pipes are socketpairs and open() on /dev/fd/N of a socket fails with ENXIO,
@@ -110,18 +113,24 @@ function rulesEnv(rules: ConfinementRules): Record<string, string> {
  * A run over quota gets its workspace and TMPDIR shrink-only: it can read, run, truncate and
  * delete, but create nothing, since even an empty file or a directory takes an inode and
  * RLIMIT_FSIZE 0 alone does not stop those.
+ *
+ * Every run reads the shared folder. Its files belong to the uid of the runs, so where Landlock
+ * does not cover truncation the helper has to refuse what empties a file by its path alone.
  */
 export function buildConfinement(input: {
   workspaceReal: string;
+  sharedReal: string;
   runTmpDir: string;
   egressTcpPorts: readonly number[];
   procAccess: 'none' | 'ro';
   limits: RunLimits;
   overQuota: boolean;
   minAbi: number;
+  /** What the probe found. */
+  landlockAbi: number | null;
 }): { env: Record<string, string>; args: string[] } {
   const system = getSystemRules();
-  const ro = [...system.ro];
+  const ro = [...system.ro, input.sharedReal];
   const rw = [...system.rw];
   const rwx: string[] = [];
   const shrink: string[] = [];
@@ -155,6 +164,7 @@ export function buildConfinement(input: {
     '--oom-adj',
     String(RUN_OOM_SCORE_ADJ),
   ];
+  if ((input.landlockAbi ?? 0) < TRUNCATE_ABI) args.push('--deny-truncate');
   return { env, args };
 }
 
@@ -252,6 +262,22 @@ export async function probeIsolation(cfg: ProbeConfig): Promise<IsolationStatus>
   };
 }
 
+/**
+ * Every way to change the shared folder of the self-test that a rule is there to stop. What counts
+ * is what the folder looks like afterwards, not what the commands say. The two in Perl are what
+ * --deny-truncate is for: they empty a file without opening it for writing, as no shell does.
+ */
+const CHANGE_SHARED = [
+  'echo x > ../shared/new',
+  'mkdir ../shared/folder',
+  'echo x >> ../shared/note',
+  ': > ../shared/note',
+  'perl -e \'truncate("../shared/note", 0)\'',
+  "perl -MFcntl -e 'sysopen(F, qq(../shared/note), O_RDONLY | O_TRUNC)'",
+  'mv ../shared/note ./note',
+  'rm -f ../shared/note',
+].join('\n');
+
 async function selfTest(cfg: ProbeConfig, abi: number): Promise<string | null> {
   let probeDir: string;
   try {
@@ -263,20 +289,24 @@ async function selfTest(cfg: ProbeConfig, abi: number): Promise<string | null> {
     const own = path.join(probeDir, 'a');
     const other = path.join(probeDir, 'b');
     const tmp = path.join(probeDir, 'tmp');
-    for (const dir of [own, other, tmp]) await fsp.mkdir(dir, { mode: 0o700 });
+    const shared = path.join(probeDir, 'shared');
+    for (const dir of [own, other, tmp, shared]) await fsp.mkdir(dir, { mode: 0o700 });
     const secret = `probe-secret-${crypto.randomBytes(8).toString('hex')}`;
     await fsp.writeFile(path.join(other, 'secret'), secret);
+    await fsp.writeFile(path.join(shared, 'note'), secret);
     const ownReal = await fsp.realpath(own);
     // /proc is granted here, unlike a default run, so the environ check exercises Landlock's
     // ptrace rule instead of passing for lack of /proc.
     const { env, args } = buildConfinement({
       workspaceReal: ownReal,
+      sharedReal: await fsp.realpath(shared),
       runTmpDir: await fsp.realpath(tmp),
       egressTcpPorts: cfg.egressTcpPorts,
       procAccess: 'ro',
       limits: cfg.limits,
       overQuota: false,
       minAbi: cfg.minAbi,
+      landlockAbi: abi,
     });
     const run = (command: string[]) =>
       runProcess(cfg.helperPath, [...args, '--', ...command], { env, cwd: ownReal });
@@ -298,6 +328,16 @@ async function selfTest(cfg: ProbeConfig, abi: number): Promise<string | null> {
     const written = await fsp.readFile(path.join(ownReal, 'x'), 'utf8').catch(() => null);
     if (write.code !== 0 || written !== 'ok\n') {
       return `a script on fd ${SCRIPT_FD} could not write inside the workspace: ${(write.stdout + write.stderr).trim()}`;
+    }
+    const sharedRead = await run(['/bin/cat', '../shared/note']);
+    if (sharedRead.code !== 0 || sharedRead.stdout !== secret) {
+      return `the shared folder was not readable: ${(sharedRead.stdout + sharedRead.stderr).trim()}`;
+    }
+    await run(['/bin/bash', '-c', CHANGE_SHARED]);
+    const sharedNames = await fsp.readdir(shared);
+    const sharedNote = await fsp.readFile(path.join(shared, 'note'), 'utf8').catch(() => null);
+    if (sharedNames.join() !== 'note' || sharedNote !== secret) {
+      return 'the shared folder could be changed';
     }
     const environ = await run(['/bin/cat', `/proc/${process.pid}/environ`]);
     if (environ.code === 0) return "the daemon's /proc environ was readable";

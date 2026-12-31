@@ -23,14 +23,11 @@ import type { NavKey } from '../../nav.js';
 import { ConnectForm } from './ConnectForm.js';
 import { EntityEditor } from './EntityEditor.js';
 import { chatKind, RESET_CONFIRM_TEXT } from './entity-view.js';
-import { WorkspacePanel } from './WorkspacePanel.js';
 
 const AT_ONLY_HELP =
   'QQ 只把 @ 机器人的消息发过来。群主在手机 QQ 的机器人设置里打开「获取群内全部消息」后，这里会自动更新。';
 
 const ENABLED_HELP = '停用后不再判断和回复，消息照常记录。';
-
-type SheetContent = 'new' | { id: string; show: 'form' | 'files' };
 
 type Notice = { tone: 'success' | 'destructive'; title: string };
 
@@ -40,8 +37,8 @@ export function EntitiesPage({
   onNavigate: (tab: NavKey, target?: string) => void;
 }) {
   const qc = useQueryClient();
-  /** What the sheet holds: the form of a new chat, or one chat's own form or files. */
-  const [form, setForm] = useState<SheetContent | null>(null);
+  /** Whose form is in the sheet: the one of a new chat, or of a chat by its id. */
+  const [form, setForm] = useState<string | null>(null);
   const [asking, setAsking] = useState<{
     kind: 'reset' | 'delete';
     id: string;
@@ -49,7 +46,7 @@ export function EntitiesPage({
   } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const pane = useDetailPane({ beside: false, onClose: () => setForm(null) });
-  const open = (next: SheetContent) => {
+  const open = (next: string) => {
     setNotice(null);
     setForm(next);
     pane.show();
@@ -113,7 +110,7 @@ export function EntitiesPage({
     onSettled: () => setAsking(null),
   });
 
-  const picked = form !== null && form !== 'new' && entities.find((e) => e.id === form.id);
+  const picked = entities.find((e) => e.id === form);
   const addButton = (
     <Button variant="primary" onClick={() => open('new')}>
       <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -126,7 +123,7 @@ export function EntitiesPage({
       <PageHeader
         title="对话接入"
         count={entitiesQ.data && entities.length}
-        description="将机器人账号、角色设定与模型组合绑定到群聊或私聊，每个对话的上下文和工作区互相独立。"
+        description="将机器人账号、角色设定与模型组合绑定到群聊或私聊。每个对话有自己的上下文和工作区，共享区域的文件所有对话都能读。"
         actions={entities.length > 0 && addButton}
       />
 
@@ -227,12 +224,9 @@ export function EntitiesPage({
                       <RowMenu
                         label={`「${label}」`}
                         items={[
-                          { label: '编辑', onSelect: () => open({ id: ent.id, show: 'form' }) },
+                          { label: '编辑', onSelect: () => open(ent.id) },
                           { label: '对话记录', onSelect: () => onNavigate('turns', ent.id) },
-                          {
-                            label: '工作区文件',
-                            onSelect: () => open({ id: ent.id, show: 'files' }),
-                          },
+                          { label: '工作区文件', onSelect: () => onNavigate('files', ent.id) },
                           {
                             label: '清空上下文…',
                             onSelect: () => setAsking({ kind: 'reset', id: ent.id, label }),
@@ -266,10 +260,7 @@ export function EntitiesPage({
               onDone={finish}
             />
           ) : (
-            picked &&
-            (form.show === 'files' ? (
-              <WorkspacePanel entity={picked} />
-            ) : (
+            picked && (
               <EntityEditor
                 key={picked.id}
                 entity={picked}
@@ -281,7 +272,7 @@ export function EntitiesPage({
                 onClose={pane.close}
                 onSaved={finish}
               />
-            ))
+            )
           )}
         </DetailPane>
       )}

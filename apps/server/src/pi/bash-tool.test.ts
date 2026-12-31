@@ -22,6 +22,7 @@ describe('createSandboxBashTool', () => {
     expect(texts(pi)).toMatch(/no default timeout/);
     expect(texts(pi)).toMatch(/temp file/);
     expect(texts(ours)).not.toMatch(/no default timeout|temp file/);
+    expect(ours.description).toMatch(/\/shared has files .* none can change\.$/);
     expect(Object.keys(ours.parameters.properties)).toEqual(Object.keys(pi.parameters.properties));
     expect(ours.parameters.required).toEqual(pi.parameters.required);
   });

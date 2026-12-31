@@ -384,8 +384,8 @@ describe('turns and the static prompt', () => {
       const req = h.requests('prvA')[0];
       return {
         tools: ['write', 'edit', 'bash'].filter((name) => req?.toolNames.includes(name)),
-        sendsFiles: descriptionOf(req, 'send_message')?.includes('工作区里的文件'),
-        listsDirectories: descriptionOf(req, 'read')?.includes('Reading a directory'),
+        sendsFiles: descriptionOf(req, 'send_message')?.includes('工作区和共享区域里的文件'),
+        listsDirectories: descriptionOf(req, 'read')?.includes('returns the names'),
         keepsFiles: descriptionOf(req, 'write')?.includes('its files are kept'),
       };
     };

@@ -10,6 +10,7 @@ import { findPage, hashOf, routeFromHash } from './nav.js';
 import { AlertsPage } from './pages/AlertsPage.js';
 import { AccountsPage } from './pages/accounts/AccountsPage.js';
 import { EntitiesPage } from './pages/entities/EntitiesPage.js';
+import { FilesPage } from './pages/files/FilesPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { MediaPage } from './pages/media/MediaPage.js';
 import { MemoryPage } from './pages/memory/MemoryPage.js';
@@ -207,13 +208,17 @@ export function App() {
           )}
         </header>
 
-        {activeTab === 'turns' ? (
+        {activeTab === 'turns' || activeTab === 'files' ? (
           <div className="h-[calc(100dvh-48px)] md:h-auto md:flex-1 min-h-0">
-            <ErrorBoundary resetKey={route.target}>
-              <TurnsPage
-                target={route.target}
-                onOpen={(target) => handleNavigate('turns', target)}
-              />
+            <ErrorBoundary key={activeTab} resetKey={route.target}>
+              {activeTab === 'turns' ? (
+                <TurnsPage
+                  target={route.target}
+                  onOpen={(target) => handleNavigate('turns', target)}
+                />
+              ) : (
+                <FilesPage target={route.target} onNavigate={handleNavigate} />
+              )}
             </ErrorBoundary>
           </div>
         ) : (

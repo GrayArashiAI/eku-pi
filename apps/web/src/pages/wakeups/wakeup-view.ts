@@ -1,4 +1,11 @@
-import type { WakeupDto, WakeupStatus, WakeupStatusReason } from '@eku-pi/shared';
+import {
+  characterPath,
+  SHARED_PLACE,
+  type WakeupDto,
+  type WakeupStatus,
+  type WakeupStatusReason,
+} from '@eku-pi/shared';
+import type { PlacedFile } from '../../api/files.js';
 import type { StatusTone } from '../../components/ui/status.js';
 
 /** The form the server takes a wakeup time in: 'YYYY-MM-DD HH:mm' in the app time zone. */
@@ -42,6 +49,12 @@ export const STATUS_FILTER_ORDER: readonly WakeupStatus[] = [
   'missed',
 ];
 
+/** A file in the words of a prompt, so that the character finds it. */
+export function fileInPrompt({ place, path }: Pick<PlacedFile, 'place' | 'path'>): string {
+  const named = characterPath(place, path);
+  return place === SHARED_PLACE ? named : `工作区里的 ${named}`;
+}
+
 /** Only the fields the owner changed; null when nothing did, since the API needs at least one. */
 export function wakeupPatch(
   original: { at: string; prompt: string },
@@ -49,7 +62,9 @@ export function wakeupPatch(
 ): { at?: string; prompt?: string } | null {
   const patch: { at?: string; prompt?: string } = {};
   if (draft.at !== original.at) patch.at = draft.at;
-  if (draft.prompt !== original.prompt) patch.prompt = draft.prompt;
+  // Naming a file leaves a space behind it.
+  const prompt = draft.prompt.trim();
+  if (prompt !== original.prompt.trim()) patch.prompt = prompt;
   return Object.keys(patch).length === 0 ? null : patch;
 }
 

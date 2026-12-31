@@ -3,7 +3,7 @@ import { WorkspaceFiles } from './workspace-files.js';
 
 const CWD = '/workspaces/ent_1';
 
-function setup(files: Record<string, Buffer | Error>) {
+function setup(files: Record<string, Buffer | Error>, shared: string | null = null) {
   const reads: string[] = [];
   const added: Buffer[] = [];
   const noted: Array<{ contentId: string; messageId: string; created: boolean }> = [];
@@ -16,6 +16,7 @@ function setup(files: Record<string, Buffer | Error>) {
         if (!file) throw Object.assign(new Error('no such file'), { code: 'ENOENT' });
         return file;
       },
+      findShared: async () => shared,
     },
     cwd: CWD,
     library: {
@@ -71,7 +72,8 @@ describe('WorkspaceFiles', () => {
     });
     const reasons = {
       'none.txt': '工作区里没有 none.txt。',
-      '../../etc/passwd': '../../etc/passwd 不在工作区里，不能发。',
+      '/shared/none.txt': '共享区域里没有 /shared/none.txt。',
+      '../../etc/passwd': '../../etc/passwd 不在工作区和共享区域里。',
       dir: 'dir 读不了：not a regular file',
       'empty.txt': 'empty.txt 是空文件，不能发。',
     };
@@ -79,6 +81,21 @@ describe('WorkspaceFiles', () => {
       expect(await workspace.load(file)).toEqual({ ok: false, reason });
     }
     expect(added).toEqual([]);
+  });
+
+  it('names the shared file that may be meant', async () => {
+    const { workspace } = setup(
+      { '/a.png': Object.assign(new Error('path escapes the workspace'), { code: 'EACCES' }) },
+      '/shared/a.png',
+    );
+    const reasons = {
+      'a.png': '工作区里没有 a.png，但是有 /shared/a.png。',
+      '/shared/旧/a.png': '共享区域里没有 /shared/旧/a.png，但是有 /shared/a.png。',
+      '/a.png': '/a.png 不在工作区和共享区域里，但是有 /shared/a.png。',
+    };
+    for (const [file, reason] of Object.entries(reasons)) {
+      expect(await workspace.load(file)).toEqual({ ok: false, reason });
+    }
   });
 
   it('has a sent picture described', () => {

@@ -5,10 +5,11 @@ import {
   DEFAULT_MAX_LINES,
 } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
+import { SHARED_FILES } from './file-tools.js';
 
 type BashTool = ReturnType<typeof createBashToolDefinition>;
 
-const DESCRIPTION = `Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). Optionally provide a timeout in seconds.`;
+const DESCRIPTION = `Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). Optionally provide a timeout in seconds.${SHARED_FILES}`;
 
 /** pi's pointer to its copy of a long output, a file outside the workspace. */
 const FULL_OUTPUT =

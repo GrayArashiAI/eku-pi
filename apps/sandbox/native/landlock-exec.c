@@ -4,7 +4,7 @@
 // Usage:
 //   landlock-exec --probe [--min-abi N]
 //   landlock-exec [--min-abi N] [--scope] [--supervise] [--merge-stderr] [--script-fd N]
-//                 [--nproc N] [--fsize BYTES] [--oom-adj N] -- PROGRAM [ARGS...]
+//                 [--deny-truncate] [--nproc N] [--fsize BYTES] [--oom-adj N] -- PROGRAM [ARGS...]
 //
 // Paths and ports come from the environment, never from argv: argv is readable in
 // /proc/<pid>/cmdline by any process that may read /proc, and the paths name the workspace.
@@ -29,9 +29,17 @@
 // --script-fd N  read fd N to EOF into a memfd and put that at fd N, so `bash /dev/fd/N` can open
 //                it: Node's extra stdio pipes are socketpairs, and open() on /dev/fd/N of a socket
 //                fails with ENXIO; a memfd also keeps the script out of argv
-// PROGRAM also runs under a small seccomp filter that keeps it from setting the resource limits,
-// the priority, the scheduling policy or the CPUs of other processes: the daemon shares its uid,
-// and Landlock does not cover those calls.
+// --deny-truncate
+//                refuse every call that empties a file without having it open for writing:
+//                truncate(2) and an open with O_TRUNC but no write access. Below ABI 3 Landlock
+//                covers neither, so a command could empty any file of its uid that it can name.
+//                ftruncate(2) and an open for writing with O_TRUNC stay allowed. openat2(2) and
+//                io_uring fail with ENOSYS, because a filter cannot see how they open a file
+// PROGRAM also runs under small seccomp filters for calls that Landlock does not cover. One keeps it
+// from setting the resource limits, the priority, the scheduling policy or the CPUs of other
+// processes, as the daemon shares its uid. The other keeps it from making btrfs subvolumes and
+// snapshots, which would put new files into a directory it may only read, and from setting extended
+// attributes, among them the ACLs that new files inherit.
 //
 // --nproc, --fsize, --oom-adj apply to the command only, never to the supervisor; --fsize also
 //                ignores SIGXFSZ, so a write past the limit returns EFBIG
@@ -257,6 +265,7 @@ static void script_to_memfd(int fd) {
 
 struct options {
   int merge_stderr;
+  int deny_truncate;
   const char *nproc;
   const char *fsize;
   const char *oom_adj;
@@ -283,7 +292,7 @@ static void set_limit(int resource, const char *value, const char *what) {
 #define ARCH_COMPAT AUDIT_ARCH_ARM
 #define COMPAT_CALLS 369, 97, 314, 154, 156, 380, 241
 #else
-#error "deny_changing_others needs this architecture's audit values and 32-bit call numbers"
+#error "the filters need this architecture's audit values and 32-bit call numbers"
 #endif
 // Set in the number of an x32 call, which otherwise looks like an x86-64 one.
 #define X32_CALL_BIT 0x40000000U
@@ -312,14 +321,18 @@ static void set_limit(int resource, const char *value, const char *what) {
 // call(pid, ...)
 #define PID_RULE(call) IF_CALL(call, 4), LOAD(ARG_LOW(0)), IF_EQ(0, 0, 1), ALLOW, REFUSE
 
-#define ARCH_RULES(audit_arch, ...)                                                     \
-  LOAD(offsetof(struct seccomp_data, arch)), IF_EQ(audit_arch, 0, RULES_LENGTH),        \
-      RULES_FOR(__VA_ARGS__)
+#define ARCH_RULES(audit_arch, length, rules, ...)                                      \
+  LOAD(offsetof(struct seccomp_data, arch)), IF_EQ(audit_arch, 0, length), rules(__VA_ARGS__)
 #define RULES_FOR(limits, priority, io_priority, param, scheduler, attr, affinity)      \
   LIMITS_RULE(limits), WHICH_WHO_RULE(priority, PRIO_PROCESS),                          \
       WHICH_WHO_RULE(io_priority, IOPRIO_WHO_PROCESS), PID_RULE(param),                 \
       PID_RULE(scheduler), PID_RULE(attr), PID_RULE(affinity)
 #define RULES_LENGTH (11 + 2 * 9 + 4 * 7)
+
+static void add_filter(struct sock_filter *code, size_t length) {
+  struct sock_fprog program = {.len = (unsigned short)length, .filter = code};
+  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) die("PR_SET_SECCOMP");
+}
 
 // A process may change these settings of any other process of its uid, the daemon and its
 // supervisors included, and no Landlock right or scope covers that. With the wrong ones the daemon
@@ -330,13 +343,83 @@ static void set_limit(int resource, const char *value, const char *what) {
 // the filter cannot tell it from another one. Needs PR_SET_NO_NEW_PRIVS.
 static void deny_changing_others(void) {
   struct sock_filter code[] = {
-      ARCH_RULES(ARCH_NATIVE, NATIVE_CALLS),
-      ARCH_RULES(ARCH_COMPAT, COMPAT_CALLS),
+      ARCH_RULES(ARCH_NATIVE, RULES_LENGTH, RULES_FOR, NATIVE_CALLS),
+      ARCH_RULES(ARCH_COMPAT, RULES_LENGTH, RULES_FOR, COMPAT_CALLS),
       ALLOW,
   };
   _Static_assert(sizeof(code) / sizeof(code[0]) == 2 * (2 + RULES_LENGTH) + 1, "RULES_LENGTH");
-  struct sock_fprog program = {.len = sizeof(code) / sizeof(code[0]), .filter = code};
-  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) die("PR_SET_SECCOMP");
+  add_filter(code, sizeof(code) / sizeof(code[0]));
+}
+
+// truncate, truncate64, open and openat, in this order; NO_CALL where there is no such call.
+#define NO_CALL (~X32_CALL_BIT)
+#if defined(__x86_64__)
+#define NATIVE_FILE_CALLS SYS_truncate, NO_CALL, SYS_open, SYS_openat
+#define COMPAT_FILE_CALLS 92, 193, 5, 295
+#else
+#define NATIVE_FILE_CALLS SYS_truncate, NO_CALL, NO_CALL, SYS_openat
+#define COMPAT_FILE_CALLS 92, 193, 5, 322
+#endif
+
+// ioctl, the one of x32, setxattr, lsetxattr and fsetxattr, in this order.
+#if defined(__x86_64__)
+#define NATIVE_CHANGE_CALLS SYS_ioctl, 514, SYS_setxattr, SYS_lsetxattr, SYS_fsetxattr
+#else
+#define NATIVE_CHANGE_CALLS SYS_ioctl, NO_CALL, SYS_setxattr, SYS_lsetxattr, SYS_fsetxattr
+#endif
+#define COMPAT_CHANGE_CALLS 54, NO_CALL, 226, 227, 228
+
+#define REFUSE_RULE(call, error) \
+  IF_CALL(call, 1), BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (error))
+// With write access, O_WRONLY or O_RDWR, Landlock decides. The fourth access mode, which is all of
+// O_ACCMODE, gives neither read nor write access, and still truncates.
+#define OPEN_RULE(call, flags_arg)                                                         \
+  IF_CALL(call, 6), LOAD(ARG_LOW(flags_arg)),                                              \
+      BPF_STMT(BPF_ALU | BPF_AND | BPF_K, O_TRUNC | O_ACCMODE),                            \
+      IF_EQ(O_TRUNC | O_RDONLY, 1, 0), IF_EQ(O_TRUNC | O_ACCMODE, 0, 1), REFUSE, ALLOW
+// The two calls that came after the numbers were unified have the same one everywhere.
+#define FILE_RULES_FOR(truncate, truncate64, open, openat)                                 \
+  REFUSE_RULE(truncate, EPERM), REFUSE_RULE(truncate64, EPERM), OPEN_RULE(open, 1),        \
+      OPEN_RULE(openat, 2), REFUSE_RULE(SYS_openat2, ENOSYS),                              \
+      REFUSE_RULE(SYS_io_uring_setup, ENOSYS)
+#define FILE_RULES_LENGTH (4 * 4 + 2 * 9)
+
+// ioctl(fd, request, ...): every request of btrfs is refused but the three that share the data of
+// files, FICLONE, FICLONERANGE and FIDEDUPERANGE. Other file systems took those over, and `cp` uses
+// them.
+#define IOCTL_RULE(call)                                                                   \
+  IF_CALL(call, 10), LOAD(ARG_LOW(1)), BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xff00),        \
+      IF_EQ(0x9400, 0, 5), LOAD(ARG_LOW(1)), BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xff),    \
+      IF_EQ(9, 2, 0), IF_EQ(13, 1, 0), IF_EQ(54, 0, 1), ALLOW, REFUSE
+// setxattrat has the same number everywhere. ENOTSUP is what a file system without extended
+// attributes answers, and programs that only want to keep them go on.
+#define CHANGE_RULES_FOR(ioctl, x32_ioctl, setxattr, lsetxattr, fsetxattr)                 \
+  IOCTL_RULE(ioctl), IOCTL_RULE(x32_ioctl), REFUSE_RULE(setxattr, ENOTSUP),                \
+      REFUSE_RULE(lsetxattr, ENOTSUP), REFUSE_RULE(fsetxattr, ENOTSUP), REFUSE_RULE(463, ENOTSUP)
+#define CHANGE_RULES_LENGTH (2 * 13 + 4 * 4)
+
+// Changes to files a run may only read. Its uid owns them, and that is all the kernel checks here.
+static void deny_unseen_changes(void) {
+  struct sock_filter code[] = {
+      ARCH_RULES(ARCH_NATIVE, CHANGE_RULES_LENGTH, CHANGE_RULES_FOR, NATIVE_CHANGE_CALLS),
+      ARCH_RULES(ARCH_COMPAT, CHANGE_RULES_LENGTH, CHANGE_RULES_FOR, COMPAT_CHANGE_CALLS),
+      ALLOW,
+  };
+  _Static_assert(sizeof(code) / sizeof(code[0]) == 2 * (2 + CHANGE_RULES_LENGTH) + 1,
+                 "CHANGE_RULES_LENGTH");
+  add_filter(code, sizeof(code) / sizeof(code[0]));
+}
+
+// See --deny-truncate. A filter of its own, as the kernel takes the strictest answer of all.
+static void deny_truncate(void) {
+  struct sock_filter code[] = {
+      ARCH_RULES(ARCH_NATIVE, FILE_RULES_LENGTH, FILE_RULES_FOR, NATIVE_FILE_CALLS),
+      ARCH_RULES(ARCH_COMPAT, FILE_RULES_LENGTH, FILE_RULES_FOR, COMPAT_FILE_CALLS),
+      ALLOW,
+  };
+  _Static_assert(sizeof(code) / sizeof(code[0]) == 2 * (2 + FILE_RULES_LENGTH) + 1,
+                 "FILE_RULES_LENGTH");
+  add_filter(code, sizeof(code) / sizeof(code[0]));
 }
 
 // Runs in the process that becomes PROGRAM. Limits are set here so the supervisor keeps the
@@ -362,6 +445,8 @@ static void confine_and_exec(int ruleset, const struct options *o, char **cmdv) 
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) die("PR_SET_NO_NEW_PRIVS");
   if (syscall(SYS_landlock_restrict_self, ruleset, 0) != 0) die("landlock_restrict_self");
   deny_changing_others();
+  deny_unseen_changes();
+  if (o->deny_truncate) deny_truncate();
   close(ruleset);
   if (o->merge_stderr && dup2(STDOUT_FILENO, STDERR_FILENO) < 0) die("dup2");
   execvp(cmdv[0], cmdv);
@@ -579,6 +664,8 @@ int main(int argc, char **argv) {
       want_supervise = 1;
     } else if (strcmp(a, "--merge-stderr") == 0) {
       o.merge_stderr = 1;
+    } else if (strcmp(a, "--deny-truncate") == 0) {
+      o.deny_truncate = 1;
     } else if (strcmp(a, "--script-fd") == 0 && has_value) {
       script_fd = (int)parse_uint(argv[++i], 1023, "--script-fd");
       if (script_fd <= STDERR_FILENO) fail("--script-fd must be above 2", argv[i]);

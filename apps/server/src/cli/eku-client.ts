@@ -45,9 +45,7 @@ export class EkuClient {
       if (status >= 400) throw new Error(refusalText(status, body.toString('utf8')));
       if (!isUnfinished(body)) return { contentType, body: only(body) };
       if (asked === PENDING_REQUESTS) {
-        throw new Error(
-          '还没有处理完。用 eku api 时，把同样的命令再执行一次就能接着等；用 eku put 时，过一会儿先看工作区里有没有这个文件',
-        );
+        throw new Error('还没有处理完，把同样的命令再执行一次就能接着等');
       }
     }
   }

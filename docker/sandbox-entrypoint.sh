@@ -11,6 +11,8 @@ TOKEN_FILE="$TOKEN_DIR/sandbox_token"
 WORKSPACES="${WORKSPACES_DIR:-/workspaces}"
 # Parent of every run's TMPDIR; the daemon uses the same name (RUN_TMP_DIR_NAME in config.ts).
 RUN_TMP="$WORKSPACES/.run-tmp"
+# The files every chat reads, under the name the daemon has for them (SHARED_PLACE).
+SHARED="$WORKSPACES/shared"
 PORTS="${SANDBOX_EGRESS_TCP_PORTS-80,443}"
 # iptables -m multiport takes at most 15 ports.
 MAX_EGRESS_PORTS=15
@@ -34,15 +36,17 @@ chmod 0400 "$TOKEN_FILE" || fail "cannot chmod $TOKEN_FILE"
 chmod 0700 "$TOKEN_DIR" || fail "cannot chmod $TOKEN_DIR"
 chown "$SANDBOX_UID:$SANDBOX_UID" "$TOKEN_FILE" "$TOKEN_DIR" || fail "cannot chown $TOKEN_FILE"
 
-# Only these two: entity and run directories below are created by the daemon with its own uid.
-# Bash runs share that uid, and Landlock does not cover chmod, so neither directory may belong to
-# it: a run could chmod it to 000 and lock the daemon out of every workspace. Root owns them and
-# the group gets what the daemon needs: creating entries, and listing the run root to clear what
-# runs left behind when the daemon died.
-mkdir -p "$WORKSPACES" "$RUN_TMP" || fail "cannot create $WORKSPACES and $RUN_TMP"
-chown "root:$SANDBOX_UID" "$WORKSPACES" "$RUN_TMP" || fail "cannot chown $WORKSPACES and $RUN_TMP"
+# Only these three: entity and run directories below are created by the daemon with its own uid.
+# Bash runs share that uid, and Landlock does not cover chmod, so none of these may belong to it: a
+# run could chmod it to 000 and lock the daemon out of every workspace, or every chat out of the
+# shared files. Root owns them and the group gets what the daemon needs: creating entries, listing
+# the run root to clear what runs left behind when the daemon died, and listing the shared files.
+mkdir -p "$WORKSPACES" "$RUN_TMP" "$SHARED" ||
+  fail "cannot create $WORKSPACES, $RUN_TMP and $SHARED"
+chown "root:$SANDBOX_UID" "$WORKSPACES" "$RUN_TMP" "$SHARED" ||
+  fail "cannot chown $WORKSPACES, $RUN_TMP and $SHARED"
 chmod 0730 "$WORKSPACES" || fail "cannot chmod $WORKSPACES"
-chmod 0770 "$RUN_TMP" || fail "cannot chmod $RUN_TMP"
+chmod 0770 "$RUN_TMP" "$SHARED" || fail "cannot chmod $RUN_TMP and $SHARED"
 
 case "$PORTS" in
   "") ;;

@@ -15,6 +15,7 @@ export type NavKey =
   | 'turns'
   | 'media'
   | 'wakeups'
+  | 'files'
   | 'personas'
   | 'memories'
   | 'skills'
@@ -54,6 +55,7 @@ export const NAV: Array<NavTop | NavSection> = [
     pages: [
       { key: 'turns', label: '对话记录' },
       { key: 'wakeups', label: '定时唤醒' },
+      { key: 'files', label: '文件管理' },
       { key: 'media', label: '媒体库' },
       { key: 'stickers', label: '表情包' },
     ],
@@ -118,8 +120,9 @@ export interface Route {
   page: NavKey;
   /**
    * What the page opens with: 对话记录 takes the id of a chat or of a turn, with a message of it as
-   * in `trn_1/m58`, 媒体库 one item's, and 角色设定 a character's or `new`, with a tab of it, one of
-   * its settings and a message that shows it, as in `per_1/judgment/chimeThreshold/msg_1`.
+   * in `trn_1/m58`, 文件管理 a place and the names of the folders on the way, each encoded, as in
+   * `shared/notes/2026`, 媒体库 one item's, and 角色设定 a character's or `new`, with a tab of it, one
+   * of its settings and a message that shows it, as in `per_1/judgment/chimeThreshold/msg_1`.
    */
   target?: string;
 }

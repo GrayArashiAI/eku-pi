@@ -29,11 +29,13 @@ const LIMITS = { nproc: 128, fsizeBytes: 1_000_000 };
 describe('buildConfinement', () => {
   const base = {
     workspaceReal: '/workspaces/ent_0123456789abcdef',
-    runTmpDir: '/workspaces/ent_0123456789abcdef/.tmp/r1',
+    sharedReal: '/workspaces/shared',
+    runTmpDir: '/workspaces/.run-tmp/r1',
     egressTcpPorts: [80, 443],
     limits: LIMITS,
     overQuota: false,
     minAbi: 2,
+    landlockAbi: 3,
   };
 
   it('keeps paths and ports out of argv', () => {
@@ -78,6 +80,22 @@ describe('buildConfinement', () => {
     expect(env.LANDLOCK_EXEC_CONNECT_TCP).toBe('80,443');
   });
 
+  it.each([false, true])('lets a run only read the shared folder (over quota: %s)', (overQuota) => {
+    const { env } = buildConfinement({ ...base, procAccess: 'none', overQuota });
+    const granted = Object.entries(env).filter(([, paths]) =>
+      paths.split('\n').includes(base.sharedReal),
+    );
+    expect(granted.map(([name]) => name)).toEqual(['LANDLOCK_EXEC_RO']);
+  });
+
+  it('refuses truncation by path where Landlock does not cover it', () => {
+    const flags = (landlockAbi: number | null) =>
+      buildConfinement({ ...base, procAccess: 'none', landlockAbi }).args;
+    expect(flags(2)).toContain('--deny-truncate');
+    expect(flags(null)).toContain('--deny-truncate');
+    expect(flags(3)).not.toContain('--deny-truncate');
+  });
+
   it('rejects a path the helper could not represent', () => {
     expect(() =>
       buildConfinement({ ...base, workspaceReal: '/w/a\nb', procAccess: 'none' }),
@@ -109,6 +127,7 @@ describe('createUnavailableRunner', () => {
         {
           entityId: ENTITY,
           workspaceReal: '/w',
+          sharedReal: '/s',
           cwdReal: '/w',
           command: 'ls',
           timeoutMs: 1000,
@@ -197,6 +216,7 @@ interface SpawnCall {
 describe('LandlockRunner with a fake helper', () => {
   let root: string;
   let workspace: string;
+  let shared: string;
   let runTmpRoot: string;
   let calls: SpawnCall[];
   let killedBy: string[];
@@ -205,8 +225,10 @@ describe('LandlockRunner with a fake helper', () => {
   beforeEach(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'eku-runner-')));
     workspace = path.join(root, ENTITY);
+    shared = path.join(root, 'shared');
     runTmpRoot = path.join(root, '.run-tmp');
     fs.mkdirSync(workspace);
+    fs.mkdirSync(shared, { mode: 0o700 });
     fs.writeFileSync(path.join(workspace, 'a.txt'), 'hello\n');
     calls = [];
     killedBy = [];
@@ -249,6 +271,7 @@ describe('LandlockRunner with a fake helper', () => {
     return {
       entityId: ENTITY,
       workspaceReal: workspace,
+      sharedReal: shared,
       cwdReal: workspace,
       command: 'echo hi',
       timeoutMs: 5000,
@@ -309,13 +332,57 @@ describe('LandlockRunner with a fake helper', () => {
     },
   );
 
-  it('clears TMPDIRs that runs left when the daemon died', () => {
-    expect(clearRunTmpRoot(runTmpRoot)).toEqual([]);
+  it.runIf(process.platform !== 'win32')(
+    'restores the modes of the shared files after a run, also one that failed',
+    async () => {
+      const folder = path.join(shared, 'pictures');
+      const file = path.join(folder, 'a.png');
+      const outside = path.join(root, 'outside');
+      fs.mkdirSync(folder, { mode: 0o700 });
+      for (const written of [file, outside]) fs.writeFileSync(written, 'x', { mode: 0o600 });
+      fs.symlinkSync(outside, path.join(shared, 'link'));
+      const modeOf = (entry: string) => fs.statSync(entry).mode & 0o7777;
+      const run = async (exitCode: number, diagnostics: string) => {
+        behave = (child) => {
+          fs.chmodSync(file, 0o777);
+          fs.chmodSync(folder, 0o000);
+          fs.chmodSync(outside, 0o644);
+          child.stderr.emit('data', Buffer.from(diagnostics));
+          child.exit(exitCode);
+        };
+        return makeRunner().run(request(), signal());
+      };
+      await run(0, '');
+      expect([modeOf(folder), modeOf(file)]).toEqual([0o700, 0o600]);
+      expect(modeOf(outside)).toBe(0o644);
+      await expect(run(125, 'landlock-exec: no')).rejects.toThrow('landlock-exec: no');
+      expect([modeOf(folder), modeOf(file)]).toEqual([0o700, 0o600]);
+    },
+  );
+
+  it('forgets what was measured of the shared files during a run', async () => {
+    const workspaceUsage = new WorkspaceUsage({ quotaBytes: 1_000_000, maxEntries: 1000 });
+    const entries = async () => {
+      const measured = await workspaceUsage.measure('shared', shared);
+      return measured.kind === 'counted' ? measured.entries : measured.kind;
+    };
+    behave = async (child) => {
+      expect(await entries()).toBe(0);
+      // Stands for a folder that the run had locked until now.
+      fs.writeFileSync(path.join(shared, 'a.png'), 'x');
+      child.exit(0);
+    };
+    await makeRunner({ workspaceUsage }).run(request(), signal());
+    expect(await entries()).toBe(1);
+  });
+
+  it('clears TMPDIRs that runs left when the daemon died', async () => {
+    expect(await clearRunTmpRoot(runTmpRoot)).toEqual([]);
     fs.mkdirSync(path.join(runTmpRoot, 'a1', 'deep'), { recursive: true });
     fs.writeFileSync(path.join(runTmpRoot, 'a1', 'deep', 'f'), 'x');
     fs.chmodSync(path.join(runTmpRoot, 'a1'), 0o000);
     fs.mkdirSync(path.join(runTmpRoot, 'b2'));
-    expect(clearRunTmpRoot(runTmpRoot)).toEqual([]);
+    expect(await clearRunTmpRoot(runTmpRoot)).toEqual([]);
     expect(fs.readdirSync(runTmpRoot)).toEqual([]);
   });
 
@@ -579,14 +646,15 @@ describe.runIf(linuxWithGcc)('LandlockRunner on Linux', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  function workspaces(): { a: string; b: string } {
+  function workspaces(): { a: string; b: string; shared: string } {
     const a = path.join(root, ENTITY);
     const b = path.join(root, 'ent_fedcba9876543210');
-    fs.mkdirSync(a, { mode: 0o700 });
-    fs.mkdirSync(b, { mode: 0o700 });
+    const shared = path.join(root, 'shared');
+    for (const dir of [a, b, shared]) fs.mkdirSync(dir, { mode: 0o700 });
+    fs.writeFileSync(path.join(shared, 'note.txt'), 'for everybody\n', { mode: 0o600 });
     fs.writeFileSync(path.join(b, 'secret'), 'TOP_SECRET_B\n');
     fs.writeFileSync(path.join(a, 'a.txt'), 'hello\n');
-    return { a, b };
+    return { a, b, shared };
   }
 
   function runner(
@@ -612,6 +680,7 @@ describe.runIf(linuxWithGcc)('LandlockRunner on Linux', () => {
     return {
       entityId: ENTITY,
       workspaceReal: cwd,
+      sharedReal: path.join(root, 'shared'),
       cwdReal: cwd,
       command,
       timeoutMs: 10_000,
@@ -662,6 +731,49 @@ describe.runIf(linuxWithGcc)('LandlockRunner on Linux', () => {
     );
     expect(result.output).toContain('Permission denied');
     expect(result.output).not.toContain('TOP_SECRET_B');
+  });
+
+  // Perl's truncate goes by the path, while the shell opens the file for writing first.
+  const CHANGE_SHARED = [
+    'echo x > ../shared/new.txt',
+    'mkdir ../shared/folder',
+    'echo x >> ../shared/note.txt',
+    ': > ../shared/note.txt',
+    'perl -e \'truncate("../shared/note.txt", 0) or die "$!\\n"\'',
+    'ln ../shared/note.txt linked.txt',
+    'mv ../shared/note.txt moved.txt',
+    'rm -f ../shared/note.txt',
+  ];
+
+  it.each([
+    ['within its quota', 100_000_000],
+    ['over its quota', 1],
+  ])('a run %s reads the shared folder and cannot change it', async (_name, quotaBytes) => {
+    const { a, shared } = workspaces();
+    const before = fs.statSync(path.join(shared, 'note.txt'));
+    const attempts = CHANGE_SHARED.map((command) => `${command} && echo changed`);
+    const usage = new WorkspaceUsage({ quotaBytes, maxEntries: 100_000 });
+    const result = await runner('none', usage).run(
+      req(a, ['cat ../shared/note.txt', 'ls ../shared', ...attempts].join('\n')),
+      signal(),
+    );
+    expect(result.output).toMatch(/^for everybody\nnote\.txt\n/);
+    expect(result.output).not.toContain('changed');
+    expect(fs.readdirSync(shared)).toEqual(['note.txt']);
+    expect(fs.readFileSync(path.join(shared, 'note.txt'), 'utf8')).toBe('for everybody\n');
+    expect(fs.statSync(path.join(shared, 'note.txt'))).toMatchObject({
+      ino: before.ino,
+      nlink: 1,
+      mtimeMs: before.mtimeMs,
+    });
+  });
+
+  it('gives the shared files their modes back', async () => {
+    const { a, shared } = workspaces();
+    const note = path.join(shared, 'note.txt');
+    await runner().run(req(a, 'chmod 000 ../shared/note.txt ../shared'), signal());
+    expect(fs.statSync(shared).mode & 0o7777).toBe(0o700);
+    expect(fs.statSync(note).mode & 0o7777).toBe(0o600);
   });
 
   it("denies the daemon's /proc environ even with /proc granted", async () => {

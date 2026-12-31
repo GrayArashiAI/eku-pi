@@ -1,7 +1,19 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { entityIdSchema, type SandboxListResponse } from '@eku-pi/shared';
+import {
+  placeSchema,
+  SANDBOX_LISTED_ENTRIES,
+  type SandboxEntry,
+  type SandboxFindResponse,
+  type SandboxListResponse,
+  type SandboxUsageResponse,
+  SHARED_PLACE,
+  SHARED_ROOT,
+} from '@eku-pi/shared';
+import { RUN_TMP_DIR_NAME } from './config.js';
+import { DIR_MODE, FILE_MODE, isErrno, removeTree } from './tree.js';
 
 export class SandboxSecurityError extends Error {
   readonly statusCode = 403;
@@ -14,7 +26,7 @@ export class SandboxSecurityError extends Error {
 export class SandboxRequestError extends Error {
   constructor(
     message: string,
-    readonly statusCode: 400 | 404 | 413 | 507,
+    readonly statusCode: 400 | 404 | 409 | 413 | 416 | 507,
   ) {
     super(message);
     this.name = 'SandboxRequestError';
@@ -29,14 +41,13 @@ const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 // which cannot start while the entity lock is held by the blocked call.
 const O_NONBLOCK = fs.constants.O_NONBLOCK ?? 0;
 
-const DIR_MODE = 0o700;
-const FILE_MODE = 0o600;
-
 /** The workspaces as the model sees them; it is the real path in the container. */
 const VIRTUAL_WORKSPACES_ROOT = '/workspaces';
 
-/** Names one listing holds; the chat model reads them all. */
-const MAX_LISTED_ENTRIES = 500;
+/** The place as the messages name it. */
+function nameOf(place: string): string {
+  return place === SHARED_PLACE ? 'the shared folder' : 'the workspace';
+}
 
 export function isInsideDir(baseDir: string, targetPath: string): boolean {
   const rel = path.relative(baseDir, targetPath);
@@ -45,114 +56,149 @@ export function isInsideDir(baseDir: string, targetPath: string): boolean {
 }
 
 /**
- * Creates the workspace on first use and restores its mode: Landlock does not cover chmod, so a
- * run can take the daemon's own access away (chmod -R 644 .), and only the daemon can give it back.
+ * Creates a folder of the daemon's on first use and restores its mode: Landlock does not cover
+ * chmod, so a run can take the daemon's own access away (chmod -R 644 .), and only the daemon can
+ * give it back. In the container the shared folder and the parent of the TMPDIRs belong to root
+ * (see the entrypoint): neither a run nor the daemon can change their modes.
  */
-export function ensureEntityWorkspace(workspacesRoot: string, entityId: string): string {
-  if (!entityIdSchema.safeParse(entityId).success) {
-    throw new SandboxSecurityError(`invalid entityId: ${entityId}`);
-  }
-  const rootAbs = path.resolve(workspacesRoot);
-  fs.mkdirSync(rootAbs, { recursive: true, mode: DIR_MODE });
-  const entityDir = path.join(rootAbs, entityId);
-  try {
-    fs.mkdirSync(entityDir, { mode: DIR_MODE });
-  } catch (err) {
-    if (!isErrno(err, 'EEXIST')) throw err;
-  }
-  const stat = fs.lstatSync(entityDir);
+export function ensureDirectory(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+  const stat = fs.lstatSync(dir);
   if (!stat.isDirectory()) {
-    throw new SandboxSecurityError(`workspace of ${entityId} is not a directory`);
+    throw new SandboxSecurityError(`${path.basename(dir)} is not a directory`);
   }
-  if ((stat.mode & 0o7777) !== DIR_MODE) fs.chmodSync(entityDir, DIR_MODE);
-  return fs.realpathSync(entityDir);
+  if (stat.uid === process.getuid?.() && (stat.mode & 0o7777) !== DIR_MODE) {
+    fs.chmodSync(dir, DIR_MODE);
+  }
+  return fs.realpathSync(dir);
 }
 
-function isErrno(err: unknown, code: string): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === code;
+/** The top of a place, as a real path. */
+export function ensurePlace(workspacesRoot: string, place: string): string {
+  if (!placeSchema.safeParse(place).success) {
+    throw new SandboxSecurityError(`invalid entityId: ${place}`);
+  }
+  return ensureDirectory(path.resolve(workspacesRoot, place));
 }
 
 /**
- * Maps a requested path to a workspace-relative path. Accepted forms: relative (to the workspace
- * root), and absolute under /workspaces/<entityId>. pi resolves paths with the host's path
- * module, so on a Windows dev host they arrive as D:\workspaces\<entityId>\...; the drive letter
- * is stripped for that case.
+ * A new path next to the TMPDIRs of the runs, which no run can reach: what is written there gets
+ * its place only once it is complete. What a dying daemon leaves is cleared with the TMPDIRs.
  */
-function toWorkspaceRelative(entityId: string, requestedPath: string): string {
-  const slashed = requestedPath.replace(/\\/g, '/');
+export function temporaryPath(workspacesRoot: string): string {
+  const parent = ensureDirectory(path.resolve(workspacesRoot, RUN_TMP_DIR_NAME));
+  return path.join(parent, crypto.randomBytes(8).toString('hex'));
+}
+
+/**
+ * The place a requested path is in, and the path from its top. Accepted forms: relative to the top
+ * of the requesting place, absolute under /workspaces/<place>, and the shared folder as /shared or
+ * /workspaces/shared. pi resolves paths with the host's path module, so on a Windows dev host they
+ * arrive as D:\workspaces\<place>\...; the drive letter is stripped for that case. Anywhere else a
+ * backslash is a part of a name, as it is on Linux: a path that is taken apart at one leads to
+ * another file than the one that was listed.
+ */
+function locate(requester: string, requestedPath: string): { place: string; relative: string } {
+  const slashed = /^[A-Za-z]:\\/.test(requestedPath)
+    ? requestedPath.replace(/\\/g, '/')
+    : requestedPath;
   const noDrive = slashed.replace(/^[A-Za-z]:(?=\/)/, '');
-  let relative: string;
+  let place = requester;
+  let relative = noDrive;
   if (noDrive.startsWith('/')) {
-    const prefix = `${VIRTUAL_WORKSPACES_ROOT}/${entityId}`;
-    if (noDrive !== prefix && !noDrive.startsWith(`${prefix}/`)) {
+    const roots = [
+      { top: `${VIRTUAL_WORKSPACES_ROOT}/${requester}`, of: requester },
+      { top: `${VIRTUAL_WORKSPACES_ROOT}/${SHARED_PLACE}`, of: SHARED_PLACE },
+      { top: SHARED_ROOT, of: SHARED_PLACE },
+    ];
+    const root = roots.find(({ top }) => noDrive === top || noDrive.startsWith(`${top}/`));
+    if (root === undefined) {
       throw new SandboxSecurityError(
         `absolute paths outside the workspace are not allowed: ${requestedPath}`,
       );
     }
-    relative = noDrive.slice(prefix.length);
+    place = root.of;
+    relative = noDrive.slice(root.top.length);
   } else if (/^[A-Za-z]:/.test(slashed)) {
     throw new SandboxSecurityError(`drive-relative paths are not allowed: ${requestedPath}`);
-  } else {
-    relative = noDrive;
   }
   const normalized = path.posix.normalize(`./${relative}`).replace(/\/+$/, '');
   if (normalized === '..' || normalized.startsWith('../')) {
-    throw new SandboxSecurityError(`path escapes the workspace: ${requestedPath}`);
+    throw new SandboxSecurityError(`path escapes ${nameOf(place)}: ${requestedPath}`);
   }
-  return normalized === '.' ? '' : normalized;
+  return { place, relative: normalized === '.' ? '' : normalized };
+}
+
+/** A requested path on the disk. */
+export interface JailedPath {
+  /** Whose file it is: for a path of a chat below /shared, not the chat. */
+  place: string;
+  /** The real path of the top of the place. */
+  top: string;
+  /** From the top; '' for the top itself. */
+  relative: string;
+  target: string;
 }
 
 /**
- * Resolves a requested path inside the entity workspace, checking every existing component with
- * lstat. A symlink in the middle is followed only when its target stays inside the workspace; a
- * symlink as the last component is rejected, so a later open with O_NOFOLLOW cannot be redirected
- * either (a dangling link to another workspace would otherwise be created through on write).
- * Missing trailing components are allowed, for writes and mkdir.
+ * Resolves a requested path inside its place, checking every existing component with lstat. A
+ * symlink in the middle is followed only when its target stays inside the place; a symlink as the
+ * last component is rejected, so a later open with O_NOFOLLOW cannot be redirected either (a
+ * dangling link to another workspace would otherwise be created through on write), unless
+ * `linkItself` asks for the link and the caller does not follow it. Missing trailing components
+ * are allowed, for writes and mkdir. `forWriting` refuses the shared folder to everybody but the
+ * shared place itself.
  */
 export function resolveJailedPath(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
-): string {
-  const jailReal = ensureEntityWorkspace(workspacesRoot, entityId);
-  const relative = toWorkspaceRelative(entityId, requestedPath);
-  if (relative === '') return jailReal;
+  { forWriting = false, linkItself = false } = {},
+): JailedPath {
+  const { place, relative } = locate(requester, requestedPath);
+  if (forWriting && place !== requester) {
+    throw new SandboxSecurityError(
+      `${SHARED_ROOT} is read-only; write to the workspace instead: ${requestedPath}`,
+    );
+  }
+  const top = ensurePlace(workspacesRoot, place);
+  const at = (target: string): JailedPath => ({ place, top, relative, target });
+  if (relative === '') return at(top);
   const parts = relative.split('/');
-  let current = jailReal;
+  let current = top;
   for (let i = 0; i < parts.length; i++) {
     const next = path.join(current, parts[i] as string);
     let stat: fs.Stats;
     try {
       stat = fs.lstatSync(next);
     } catch (err) {
-      if (isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR')) {
-        return path.join(next, ...parts.slice(i + 1));
-      }
+      if (isErrno(err, 'ENOENT', 'ENOTDIR')) return at(path.join(next, ...parts.slice(i + 1)));
       throw err;
     }
     if (stat.isSymbolicLink()) {
       if (i === parts.length - 1) {
+        if (linkItself) return at(next);
         throw new SandboxSecurityError(`symbolic links are not followed: ${requestedPath}`);
       }
       const target = fs.realpathSync(next);
-      if (!isInsideDir(jailReal, target)) {
-        throw new SandboxSecurityError(`symlink leaves the workspace: ${requestedPath}`);
+      if (!isInsideDir(top, target)) {
+        throw new SandboxSecurityError(`symlink leaves ${nameOf(place)}: ${requestedPath}`);
       }
       current = target;
       continue;
     }
     current = next;
   }
-  return current;
+  return at(current);
 }
 
-/** An existing directory inside the workspace, as a real path. */
+/** An existing directory inside its place, as a real path. */
 export function resolveJailedDirectory(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
 ): string {
-  const target = resolveJailedPath(workspacesRoot, entityId, requestedPath);
+  const { target } = resolveJailedPath(workspacesRoot, requester, requestedPath);
   let stat: fs.Stats;
   try {
     stat = fs.statSync(target);
@@ -224,12 +270,12 @@ async function openRegularFile(
 
 export async function sandboxReadFile(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
   encoding: 'utf8' | 'base64',
   maxReadBytes: number,
 ): Promise<{ data: string; byteLength: number; mimeType: string | null }> {
-  const target = resolveJailedPath(workspacesRoot, entityId, requestedPath);
+  const { target } = resolveJailedPath(workspacesRoot, requester, requestedPath);
   const handle = await openRegularFile(target, fs.constants.O_RDONLY, requestedPath);
   try {
     const stat = await handle.stat();
@@ -257,45 +303,147 @@ export async function sandboxReadFile(
   }
 }
 
+export interface OpenedFile {
+  /** Of the whole file. */
+  size: number;
+  modifiedAt: number;
+  /** What the body has. */
+  byteLength: number;
+  body: ReadableStream<Uint8Array> | null;
+}
+
+/**
+ * Opens a file whose bytes are read later. The file stays the one that was opened, so nothing has
+ * to hold it in place meanwhile; the body closes it when it ends, fails or is cancelled.
+ */
+export async function sandboxOpenFile(
+  workspacesRoot: string,
+  requester: string,
+  requestedPath: string,
+  range: { start?: number | undefined; end?: number | undefined },
+): Promise<OpenedFile> {
+  const { target } = resolveJailedPath(workspacesRoot, requester, requestedPath);
+  const handle = await openRegularFile(target, fs.constants.O_RDONLY, requestedPath);
+  try {
+    const { size, mtimeMs } = await handle.stat();
+    const start = range.start ?? 0;
+    const end = Math.min(range.end ?? size - 1, size - 1);
+    if (range.end !== undefined && range.end < start) {
+      throw new SandboxRequestError(`the range ends before it starts: ${requestedPath}`, 400);
+    }
+    if (range.start !== undefined && start >= size) {
+      throw new SandboxRequestError(`the file has only ${size} bytes: ${requestedPath}`, 416);
+    }
+    const byteLength = end - start + 1;
+    const body = byteLength > 0 ? fileBody(handle, start, end + 1) : null;
+    if (body === null) await handle.close();
+    return { size, modifiedAt: Math.trunc(mtimeMs), byteLength, body };
+  } catch (err) {
+    await handle.close();
+    throw err;
+  }
+}
+
+const BODY_CHUNK_BYTES = 256 * 1024;
+
+/** The bytes from `position` up to `end`, each read when the reader asks for more. */
+function fileBody(
+  handle: fsp.FileHandle,
+  position: number,
+  end: number,
+): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const chunk = Buffer.allocUnsafe(Math.min(BODY_CHUNK_BYTES, end - position));
+          const { bytesRead } = await handle.read(chunk, 0, chunk.length, position);
+          // The length was promised in the headers, so the connection has to break.
+          if (bytesRead === 0) throw new Error('the file became shorter while it was read');
+          position += bytesRead;
+          controller.enqueue(chunk.subarray(0, bytesRead));
+          if (position < end) return;
+          await handle.close();
+          controller.close();
+        } catch (err) {
+          await handle.close();
+          throw err;
+        }
+      },
+      cancel: () => handle.close(),
+    },
+    { highWaterMark: 0 },
+  );
+}
+
 export async function sandboxWriteFile(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
   data: string,
   encoding: 'utf8' | 'base64',
-  usage: WorkspaceUsage | undefined,
+  usage: WorkspaceUsage,
 ): Promise<{ ok: true; byteLength: number }> {
-  const jailReal = ensureEntityWorkspace(workspacesRoot, entityId);
-  const target = resolveJailedPath(workspacesRoot, entityId, requestedPath);
+  const { place, top, target } = resolveJailedPath(workspacesRoot, requester, requestedPath, {
+    forWriting: true,
+  });
   const buf = Buffer.from(data, encoding);
-  if (usage) await usage.assertCanWrite(entityId, jailReal, target, buf.byteLength);
+  await usage.assertCanWrite(place, top, target, buf.byteLength);
   try {
     await fsp.mkdir(path.dirname(target), { recursive: true, mode: DIR_MODE });
-    // Truncated only once the file is known to be regular, never through O_TRUNC at open.
-    const handle = await openRegularFile(
-      target,
-      fs.constants.O_WRONLY | fs.constants.O_CREAT,
-      requestedPath,
-    );
-    try {
-      await handle.truncate(0);
-      await handle.writeFile(buf);
-    } finally {
-      await handle.close();
-    }
+    if (place === SHARED_PLACE) await replaceFile(workspacesRoot, target, buf, requestedPath);
+    else await overwriteFile(target, buf, requestedPath);
   } finally {
-    usage?.invalidate(entityId);
+    usage.invalidate(place);
   }
   return { ok: true, byteLength: buf.byteLength };
 }
 
+async function overwriteFile(target: string, buf: Buffer, requestedPath: string): Promise<void> {
+  // Truncated only once the file is known to be regular, never through O_TRUNC at open.
+  const handle = await openRegularFile(
+    target,
+    fs.constants.O_WRONLY | fs.constants.O_CREAT,
+    requestedPath,
+  );
+  try {
+    await handle.truncate(0);
+    await handle.writeFile(buf);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Puts a whole new file in place, since other chats read the shared ones meanwhile. */
+async function replaceFile(
+  workspacesRoot: string,
+  target: string,
+  buf: Buffer,
+  requestedPath: string,
+): Promise<void> {
+  const existing = await lstatOrNull(target);
+  if (existing !== null && !existing.isFile()) {
+    throw new SandboxRequestError(`not a regular file: ${requestedPath}`, 400);
+  }
+  const temporary = temporaryPath(workspacesRoot);
+  try {
+    await fsp.writeFile(temporary, buf, { flag: 'wx', mode: FILE_MODE });
+    await fsp.rename(temporary, target);
+  } catch (err) {
+    await fsp.rm(temporary, { force: true });
+    throw err;
+  }
+}
+
 export async function sandboxAccess(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
   mode: 'exists' | 'read' | 'write',
 ): Promise<{ ok: boolean; isDirectory?: boolean; byteLength?: number }> {
-  const target = resolveJailedPath(workspacesRoot, entityId, requestedPath);
+  const { target } = resolveJailedPath(workspacesRoot, requester, requestedPath, {
+    forWriting: mode === 'write',
+  });
   const flag =
     mode === 'write'
       ? fs.constants.R_OK | fs.constants.W_OK
@@ -311,68 +459,146 @@ export async function sandboxAccess(
   return { ok: true, isDirectory: stat.isDirectory(), byteLength: stat.size };
 }
 
-export async function sandboxList(
-  workspacesRoot: string,
-  entityId: string,
-  requestedPath: string,
-): Promise<SandboxListResponse> {
-  const target = resolveJailedDirectory(workspacesRoot, entityId, requestedPath);
-  const found = await fsp.readdir(target, { withFileTypes: true });
-  found.sort((a, b) => (a.name < b.name ? -1 : 1));
-  const entries = found.slice(0, MAX_LISTED_ENTRIES).map(async (entry) => {
-    // A directory without the x bit gives its names, but nothing about them.
-    const stat = await fsp.lstat(path.join(target, entry.name)).catch(() => null);
-    return {
-      name: entry.name,
-      isDirectory: entry.isDirectory(),
-      byteLength: stat?.isFile() ? stat.size : null,
-      modifiedAt: stat ? Math.trunc(stat.mtimeMs) : null,
-    };
-  });
+/** null when there is nothing. */
+export async function lstatOrNull(target: string): Promise<fs.Stats | null> {
+  try {
+    return await fsp.lstat(target);
+  } catch (err) {
+    if (isErrno(err, 'ENOENT', 'ENOTDIR')) return null;
+    throw err;
+  }
+}
+
+const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
+
+/** What a listing says about an entry, whose stat is null when it cannot be measured. */
+function describeEntry(name: string, isDirectory: boolean, stat: fs.Stats | null): SandboxEntry {
   return {
-    entries: await Promise.all(entries),
-    more: Math.max(0, found.length - MAX_LISTED_ENTRIES),
+    name,
+    isDirectory,
+    byteLength: stat?.isFile() ? stat.size : null,
+    modifiedAt: stat ? Math.trunc(stat.mtimeMs) : null,
   };
 }
 
-/**
- * Deletes a file, or a directory with everything in it. Only the directory it is in is resolved,
- * so a symlink is deleted itself, never what it points to.
- */
+export async function sandboxList(
+  workspacesRoot: string,
+  requester: string,
+  requestedPath: string,
+  limit = SANDBOX_LISTED_ENTRIES,
+): Promise<SandboxListResponse> {
+  const target = resolveJailedDirectory(workspacesRoot, requester, requestedPath);
+  const found = await fsp.readdir(target, { withFileTypes: true });
+  const entries = found
+    .sort(byName)
+    .slice(0, limit)
+    .map(async (entry) => {
+      // A directory without the x bit gives its names, but nothing about them.
+      const stat = await fsp.lstat(path.join(target, entry.name)).catch(() => null);
+      return describeEntry(entry.name, entry.isDirectory(), stat);
+    });
+  return { entries: await Promise.all(entries), more: Math.max(0, found.length - limit) };
+}
+
+/** One entry as a listing has it, so of a symlink the link itself. */
+export async function sandboxStat(
+  workspacesRoot: string,
+  requester: string,
+  requestedPath: string,
+): Promise<{ entry: SandboxEntry | null }> {
+  const { target, relative } = resolveJailedPath(workspacesRoot, requester, requestedPath, {
+    linkItself: true,
+  });
+  const stat = await lstatOrNull(target);
+  const name = path.posix.basename(relative);
+  return { entry: stat && describeEntry(name, stat.isDirectory(), stat) };
+}
+
+/** Names one search looks at, so that a huge tree cannot keep the place locked for long. */
+const MAX_SEARCHED_ENTRIES = 200_000;
+
+/** The folders near the top come first. */
+export async function sandboxFind(
+  workspacesRoot: string,
+  place: string,
+  query: string,
+  limit: number,
+): Promise<SandboxFindResponse> {
+  const top = ensurePlace(workspacesRoot, place);
+  const wanted = query.toLowerCase();
+  const entries: SandboxFindResponse['entries'] = [];
+  let searched = 0;
+  const folders = [''];
+  for (const folder of folders) {
+    // A folder that cannot be read is left out: a run may have locked it, or its name is not UTF-8.
+    const found = await fsp
+      .readdir(path.join(top, folder), { withFileTypes: true })
+      .catch(() => []);
+    searched += found.length;
+    if (searched > MAX_SEARCHED_ENTRIES) return { entries, more: true };
+    for (const entry of found.sort(byName)) {
+      const relative = folder === '' ? entry.name : `${folder}/${entry.name}`;
+      // Of a symlink this is false, so none is followed.
+      if (entry.isDirectory()) folders.push(relative);
+      if (!entry.name.toLowerCase().includes(wanted)) continue;
+      if (entries.length === limit) return { entries, more: true };
+      const stat = await fsp.lstat(path.join(top, relative)).catch(() => null);
+      entries.push({ ...describeEntry(entry.name, entry.isDirectory(), stat), path: relative });
+    }
+  }
+  return { entries, more: false };
+}
+
+/** Deletes a file, or a directory with everything in it; of a symlink the link itself. */
 export async function sandboxRemove(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
-  usage: WorkspaceUsage | undefined,
+  usage: WorkspaceUsage,
 ): Promise<{ ok: true }> {
-  const relative = toWorkspaceRelative(entityId, requestedPath);
+  const { place, relative, target } = resolveJailedPath(workspacesRoot, requester, requestedPath, {
+    forWriting: true,
+    linkItself: true,
+  });
   if (relative === '') {
-    throw new SandboxRequestError('the workspace itself cannot be deleted', 400);
+    throw new SandboxRequestError(`${nameOf(place)} itself cannot be deleted`, 400);
   }
-  const parent = resolveJailedDirectory(workspacesRoot, entityId, path.posix.dirname(relative));
   try {
-    await fsp.rm(path.join(parent, path.posix.basename(relative)), { recursive: true });
+    await removeTree(target);
   } finally {
-    usage?.invalidate(entityId);
+    usage.invalidate(place);
   }
   return { ok: true };
 }
 
 export async function sandboxMkdir(
   workspacesRoot: string,
-  entityId: string,
+  requester: string,
   requestedPath: string,
-  usage: WorkspaceUsage | undefined,
+  usage: WorkspaceUsage,
 ): Promise<{ ok: true }> {
-  const jailReal = ensureEntityWorkspace(workspacesRoot, entityId);
-  const target = resolveJailedPath(workspacesRoot, entityId, requestedPath);
-  if (usage) await usage.assertCanMkdir(entityId, jailReal, target);
+  const { place, top, target } = resolveJailedPath(workspacesRoot, requester, requestedPath, {
+    forWriting: true,
+  });
+  await usage.assertCanMkdir(place, top, target);
   try {
     await fsp.mkdir(target, { recursive: true, mode: DIR_MODE });
   } finally {
-    usage?.invalidate(entityId);
+    usage.invalidate(place);
   }
   return { ok: true };
+}
+
+export async function sandboxUsage(
+  workspacesRoot: string,
+  place: string,
+  usage: WorkspaceUsage,
+): Promise<SandboxUsageResponse> {
+  const measured = await usage.measure(place, ensurePlace(workspacesRoot, place));
+  return {
+    byteLength: measured.kind === 'counted' ? measured.bytes : null,
+    quotaBytes: usage.limits.quotaBytes,
+  };
 }
 
 export interface WorkspaceLimits {
@@ -393,9 +619,9 @@ export type WorkspaceMeasure =
   | { kind: 'unreadable'; code: string };
 
 /**
- * Usage of each workspace, cached per entity until the next write, mkdir or bash run, which
- * all run under the entity lock. Over quota, write and mkdir RPCs that would add anything
- * are refused, and bash runs can only delete and shrink (see buildConfinement).
+ * Usage of each place, cached until the next change of its files, which all happen under the lock
+ * of the place. Over quota, requests that would add anything are refused, and bash runs can only
+ * delete and shrink (see buildConfinement).
  */
 export class WorkspaceUsage {
   private readonly cache = new Map<string, WorkspaceMeasure>();
@@ -408,17 +634,17 @@ export class WorkspaceUsage {
     }
   }
 
-  async measure(entityId: string, workspaceReal: string): Promise<WorkspaceMeasure> {
-    const cached = this.cache.get(entityId);
+  async measure(place: string, top: string): Promise<WorkspaceMeasure> {
+    const cached = this.cache.get(place);
     if (cached !== undefined) return cached;
-    const measured = await measureTree([workspaceReal], this.limits);
-    this.cache.set(entityId, measured);
+    const measured = await measureTree([top], this.limits);
+    this.cache.set(place, measured);
     return measured;
   }
 
-  /** Why the workspace takes no more data, or null when it is within its limits. */
-  async overQuotaReason(entityId: string, workspaceReal: string): Promise<string | null> {
-    return this.reasonFor(await this.measure(entityId, workspaceReal));
+  /** Why the place takes no more data, or null when it is within its limits. */
+  async overQuotaReason(place: string, top: string): Promise<string | null> {
+    return this.reasonFor(await this.measure(place, top), nameOf(place));
   }
 
   /**
@@ -426,86 +652,80 @@ export class WorkspaceUsage {
    * and TMPDIR while the run may still be writing to them.
    */
   async overQuotaReasonNow(roots: readonly string[]): Promise<string | null> {
-    return this.reasonFor(await measureTree(roots, this.limits));
+    return this.reasonFor(await measureTree(roots, this.limits), 'the workspace');
   }
 
+  /** `below` is how many entries come with target, in it, when it is a folder. */
   async assertCanWrite(
-    entityId: string,
-    workspaceReal: string,
+    place: string,
+    top: string,
     target: string,
     newBytes: number,
+    below = 0,
   ): Promise<void> {
-    const measured = await this.counted(entityId, workspaceReal);
-    let replaced = 0;
-    let added = 0;
-    try {
-      replaced = entryCharge(await fsp.lstat(target));
-    } catch (err) {
-      if (!isErrno(err, 'ENOENT') && !isErrno(err, 'ENOTDIR')) throw err;
-      added = await missingEntries(workspaceReal, target);
-    }
+    const measured = await this.counted(place, top);
+    const existing = await lstatOrNull(target);
+    const replaced = existing === null ? 0 : entryCharge(existing);
+    const added = (existing === null ? await missingEntries(top, target) : 0) + below;
     if (measured.entries + added > this.limits.maxEntries) {
-      throw new SandboxRequestError(this.entriesMessage(), 507);
+      throw new SandboxRequestError(this.entriesMessage(nameOf(place)), 507);
     }
     // Replacing a file counts only the difference, so shrinking one is allowed even when full.
     if (measured.bytes - replaced + newBytes > this.limits.quotaBytes) {
-      throw new SandboxRequestError(this.bytesMessage(), 507);
+      throw new SandboxRequestError(this.bytesMessage(nameOf(place)), 507);
     }
   }
 
   /** A mkdir that creates nothing is always allowed; one that does needs room for it. */
-  async assertCanMkdir(entityId: string, workspaceReal: string, target: string): Promise<void> {
-    const added = await missingEntries(workspaceReal, target);
+  async assertCanMkdir(place: string, top: string, target: string): Promise<void> {
+    const added = await missingEntries(top, target);
     if (added === 0) return;
-    const measured = await this.counted(entityId, workspaceReal);
+    const measured = await this.counted(place, top);
     if (measured.bytes >= this.limits.quotaBytes) {
-      throw new SandboxRequestError(this.bytesMessage(), 507);
+      throw new SandboxRequestError(this.bytesMessage(nameOf(place)), 507);
     }
     if (measured.entries + added > this.limits.maxEntries) {
-      throw new SandboxRequestError(this.entriesMessage(), 507);
+      throw new SandboxRequestError(this.entriesMessage(nameOf(place)), 507);
     }
   }
 
-  invalidate(entityId: string): void {
-    this.cache.delete(entityId);
+  invalidate(place: string): void {
+    this.cache.delete(place);
   }
 
-  private async counted(
-    entityId: string,
-    workspaceReal: string,
-  ): Promise<{ bytes: number; entries: number }> {
-    const measured = await this.measure(entityId, workspaceReal);
+  private async counted(place: string, top: string): Promise<{ bytes: number; entries: number }> {
+    const measured = await this.measure(place, top);
     if (measured.kind !== 'counted') {
-      throw new SandboxRequestError(this.reasonFor(measured) as string, 507);
+      throw new SandboxRequestError(this.reasonFor(measured, nameOf(place)) as string, 507);
     }
     return measured;
   }
 
-  private reasonFor(measured: WorkspaceMeasure): string | null {
+  private reasonFor(measured: WorkspaceMeasure, name: string): string | null {
     switch (measured.kind) {
       case 'unreadable':
         if (measured.code === 'EACCES' || measured.code === 'EPERM') {
-          return 'the workspace contains a directory the sandbox cannot read; restore its permissions first';
+          return `${name} contains a directory the sandbox cannot read; restore its permissions first`;
         }
         if (measured.code === 'ENAMETOOLONG') {
-          return 'the workspace contains paths too long for the sandbox to measure; delete the deeply nested directories first';
+          return `${name} contains paths too long for the sandbox to measure; delete the deeply nested directories first`;
         }
-        return `the sandbox cannot measure the workspace (${measured.code}); delete what it cannot read first`;
+        return `the sandbox cannot measure ${name} (${measured.code}); delete what it cannot read first`;
       case 'over':
-        return measured.limit === 'bytes' ? this.bytesMessage() : this.entriesMessage();
+        return measured.limit === 'bytes' ? this.bytesMessage(name) : this.entriesMessage(name);
       case 'counted':
-        if (measured.bytes >= this.limits.quotaBytes) return this.bytesMessage();
-        if (measured.entries >= this.limits.maxEntries) return this.entriesMessage();
+        if (measured.bytes >= this.limits.quotaBytes) return this.bytesMessage(name);
+        if (measured.entries >= this.limits.maxEntries) return this.entriesMessage(name);
         return null;
     }
   }
 
-  private bytesMessage(): string {
-    return `the workspace is full (quota ${this.limits.quotaBytes} bytes); delete files first`;
+  private bytesMessage(name: string): string {
+    return `${name} is full (quota ${this.limits.quotaBytes} bytes); delete files first`;
   }
 
-  private entriesMessage(): string {
-    return `the workspace has too many files and directories (limit ${this.limits.maxEntries}); delete some first`;
+  private entriesMessage(name: string): string {
+    return `${name} has too many files and directories (limit ${this.limits.maxEntries}); delete some first`;
   }
 }
 
@@ -513,21 +733,15 @@ export class WorkspaceUsage {
  * Disk space an entry takes: its allocated blocks, which covers directories, symlink targets and
  * extended attributes, and for a regular file at least its size, so a sparse file counts in full.
  */
-function entryCharge(stat: fs.Stats): number {
+export function entryCharge(stat: fs.Stats): number {
   return Math.max(stat.isFile() ? stat.size : 0, stat.blocks * 512);
 }
 
-/** Path components from target up to the workspace root that do not exist yet. */
-async function missingEntries(workspaceReal: string, target: string): Promise<number> {
+/** Path components from target up to the top of its place that do not exist yet. */
+async function missingEntries(top: string, target: string): Promise<number> {
   let missing = 0;
   let current = target;
-  while (current !== workspaceReal && isInsideDir(workspaceReal, current)) {
-    try {
-      await fsp.lstat(current);
-      break;
-    } catch (err) {
-      if (!isErrno(err, 'ENOENT') && !isErrno(err, 'ENOTDIR')) throw err;
-    }
+  while (current !== top && isInsideDir(top, current) && (await lstatOrNull(current)) === null) {
     missing++;
     current = path.dirname(current);
   }
@@ -563,7 +777,7 @@ async function measureTree(
       const encoding = 'buffer' as BufferEncoding;
       dir = await fsp.opendir(current, { bufferSize: MEASURE_BATCH, encoding });
     } catch (err) {
-      if (isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR')) continue;
+      if (isErrno(err, 'ENOENT', 'ENOTDIR')) continue;
       return { kind: 'unreadable', code: errnoOf(err) };
     }
     try {
@@ -581,7 +795,7 @@ async function measureTree(
         const stats = await Promise.all(
           paths.map((p) =>
             fsp.lstat(p).catch((err: unknown) => {
-              if (isErrno(err, 'ENOENT') || isErrno(err, 'ENOTDIR')) return null;
+              if (isErrno(err, 'ENOENT', 'ENOTDIR')) return null;
               return errnoOf(err);
             }),
           ),

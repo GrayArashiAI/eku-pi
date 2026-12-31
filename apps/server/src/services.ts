@@ -60,8 +60,12 @@ import { SandboxMemoryNotice } from './ops/sandbox-memory.js';
 import { ChatCompactionHandler } from './pi/compaction.js';
 import { invalidateProvider } from './pi/invalidate-provider.js';
 import { OneShotLlm } from './pi/one-shot.js';
-import { createSandboxClientFactory, SandboxHealthMonitor } from './pi/sandbox-ops.js';
-import type { WorkspaceFilesFactory } from './pi/sandbox-types.js';
+import {
+  createPlaceFilesFactory,
+  createSandboxClientFactory,
+  SandboxHealthMonitor,
+} from './pi/sandbox-ops.js';
+import type { PlaceFilesFactory } from './pi/sandbox-types.js';
 import { EntitySessionManager, type EntitySessionManagerOptions } from './pi/session-manager.js';
 import { ProviderCatalog } from './providers/catalog.js';
 import { ModelGroupDecisionClient } from './providers/decision/client.js';
@@ -175,7 +179,8 @@ export interface CoreServices {
   judgment: JudgmentEngine;
   sandboxHealth: SandboxHealthMonitor;
   sandboxMemory: SandboxMemoryNotice;
-  openWorkspace: WorkspaceFilesFactory;
+  /** The owner's way to the files of a place. */
+  openPlace: PlaceFilesFactory;
   memory: MemoryService;
   sessionManager: EntitySessionManager;
   catalog: ProviderCatalog;
@@ -471,10 +476,13 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     ...(opts.sandboxFetch ? { fetchImpl: opts.sandboxFetch } : {}),
   });
   const sandboxLimits = settings.get().sandbox;
-  const sandboxClientFactory = createSandboxClientFactory({
+  const sandboxAddress = {
     baseUrl: config.sandboxUrl,
     authToken: config.sandboxToken,
     ...(opts.sandboxFetch ? { fetchImpl: opts.sandboxFetch } : {}),
+  };
+  const sandboxClientFactory = createSandboxClientFactory({
+    ...sandboxAddress,
     bashLimits: {
       defaultTimeoutMs: sandboxLimits.bashDefaultTimeoutSec * 1000,
       maxTimeoutMs: sandboxLimits.bashMaxTimeoutSec * 1000,
@@ -857,7 +865,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     judgment,
     sandboxHealth,
     sandboxMemory,
-    openWorkspace: sandboxClientFactory,
+    openPlace: createPlaceFilesFactory(sandboxAddress),
     memory,
     sessionManager,
     catalog,

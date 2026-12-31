@@ -1,13 +1,18 @@
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {
   SANDBOX_VERSION_HEADER,
   type SandboxBashResponse,
+  type SandboxFindResponse,
   type SandboxListResponse,
 } from '@eku-pi/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { type ServerType, serve } from '@hono/node-server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSandboxConfig, readMemoryLimit } from './config.js';
 import { isInsideDir } from './fs-ops.js';
 import {
@@ -99,6 +104,7 @@ describe('sandbox daemon', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -492,6 +498,517 @@ describe('sandbox daemon', () => {
     5000,
   );
 
+  const ask = async (endpoint: string, body: unknown) => {
+    const res = await rpc(endpoint, body);
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const at = (entityId: string, p: string) => ({ entityId, path: p });
+  /** Writes files below the root of all places, with their folders. */
+  const put = (files: Record<string, string>) => {
+    for (const [name, text] of Object.entries(files)) {
+      const file = path.join(root, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+  };
+  const textOf = (name: string) => fs.readFileSync(path.join(root, name), 'utf8');
+  const names = (folder: string) => fs.readdirSync(path.join(root, folder)).sort();
+
+  describe('the shared folder', () => {
+    const write = (entityId: string, p: string, data: string) =>
+      ask('/rpc/write', { ...at(entityId, p), data, encoding: 'utf8' });
+    const read = (entityId: string, p: string) =>
+      ask('/rpc/read', { ...at(entityId, p), encoding: 'utf8' });
+
+    it('is read by every chat under its own names', async () => {
+      put({ 'shared/pictures/a.png': 'abc' });
+      for (const top of ['/shared', '/workspaces/shared', 'D:\\shared', 'D:\\workspaces\\shared']) {
+        const file = `${top}/pictures/a.png`;
+        for (const entityId of [ENT_A, ENT_B]) {
+          expect(await read(entityId, file)).toMatchObject({ status: 200, body: { data: 'abc' } });
+        }
+        expect((await ask('/rpc/access', { ...at(ENT_A, file), mode: 'read' })).body).toEqual({
+          ok: true,
+          isDirectory: false,
+          byteLength: 3,
+        });
+        expect((await ask('/rpc/list', at(ENT_A, top))).body).toMatchObject({
+          entries: [{ name: 'pictures', isDirectory: true }],
+        });
+        expect((await ask('/rpc/stat', at(ENT_A, file))).body).toMatchObject({
+          entry: { name: 'a.png', byteLength: 3 },
+        });
+        expect(await (await rpc('/rpc/file', at(ENT_A, file))).text()).toBe('abc');
+      }
+      expect((await read(ENT_A, 'pictures/a.png')).status).toBe(404);
+      expect((await read(ENT_A, `/shared/../${ENT_B}/x`)).status).toBe(403);
+      expect((await read(ENT_A, '/sharedx/a.png')).status).toBe(403);
+    });
+
+    it('is not changed by a chat', async () => {
+      put({ 'shared/a.txt': 'abc', [`${ENT_A}/own.txt`]: 'own' });
+      const own = at(ENT_A, 'own.txt');
+      const refused: [string, object][] = [];
+      for (const p of ['/shared/a.txt', '/workspaces/shared/a.txt', '/shared/new', '/shared']) {
+        refused.push(
+          ['/rpc/write', { ...at(ENT_A, p), data: 'x', encoding: 'utf8' }],
+          ['/rpc/mkdir', at(ENT_A, p)],
+          ['/rpc/remove', at(ENT_A, p)],
+          ['/rpc/access', { ...at(ENT_A, p), mode: 'write' }],
+          ['/rpc/transfer', { from: own, to: at(ENT_A, p), move: false }],
+          ['/rpc/transfer', { from: at(ENT_A, p), to: at(ENT_A, 'taken'), move: true }],
+        );
+      }
+      for (const [endpoint, body] of refused) {
+        const res = await ask(endpoint, body);
+        expect(res, `${endpoint} ${JSON.stringify(body)}`).toEqual({
+          status: 403,
+          body: { error: expect.stringMatching(/^\/shared is read-only/) },
+        });
+      }
+      expect(names('shared')).toEqual(['a.txt']);
+      expect(textOf('shared/a.txt')).toBe('abc');
+      expect(names(ENT_A)).toEqual(['own.txt']);
+    });
+
+    it('is changed as a place of its own', async () => {
+      expect((await write('shared', 'docs/a.txt', 'one')).status).toBe(200);
+      expect((await write('shared', '/shared/docs/a.txt', 'two')).status).toBe(200);
+      expect((await ask('/rpc/mkdir', at('shared', '/workspaces/shared/new'))).status).toBe(200);
+      expect(await read('shared', 'docs/a.txt')).toMatchObject({ body: { data: 'two' } });
+      expect(names('shared')).toEqual(['docs', 'new']);
+      expect(names('.run-tmp')).toEqual([]);
+      if (process.platform !== 'win32') {
+        expect(fs.statSync(path.join(root, 'shared/docs')).mode & 0o7777).toBe(0o700);
+        expect(fs.statSync(path.join(root, 'shared/docs/a.txt')).mode & 0o7777).toBe(0o600);
+      }
+
+      expect((await write('shared', 'docs', 'x')).status).toBe(400);
+      for (const p of [`../${ENT_A}/x`, `/workspaces/${ENT_A}/x`, '/etc/passwd', 'C:x']) {
+        expect((await write('shared', p, 'x')).status, p).toBe(403);
+      }
+      expect(await ask('/rpc/remove', at('shared', '/shared'))).toEqual({
+        status: 400,
+        body: { error: 'the shared folder itself cannot be deleted' },
+      });
+      expect((await ask('/rpc/remove', at('shared', 'docs'))).status).toBe(200);
+      expect(names('shared')).toEqual(['new']);
+      expect((await rpc('/rpc/bash', bashBody({ entityId: 'shared' }))).status).toBe(400);
+    });
+
+    it('gives a chat whole files while they are replaced', async () => {
+      put({ 'shared/a.txt': 'old' });
+      const rename = fsp.rename;
+      let finish = () => {};
+      const renaming = new Promise<void>((resolve) => {
+        vi.spyOn(fsp, 'rename').mockImplementationOnce(async (from, to) => {
+          resolve();
+          await new Promise<void>((done) => {
+            finish = done;
+          });
+          await rename(from, to);
+        });
+      });
+      const writing = write('shared', 'a.txt', 'the new text');
+      await renaming;
+      // The chat does not wait for the lock that the write holds.
+      expect((await read(ENT_A, '/shared/a.txt')).body).toMatchObject({ data: 'old' });
+      finish();
+      expect((await writing).status).toBe(200);
+      expect((await read(ENT_A, '/shared/a.txt')).body).toMatchObject({ data: 'the new text' });
+    });
+
+    it('has the same limits as a workspace', async () => {
+      expect((await write('shared', 'a.bin', 'x'.repeat(100_001))).status).toBe(507);
+      put({ 'shared/big.bin': 'x'.repeat(100_001) });
+      usage.invalidate('shared');
+      expect(await write('shared', 'n', '')).toEqual({
+        status: 507,
+        body: { error: 'the shared folder is full (quota 100000 bytes); delete files first' },
+      });
+      expect((await write(ENT_A, 'n', '')).status).toBe(200);
+    });
+  });
+
+  it('lists as many entries as asked for', async () => {
+    put({ [`${ENT_A}/a`]: '', [`${ENT_A}/b`]: '', [`${ENT_A}/c`]: '' });
+    const { body } = await ask('/rpc/list', { ...at(ENT_A, '.'), limit: 2 });
+    expect(body).toMatchObject({ entries: [{ name: 'a' }, { name: 'b' }], more: 1 });
+    expect((await ask('/rpc/list', { ...at(ENT_A, '.'), limit: 5001 })).status).toBe(400);
+  });
+
+  it('describes one entry, or says that there is none', async () => {
+    put({ [`${ENT_A}/notes/n.md`]: 'text' });
+    const when = new Date('2026-01-02T03:04:05Z');
+    fs.utimesSync(path.join(root, ENT_A, 'notes/n.md'), when, when);
+    const stat = async (p: string) => (await ask('/rpc/stat', at(ENT_A, p))).body.entry;
+    expect(await stat('notes/n.md')).toEqual({
+      name: 'n.md',
+      isDirectory: false,
+      byteLength: 4,
+      modifiedAt: when.getTime(),
+    });
+    expect(await stat('notes/')).toMatchObject({ name: 'notes', isDirectory: true });
+    expect(await stat('.')).toMatchObject({ name: '', isDirectory: true, byteLength: null });
+    for (const p of ['nope', 'nope/deep', 'notes/n.md/x']) expect(await stat(p)).toBeNull();
+    expect((await ask('/rpc/stat', at(ENT_A, '../x'))).status).toBe(403);
+  });
+
+  it.runIf(process.platform !== 'win32')('takes a backslash for a part of a name', async () => {
+    const planted = '..\\important.txt';
+    put({ 'shared/important.txt': 'mine', [`shared/pack/${planted}`]: 'planted' });
+    const entry = at('shared', `./pack/${planted}`);
+    expect((await ask('/rpc/stat', entry)).body.entry).toMatchObject({ name: planted });
+    expect((await ask('/rpc/remove', entry)).status).toBe(200);
+    expect(fs.readdirSync(path.join(root, 'shared'))).toEqual(['important.txt', 'pack']);
+    expect(fs.readdirSync(path.join(root, 'shared/pack'))).toEqual([]);
+  });
+
+  it('describes a symlink itself', async (ctx) => {
+    if (!canSymlink(root)) return ctx.skip();
+    put({ 'shared/a': 'a', [`${ENT_A}/x`]: '' });
+    fs.symlinkSync(root, path.join(root, ENT_A, 'link'), 'dir');
+    expect((await ask('/rpc/stat', at(ENT_A, 'link'))).body).toMatchObject({
+      entry: { name: 'link', isDirectory: false, byteLength: null },
+    });
+    expect((await ask('/rpc/stat', at(ENT_A, 'link/shared'))).status).toBe(403);
+  });
+
+  describe('file', () => {
+    const file = (p: string, range: { start?: number; end?: number } = {}) =>
+      rpc('/rpc/file', { ...at(ENT_A, p), ...range });
+
+    it('answers with the bytes of the whole file, however large', async () => {
+      const bytes = Buffer.alloc(700_000, '0123456789');
+      fs.mkdirSync(path.join(root, ENT_A));
+      fs.writeFileSync(path.join(root, ENT_A, 'a.bin'), bytes);
+      const when = new Date('2026-01-02T03:04:05Z');
+      fs.utimesSync(path.join(root, ENT_A, 'a.bin'), when, when);
+      const res = await file('a.bin');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-length')).toBe('700000');
+      expect(res.headers.get('x-eku-file-size')).toBe('700000');
+      expect(res.headers.get('x-eku-file-modified')).toBe(String(when.getTime()));
+      expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+    });
+
+    it('answers with a part of it', async () => {
+      put({ [`${ENT_A}/a.txt`]: '0123456789', [`${ENT_A}/empty`]: '' });
+      const part = async (range: { start?: number; end?: number }, p = 'a.txt') => {
+        const res = await file(p, range);
+        const size = res.headers.get('x-eku-file-size');
+        return [res.status, res.ok ? await res.text() : null, res.ok ? size : null];
+      };
+      expect(await part({ start: 3, end: 5 })).toEqual([200, '345', '10']);
+      expect(await part({ start: 8 })).toEqual([200, '89', '10']);
+      expect(await part({ end: 1 })).toEqual([200, '01', '10']);
+      expect(await part({ start: 9, end: 99 })).toEqual([200, '9', '10']);
+      expect(await part({ start: 10 })).toEqual([416, null, null]);
+      expect(await part({ start: 5, end: 3 })).toEqual([400, null, null]);
+      expect(await part({}, 'empty')).toEqual([200, '', '0']);
+      expect(await part({ start: 0 }, 'empty')).toEqual([416, null, null]);
+    });
+
+    it('refuses what is not a file of the place', async () => {
+      put({ [`${ENT_B}/b.txt`]: 'b', [`${ENT_A}/folder/a.txt`]: 'a' });
+      expect((await file('folder')).status).toBe(400);
+      expect((await file('nope')).status).toBe(404);
+      expect((await file(`../${ENT_B}/b.txt`)).status).toBe(403);
+      expect((await rpc('/rpc/file', at(ENT_A, 'a.txt'), 'Bearer wrong')).status).toBe(401);
+    });
+
+    describe('over a connection', () => {
+      let server: ServerType;
+      let opened: fsp.FileHandle[];
+      const size = 40_000_000;
+
+      beforeEach(async () => {
+        fs.mkdirSync(path.join(root, ENT_A));
+        fs.writeFileSync(path.join(root, ENT_A, 'a.bin'), Buffer.alloc(size, 'a'));
+        opened = [];
+        const open = fsp.open;
+        vi.spyOn(fsp, 'open').mockImplementation(async (...args) => {
+          const handle = await open(...args);
+          opened.push(handle);
+          return handle;
+        });
+        server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
+        await once(server, 'listening');
+      });
+
+      afterEach(() => {
+        server.close();
+      });
+
+      const request = async (signal?: AbortSignal) => {
+        const { port } = server.address() as AddressInfo;
+        return fetch(`http://127.0.0.1:${port}/rpc/file`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+          body: JSON.stringify(at(ENT_A, 'a.bin')),
+          ...(signal && { signal }),
+        });
+      };
+      const closed = () => vi.waitFor(() => expect(opened.map((h) => h.fd)).toEqual([-1]));
+
+      it('does not keep the place locked while a slow reader takes the bytes', async () => {
+        const slow = await request();
+        expect(opened[0]?.fd).toBeGreaterThan(0);
+        expect((await rpc('/rpc/stat', at(ENT_A, 'a.bin'))).status).toBe(200);
+        expect((await slow.arrayBuffer()).byteLength).toBe(size);
+        await closed();
+      });
+
+      it('closes the file when the reader goes away', async () => {
+        const controller = new AbortController();
+        const reader = (await request(controller.signal)).body?.getReader();
+        await reader?.read();
+        controller.abort();
+        await expect(reader?.read()).rejects.toThrow();
+        await closed();
+      });
+
+      it('breaks the connection when the file turns out shorter', async () => {
+        // The HTTP server reports it there.
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const reader = (await request()).body?.getReader();
+        await reader?.read();
+        fs.truncateSync(path.join(root, ENT_A, 'a.bin'), 1000);
+        await expect(
+          (async () => {
+            while (!(await reader?.read())?.done);
+          })(),
+        ).rejects.toThrow();
+        await closed();
+        expect((await rpc('/rpc/list', at(ENT_A, '.'))).status).toBe(200);
+      });
+    });
+  });
+
+  describe('find', () => {
+    const find = async (query: string, limit = 200, entityId = ENT_A) => {
+      const { body } = await ask('/rpc/find', { entityId, query, limit });
+      const { entries, more } = body as unknown as SandboxFindResponse;
+      return { paths: entries.map((e) => e.path), more, entries };
+    };
+
+    it('looks for a part of the name in every folder, in any case', async () => {
+      put({
+        [`${ENT_A}/deep/Report/REPORT-2.txt`]: 'abcd',
+        [`${ENT_A}/a-report.md`]: '',
+        [`${ENT_A}/other.md`]: 'report',
+        [`${ENT_A}/图片/海边.png`]: '',
+        [`${ENT_B}/report.txt`]: '',
+        'shared/report.txt': '',
+      });
+      const found = await find('report');
+      expect(found).toMatchObject({
+        paths: ['a-report.md', 'deep/Report', 'deep/Report/REPORT-2.txt'],
+        more: false,
+      });
+      expect(found.entries[1]).toMatchObject({ name: 'Report', isDirectory: true });
+      expect(found.entries[2]).toMatchObject({ name: 'REPORT-2.txt', byteLength: 4 });
+      expect((await find('海边')).paths).toEqual(['图片/海边.png']);
+      expect((await find('report', 200, 'shared')).paths).toEqual(['report.txt']);
+      expect(await find('report', 2)).toMatchObject({
+        paths: ['a-report.md', 'deep/Report'],
+        more: true,
+      });
+      expect(await find('report', 3)).toMatchObject({ more: false });
+    });
+
+    it('finds a symlink but nothing behind it', async (ctx) => {
+      if (!canSymlink(root)) return ctx.skip();
+      put({ [`${ENT_B}/report.txt`]: '', [`${ENT_A}/x`]: '' });
+      fs.symlinkSync(path.join(root, ENT_B), path.join(root, ENT_A, 'report-link'), 'dir');
+      expect((await find('report')).paths).toEqual(['report-link']);
+    });
+  });
+
+  it('says how much a place takes', async () => {
+    const usageOf = async (entityId: string) => (await ask('/rpc/usage', { entityId })).body;
+    expect(await usageOf('shared')).toEqual({ byteLength: 0, quotaBytes: 100_000 });
+    await rpc('/rpc/write', { ...at(ENT_A, 'a'), data: 'x'.repeat(5000), encoding: 'utf8' });
+    expect(await usageOf(ENT_A)).toEqual({
+      byteLength: charge(path.join(root, ENT_A, 'a')),
+      quotaBytes: 100_000,
+    });
+    put({ [`${ENT_B}/big`]: 'x'.repeat(100_001) });
+    expect(await usageOf(ENT_B)).toEqual({ byteLength: null, quotaBytes: 100_000 });
+  });
+
+  describe('transfer', () => {
+    const transfer = (from: [string, string], to: [string, string], move = false) =>
+      ask('/rpc/transfer', { from: at(...from), to: at(...to), move });
+    const done = { status: 200, body: { skipped: 0 } };
+
+    it('copies files and folders within a place and between places', async () => {
+      put({ [`${ENT_A}/notes/deep/n.md`]: 'text', [`${ENT_A}/notes/a.txt`]: 'a' });
+      const when = new Date('2026-01-02T03:04:05Z');
+      fs.utimesSync(path.join(root, ENT_A, 'notes/a.txt'), when, when);
+      expect(await transfer([ENT_A, 'notes'], [ENT_A, 'copies/notes'])).toEqual(done);
+      expect(await transfer([ENT_A, 'notes'], ['shared', 'notes'])).toEqual(done);
+      expect(await transfer([ENT_A, '/shared/notes/a.txt'], [ENT_A, 'back.txt'])).toEqual(done);
+      expect(await transfer(['shared', 'notes/deep'], [ENT_B, 'deep'])).toEqual(done);
+      for (const copy of [`${ENT_A}/notes`, `${ENT_A}/copies/notes`, 'shared/notes']) {
+        expect(textOf(`${copy}/deep/n.md`)).toBe('text');
+        expect(fs.statSync(path.join(root, copy, 'a.txt')).mtimeMs).toBe(when.getTime());
+      }
+      expect(names(ENT_A)).toEqual(['back.txt', 'copies', 'notes']);
+      expect(textOf(`${ENT_B}/deep/n.md`)).toBe('text');
+      expect(names('.run-tmp')).toEqual([]);
+    });
+
+    it('moves within a place and between places', async () => {
+      put({ [`${ENT_A}/notes/n.md`]: 'text', [`${ENT_A}/a.txt`]: 'a' });
+      expect(await transfer([ENT_A, 'a.txt'], [ENT_A, 'notes/b.txt'], true)).toEqual(done);
+      expect(await transfer([ENT_A, 'notes'], [ENT_A, 'renamed'], true)).toEqual(done);
+      expect(names(ENT_A)).toEqual(['renamed']);
+      expect(await transfer([ENT_A, 'renamed'], ['shared', 'from/a'], true)).toEqual(done);
+      expect(names(ENT_A)).toEqual([]);
+      expect(names('shared/from/a')).toEqual(['b.txt', 'n.md']);
+    });
+
+    it('cuts every tie to the file in the other place', async () => {
+      put({ [`${ENT_A}/a.txt`]: 'mine' });
+      fs.linkSync(path.join(root, ENT_A, 'a.txt'), path.join(root, ENT_A, 'second'));
+      expect(await transfer([ENT_A, 'a.txt'], ['shared', 'a.txt'], true)).toEqual(done);
+      fs.writeFileSync(path.join(root, ENT_A, 'second'), 'changed');
+      expect(textOf('shared/a.txt')).toBe('mine');
+    });
+
+    it.runIf(process.platform !== 'win32')('keeps programs in a workspace runnable', async () => {
+      put({ [`${ENT_A}/bin/run.sh`]: '#!/bin/sh' });
+      fs.chmodSync(path.join(root, ENT_A, 'bin/run.sh'), 0o755);
+      expect(await transfer([ENT_A, 'bin'], [ENT_B, 'bin'])).toEqual(done);
+      expect(await transfer([ENT_A, 'bin'], ['shared', 'bin'])).toEqual(done);
+      const modeOf = (name: string) => fs.statSync(path.join(root, name)).mode & 0o7777;
+      expect(modeOf(`${ENT_B}/bin/run.sh`)).toBe(0o700);
+      expect(modeOf('shared/bin/run.sh')).toBe(0o600);
+    });
+
+    it.runIf(modesApply)('moves and deletes folders that a run made read-only', async () => {
+      put({ [`${ENT_A}/f/locked/a`]: 'a', [`${ENT_A}/g/locked/a`]: 'a' });
+      for (const folder of ['f', 'g'])
+        fs.chmodSync(path.join(root, ENT_A, folder, 'locked'), 0o500);
+      expect(await transfer([ENT_A, 'f'], ['shared', 'f'], true)).toEqual(done);
+      expect((await ask('/rpc/remove', at(ENT_A, 'g'))).status).toBe(200);
+      expect(names(ENT_A)).toEqual([]);
+      expect(textOf('shared/f/locked/a')).toBe('a');
+      expect(fs.statSync(path.join(root, 'shared/f/locked')).mode & 0o7777).toBe(0o700);
+    });
+
+    // macOS and Windows refuse such names.
+    it.runIf(process.platform === 'linux')('copies names that are not UTF-8', async () => {
+      const inside = (place: string) =>
+        Buffer.concat([Buffer.from(path.join(root, place, 'f/x')), Buffer.from([0xff])]);
+      fs.mkdirSync(path.join(root, ENT_A, 'f'), { recursive: true });
+      fs.writeFileSync(inside(ENT_A), 'text');
+      expect(await transfer([ENT_A, 'f'], ['shared', 'f'])).toEqual(done);
+      expect(fs.readFileSync(inside('shared'), 'utf8')).toBe('text');
+    });
+
+    it('refuses to replace anything, and what cannot be', async () => {
+      put({ [`${ENT_A}/f/a.txt`]: 'a', [`${ENT_A}/b.txt`]: 'b', 'shared/s.txt': 's' });
+      for (const move of [false, true]) {
+        const refused = async (from: [string, string], to: [string, string]) =>
+          (await transfer(from, to, move)).status;
+        expect(await refused([ENT_A, 'b.txt'], [ENT_A, 'f/a.txt'])).toBe(409);
+        expect(await refused([ENT_A, 'b.txt'], [ENT_A, 'b.txt'])).toBe(409);
+        expect(await refused([ENT_A, 'b.txt'], ['shared', 's.txt'])).toBe(409);
+        expect(await refused([ENT_A, 'b.txt'], ['shared', '.'])).toBe(409);
+        expect(await refused([ENT_A, 'f'], [ENT_A, 'f/inner/f'])).toBe(400);
+        expect(await refused([ENT_A, '.'], ['shared', 'all'])).toBe(400);
+        expect(await refused([ENT_A, 'nope'], ['shared', 'nope'])).toBe(404);
+        expect(await refused([ENT_A, `../${ENT_B}/x`], ['shared', 'x'])).toBe(403);
+        expect(await refused([ENT_A, 'b.txt'], ['shared', '../x'])).toBe(403);
+      }
+      expect(names(ENT_A)).toEqual(['b.txt', 'f']);
+      expect(names(`${ENT_A}/f`)).toEqual(['a.txt']);
+      expect(names('shared')).toEqual(['s.txt']);
+      expect(textOf('shared/s.txt')).toBe('s');
+    });
+
+    it('leaves links behind, and then what was to be moved too', async (ctx) => {
+      if (!canSymlink(root)) return ctx.skip();
+      put({ [`${ENT_A}/f/a.txt`]: 'a', [`${ENT_B}/secret`]: 's' });
+      const link = path.join(root, ENT_A, 'f/link');
+      fs.symlinkSync(path.join(root, ENT_B), link, 'dir');
+      const one = { status: 200, body: { skipped: 1 } };
+      expect(await transfer([ENT_A, 'f'], ['shared', 'f'], true)).toEqual(one);
+      expect(names('shared/f')).toEqual(['a.txt']);
+      expect(names(`${ENT_A}/f`)).toEqual(['a.txt', 'link']);
+      expect(await transfer([ENT_A, 'f/link'], ['shared', 'link'])).toEqual(one);
+      expect(names('shared')).toEqual(['f']);
+      // Within the place it moves as it is.
+      expect(await transfer([ENT_A, 'f/link'], [ENT_A, 'moved'], true)).toEqual(done);
+      expect(fs.lstatSync(path.join(root, ENT_A, 'moved')).isSymbolicLink()).toBe(true);
+      // A link is in the way like anything else.
+      expect((await transfer([ENT_A, 'f/a.txt'], [ENT_A, 'moved'])).status).toBe(409);
+    });
+
+    it('checks the limits of the destination before it writes', async () => {
+      put({ [`${ENT_A}/big`]: 'x'.repeat(60_000), 'shared/big': 'x'.repeat(60_000) });
+      for (let i = 0; i < 30; i++) put({ [`${ENT_A}/many/${i}`]: '', [`shared/many/${i}`]: '' });
+      const copyFile = vi.spyOn(fsp, 'copyFile');
+      for (const move of [false, true]) {
+        for (const p of ['big', 'many']) {
+          expect((await transfer([ENT_A, p], ['shared', `new-${p}`], move)).status).toBe(507);
+        }
+      }
+      expect((await transfer([ENT_A, 'big'], [ENT_A, 'again'])).status).toBe(507);
+      expect(copyFile).not.toHaveBeenCalled();
+      expect(names('shared')).toEqual(['big', 'many']);
+      // A move within a place adds nothing.
+      expect(await transfer([ENT_A, 'big'], [ENT_A, 'moved'], true)).toEqual(done);
+      expect(names(ENT_A)).toEqual(['many', 'moved']);
+    });
+
+    it('leaves nothing at the target when a copy fails', async () => {
+      put({ [`${ENT_A}/f/a`]: 'a', [`${ENT_A}/f/b`]: 'b' });
+      const copyFile = fsp.copyFile;
+      vi.spyOn(fsp, 'copyFile')
+        .mockImplementationOnce(copyFile)
+        .mockRejectedValueOnce(new Error('the disk is full'));
+      expect(await transfer([ENT_A, 'f'], ['shared', 'new/f'], true)).toEqual({
+        status: 500,
+        body: { error: 'the disk is full' },
+      });
+      expect(names('shared')).toEqual([]);
+      expect(names('.run-tmp')).toEqual([]);
+      expect(names(`${ENT_A}/f`)).toEqual(['a', 'b']);
+    });
+
+    it('lets two transfers cross', async () => {
+      put({ [`${ENT_A}/a`]: 'a', 'shared/s': 's' });
+      const both = await Promise.all([
+        transfer([ENT_A, 'a'], ['shared', 'a'], true),
+        transfer(['shared', 's'], [ENT_A, 's'], true),
+      ]);
+      expect(both).toEqual([done, done]);
+      expect([names(ENT_A), names('shared')]).toEqual([['s'], ['a']]);
+    });
+
+    it('does not hold up one chat while a command runs in the other', async () => {
+      put({ [`${ENT_A}/a`]: 'a', [`${ENT_B}/b`]: 'b' });
+      let finish: () => void = () => {};
+      runner.impl = () =>
+        new Promise((resolve) => {
+          finish = () => resolve(OK_RESPONSE);
+        });
+      const run = rpc('/rpc/bash', bashBody({ entityId: ENT_B }));
+      await vi.waitFor(() => expect(runner.calls).toHaveLength(1));
+      const waiting = transfer([ENT_A, 'a'], [ENT_B, 'a'], false);
+      await new Promise((r) => setTimeout(r, 20));
+      expect((await ask('/rpc/stat', at(ENT_A, 'a'))).status).toBe(200);
+      expect(names(ENT_B)).toEqual(['b']);
+      finish();
+      await run;
+      expect(await waiting).toEqual(done);
+      expect(names(ENT_B)).toEqual(['a', 'b']);
+    });
+  });
+
   describe('strict request schemas', () => {
     it.each([
       ['unknown key', { entityId: ENT_A, path: 'a', encoding: 'utf8', extra: 1 }],
@@ -530,6 +1047,7 @@ describe('sandbox daemon', () => {
       expect(call?.req).toEqual({
         entityId: ENT_A,
         workspaceReal: path.join(root, ENT_A),
+        sharedReal: path.join(root, 'shared'),
         cwdReal: path.join(root, ENT_A, 'sub'),
         command: 'echo ok',
         timeoutMs: 5000,

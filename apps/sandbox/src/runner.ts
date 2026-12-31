@@ -3,8 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import type { SandboxBashResponse } from '@eku-pi/shared';
-import { SandboxRequestError, type WorkspaceUsage } from './fs-ops.js';
+import { type SandboxBashResponse, SHARED_PLACE } from '@eku-pi/shared';
+import { ensureDirectory, SandboxRequestError, type WorkspaceUsage } from './fs-ops.js';
 import {
   buildConfinement,
   type IsolationStatus,
@@ -14,6 +14,7 @@ import {
   SCRIPT_PROGRAM,
 } from './isolation.js';
 import { Semaphore } from './semaphore.js';
+import { isErrno, removeTree, restoreModes } from './tree.js';
 
 export class SandboxUnavailableError extends Error {
   constructor(readonly reason: string | null) {
@@ -25,6 +26,8 @@ export class SandboxUnavailableError extends Error {
 export interface BashRunRequest {
   entityId: string;
   workspaceReal: string;
+  /** The shared folder, which every run reads. */
+  sharedReal: string;
   cwdReal: string;
   command: string;
   timeoutMs: number;
@@ -155,31 +158,40 @@ export class LandlockRunner implements BashRunner {
           null;
         const { env, args } = buildConfinement({
           workspaceReal: req.workspaceReal,
+          sharedReal: req.sharedReal,
           runTmpDir,
           egressTcpPorts: this.opts.egressTcpPorts,
           procAccess: this.opts.procAccess,
           limits: this.opts.limits,
           overQuota,
           minAbi: this.opts.minAbi,
+          landlockAbi: this.isolation.landlockAbi,
         });
         // The request may have been given up while the workspace was measured.
         if (signal.aborted) return notRunResult('aborted');
         const remainingMs = deadline - Date.now();
         if (remainingMs <= 0) return notRunResult('timeout');
-        return await this.spawnRun({
-          args: [...args, ...SCRIPT_HELPER_ARGS, '--', ...SCRIPT_PROGRAM],
-          env,
-          cwd: req.cwdReal,
-          script: req.command,
-          timeoutMs: remainingMs,
-          maxOutputBytes: req.maxOutputBytes,
-          signal,
-          // A run over quota can only shrink its workspace; any other may write as fast as the
-          // disk allows, so it is measured while it runs.
-          quotaRoots: overQuota ? undefined : [req.workspaceReal, runTmpDir],
-        });
+        try {
+          return await this.spawnRun({
+            args: [...args, ...SCRIPT_HELPER_ARGS, '--', ...SCRIPT_PROGRAM],
+            env,
+            cwd: req.cwdReal,
+            script: req.command,
+            timeoutMs: remainingMs,
+            maxOutputBytes: req.maxOutputBytes,
+            signal,
+            // A run over quota can only shrink its workspace; any other may write as fast as the
+            // disk allows, so it is measured while it runs.
+            quotaRoots: overQuota ? undefined : [req.workspaceReal, runTmpDir],
+          });
+        } finally {
+          await restoreModes(req.sharedReal);
+          // Someone may have measured it while the run had a folder there locked.
+          this.opts.workspaceUsage.invalidate(SHARED_PLACE);
+        }
       } finally {
-        removeRunTmpDir(runTmpDir);
+        // What cannot be removed is tried again at the next start.
+        await removeTree(runTmpDir).catch(() => {});
         this.opts.workspaceUsage.invalidate(req.entityId);
       }
     } finally {
@@ -383,57 +395,26 @@ export function decodeOutput(buf: Buffer, truncated: boolean): string {
  * directory, and in the container the root belongs to root.
  */
 function prepareRunTmpDir(runTmpRoot: string, runId: string): string {
-  fs.mkdirSync(runTmpRoot, { recursive: true, mode: 0o700 });
-  // Outside the container the daemon owns the root itself, so a run can chmod it; restore it.
-  const stat = fs.lstatSync(runTmpRoot);
-  if (stat.uid === process.getuid?.() && (stat.mode & 0o7777) !== 0o700) {
-    fs.chmodSync(runTmpRoot, 0o700);
-  }
-  const runDir = path.join(fs.realpathSync(runTmpRoot), runId);
+  const runDir = path.join(ensureDirectory(runTmpRoot), runId);
   fs.mkdirSync(runDir, { mode: 0o700 });
   return runDir;
-}
-
-/** Returns false when something is left; clearRunTmpRoot retries at the next daemon start. */
-function removeRunTmpDir(runDir: string): boolean {
-  try {
-    fs.rmSync(runDir, { recursive: true, force: true });
-    return true;
-  } catch {
-    // A run can chmod its own directories to 000; the daemon owns them and can undo that.
-    makeTreeWritable(runDir);
-    try {
-      fs.rmSync(runDir, { recursive: true, force: true });
-      return true;
-    } catch {
-      return false;
-    }
-  }
 }
 
 /**
  * Removes what earlier runs left in runTmpRoot, which happens when the daemon died during a run.
  * Called at startup, before any run. Returns the names that could not be removed.
  */
-export function clearRunTmpRoot(runTmpRoot: string): string[] {
+export async function clearRunTmpRoot(runTmpRoot: string): Promise<string[]> {
   let names: string[];
   try {
     names = fs.readdirSync(runTmpRoot);
   } catch (err) {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return [];
+    if (isErrno(err, 'ENOENT')) return [];
     throw err;
   }
-  return names.filter((name) => !removeRunTmpDir(path.join(runTmpRoot, name)));
-}
-
-function makeTreeWritable(dir: string): void {
-  try {
-    if (!fs.lstatSync(dir).isDirectory()) return;
-    fs.chmodSync(dir, 0o700);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) makeTreeWritable(path.join(dir, entry.name));
-    }
-  } catch {
-    // Best effort; the caller retries the removal and tolerates failure.
+  const left: string[] = [];
+  for (const name of names) {
+    await removeTree(path.join(runTmpRoot, name)).catch(() => left.push(name));
   }
+  return left;
 }

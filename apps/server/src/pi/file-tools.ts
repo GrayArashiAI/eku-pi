@@ -4,12 +4,15 @@ import {
   type ReadOperations,
   type WriteOperations,
 } from '@earendil-works/pi-coding-agent';
+import { SHARED_ROOT } from '@eku-pi/shared';
 
 type ReadTool = ReturnType<typeof createReadToolDefinition>;
 type WriteTool = ReturnType<typeof createWriteToolDefinition>;
 
-const LISTS_DIRECTORIES =
-  ' Reading a directory in the current working directory returns the names of what is in it.';
+/** For read and bash, the tools that reach them. */
+export const SHARED_FILES = ` ${SHARED_ROOT} has files that every chat can read and none can change.`;
+
+const LISTS_DIRECTORIES = ` Reading ${SHARED_ROOT}, or a directory in it or in the current working directory, returns the names of what is in it.`;
 
 const KEEPS_FILES = ' The current working directory belongs to this chat, and its files are kept.';
 
@@ -17,8 +20,9 @@ const KEEPS_FILES = ' The current working directory belongs to this chat, and it
 const BASH_ADVICE = / Use bash: .*\]$/s;
 
 /**
- * pi's read with texts that hold for the entity: a directory of the workspace can be read as well,
- * which nothing else in the tool tells, and a line too long to show names bash only next to bash.
+ * pi's read with texts that hold for the entity: the shared files and any directory can be read as
+ * well, which nothing else in the tool tells, and a line too long to show names bash only next to
+ * bash.
  */
 export function createEntityReadTool(
   cwd: string,
@@ -35,7 +39,9 @@ export function createEntityReadTool(
   });
   return {
     ...tool,
-    description: opts.workspace ? `${tool.description}${LISTS_DIRECTORIES}` : tool.description,
+    description: opts.workspace
+      ? `${tool.description}${SHARED_FILES}${LISTS_DIRECTORIES}`
+      : tool.description,
     async execute(...args) {
       const result = await tool.execute(...args);
       if (!result.details?.truncation?.firstLineExceedsLimit || opts.hasBash()) return result;

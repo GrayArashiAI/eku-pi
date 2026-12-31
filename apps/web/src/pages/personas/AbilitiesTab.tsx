@@ -118,7 +118,7 @@ export function AbilitiesTab({
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <span className="inline-flex items-center gap-1 text-[13px]">
                 工作区
-                <HelpTip content="每个对话有自己的工作区，在隔离的沙盒里，命令也只在那里运行。" />
+                <HelpTip content="每个对话有自己的工作区，在隔离的沙盒里，命令也只在那里运行。共享区域的文件，所有对话都能读。" />
               </span>
               <div className="w-40">
                 <Select

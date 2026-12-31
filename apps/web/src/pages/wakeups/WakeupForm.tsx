@@ -1,8 +1,13 @@
-import { formatAbsoluteTimestamp, type WakeupDto, type WorkspaceFileAdded } from '@eku-pi/shared';
+import {
+  type FileAdded,
+  formatAbsoluteTimestamp,
+  SHARED_PLACE,
+  type WakeupDto,
+} from '@eku-pi/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { apiFetch } from '../../api/client.js';
-import { toWorkspace } from '../../api/workspace.js';
+import { type PlacedFile, toPlace } from '../../api/files.js';
 import { AttachButton } from '../../components/AttachButton.js';
 import { DetailFrame } from '../../components/DetailPane.js';
 import { useUnsavedChanges } from '../../components/detail-sheet.js';
@@ -12,7 +17,12 @@ import { Select, type SelectOption } from '../../components/ui/select.js';
 import { InlineBanner } from '../../components/ui/status.js';
 import { UploadStatus, useUpload } from '../../components/upload.js';
 import { useFileDrop } from '../../components/use-file-drop.js';
-import { LOCAL_DATE_TIME, LOCAL_DATE_TIME_ERROR, wakeupPatch } from './wakeup-view.js';
+import {
+  fileInPrompt,
+  LOCAL_DATE_TIME,
+  LOCAL_DATE_TIME_ERROR,
+  wakeupPatch,
+} from './wakeup-view.js';
 
 /** The time and the prompt of a new wakeup, or of the one that is edited. */
 export function WakeupForm({
@@ -46,7 +56,7 @@ export function WakeupForm({
           })
         : apiFetch<WakeupDto>('/api/wakeups', {
             method: 'POST',
-            body: JSON.stringify({ entityId, ...draft }),
+            body: JSON.stringify({ entityId, at: draft.at, prompt: draft.prompt.trim() }),
           }),
     onSuccess: (row) =>
       onDone(
@@ -57,21 +67,21 @@ export function WakeupForm({
   });
   const promptRef = useRef<HTMLInputElement>(null);
   const { uploading, upload } = useUpload();
-  /** Files are in the workspace of the chat that was picked, which then stays the one. */
-  const [hasFiles, setHasFiles] = useState(false);
-  const nameFile = (path: string) => {
-    setHasFiles(true);
+  /** What the prompt says of files that only the picked chat has. */
+  const [ownFiles, setOwnFiles] = useState<readonly string[]>([]);
+  const needsChat = ownFiles.some((named) => draft.prompt.includes(named));
+  const nameFile = (file: Pick<PlacedFile, 'place' | 'path'>) => {
+    const named = fileInPrompt(file);
+    if (file.place !== SHARED_PLACE) setOwnFiles((before) => [...before, named]);
     // What was typed in the meantime stays.
-    setDraft((now) => ({ ...now, prompt: `${now.prompt}工作区里的 ${path} ` }));
+    setDraft((now) => ({ ...now, prompt: `${now.prompt}${named} ` }));
   };
   const attachMut = useMutation({
     mutationFn: async (files: File[]) => {
       for (const file of files) {
-        const added = await upload<WorkspaceFileAdded>(
-          toWorkspace(entityId, file, { existing: 'number' }),
-        );
+        const added = await upload<FileAdded>(toPlace(SHARED_PLACE, file, { existing: 'number' }));
         if (added === null) return;
-        nameFile(added.path);
+        nameFile({ place: SHARED_PLACE, path: added.path });
       }
     },
   });
@@ -107,13 +117,16 @@ export function WakeupForm({
         }}
       >
         {!wakeup && (
-          <Field label="对话">
+          <Field
+            label="对话"
+            hint={needsChat ? '提示里用了这个对话工作区里的文件，不能换成别的对话。' : undefined}
+          >
             <Select
               ariaLabel="对话"
               value={entityId}
               options={entities}
               placeholder="还没有对话接入"
-              disabled={entities.length === 0 || attachMut.isPending || hasFiles}
+              disabled={entities.length === 0 || needsChat}
               onChange={setEntityId}
             />
           </Field>
@@ -133,7 +146,7 @@ export function WakeupForm({
         </Field>
         <Field
           label="提示"
-          hint="到点时角色会看到这句话。加了附件的话，写清楚要拿它做什么，如 把工作区里的 新年.png 发出来。"
+          hint="到点时角色会看到这句话。加了附件的话，写清楚要拿它做什么，如 把 /shared/新年.png 发出来。"
         >
           <div
             {...drop.dropProps}
@@ -157,13 +170,13 @@ export function WakeupForm({
               disabled={!canAttach}
               onUpload={attachMut.mutate}
               onChosen={(files) => {
-                for (const { path } of files) nameFile(path);
+                for (const file of files) nameFile(file);
                 promptRef.current?.focus();
               }}
             />
           </div>
         </Field>
-        {uploading && <UploadStatus state={uploading} working="已传完，正在放进工作区" />}
+        {uploading && <UploadStatus state={uploading} working="已传完，正在放进共享区域" />}
         {error && <InlineBanner tone="destructive" title={error} />}
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="ghost" onClick={onClose}>

@@ -36,13 +36,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$T/bin" "$T/ws/a/.tmp/run" "$T/ws/b" "$T/ws/c"
+mkdir -p "$T/bin" "$T/ws/a/.tmp/run" "$T/ws/b" "$T/ws/c" "$T/ws/shared/folder"
 gcc -O2 -Wall -Wextra -Werror -o "$HELPER" "$SRC" || { echo "FAIL: compile"; exit 1; }
 echo TOP_SECRET_B > "$T/ws/b/secret"
 echo keep > "$T/ws/c/keep"
 echo trunc > "$T/ws/c/trunc"
 head -c 5000 /dev/zero > "$T/ws/c/big"
 mkdir "$T/ws/c/olddir"
+echo for-everybody > "$T/ws/shared/note"
+# The image has such a link at /shared.
+ln -s "$T/ws/shared" "$T/shared"
 # A tree that keeps forking into new process groups, regrowing as fast as RLIMIT_NPROC allows.
 cat > "$T/ws/a/$BOMB_MARKER.pl" <<'EOF'
 sub spawn { while (1) { my $p = fork(); if (defined $p && $p == 0) { setpgrp(0, 0); spawn(); } } }
@@ -51,10 +54,11 @@ EOF
 
 if [ "$(id -u)" = 0 ]; then
   chown -R 65534:65534 "$T/ws"
-  # The workspaces root belongs to root, as the entrypoint sets it up, so a run cannot chmod it.
-  # Group read is granted here on purpose, so that Landlock, not DAC, is what denies listing it.
-  chown root:65534 "$T/ws"
-  chmod 0770 "$T/ws"
+  # The workspaces root and the shared folder belong to root, as the entrypoint sets them up, so a
+  # run cannot chmod them. Group read on the root is granted here on purpose, so that Landlock, not
+  # DAC, is what denies listing it.
+  chown root:65534 "$T/ws" "$T/ws/shared"
+  chmod 0770 "$T/ws" "$T/ws/shared"
   chmod 755 "$T" "$T/bin"
   RUN_AS=(setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs)
   RUN_UID=65534
@@ -73,7 +77,13 @@ nl=$'\n'
 ROX="/usr${nl}/bin${nl}/lib"
 [ -e /lib64 ] && ROX="$ROX${nl}/lib64"
 WS="$T/ws/a"
+SHARED="$T/ws/shared"
 FLAGS=(--min-abi 2 --scope --supervise --merge-stderr --nproc 4096 --fsize 1048576 --oom-adj 1000)
+SHRINK_FLAGS=(--min-abi 2 --scope --supervise --merge-stderr --nproc 4096 --fsize 0)
+if [ "$ABI" -lt 3 ]; then
+  FLAGS+=(--deny-truncate)
+  SHRINK_FLAGS+=(--deny-truncate)
+fi
 
 # A process outside every run, same uid, with a marker in its environment.
 "${RUN_AS[@]}" env -i EKU_OUTSIDE_MARKER=outside-secret sleep 300 &
@@ -86,7 +96,7 @@ confined() {
   shift
   "${RUN_AS[@]}" env -i PATH=/usr/bin:/bin HOME="$WS" TMPDIR="$WS/.tmp/run" \
     LANDLOCK_EXEC_ROX="$ROX" \
-    LANDLOCK_EXEC_RO="/etc${nl}/dev/urandom$extra_ro" \
+    LANDLOCK_EXEC_RO="/etc${nl}/dev/urandom${nl}$SHARED$extra_ro" \
     LANDLOCK_EXEC_RW="/dev/null${nl}$WS/.tmp/run" \
     LANDLOCK_EXEC_RWX="$WS" \
     LANDLOCK_EXEC_CONNECT_TCP="80,443" \
@@ -99,10 +109,18 @@ shrink_confined() {
   shift
   (cd "$SHRINK_WS" && "${RUN_AS[@]}" env -i PATH=/usr/bin:/bin HOME="$SHRINK_WS" \
     LANDLOCK_EXEC_ROX="$ROX" \
-    LANDLOCK_EXEC_RO="/etc${nl}/dev/urandom" \
+    LANDLOCK_EXEC_RO="/etc${nl}/dev/urandom${nl}$SHARED" \
     LANDLOCK_EXEC_RW="/dev/null" \
     LANDLOCK_EXEC_SHRINK="$SHRINK_WS" \
-    "$HELPER" --min-abi 2 --scope --supervise --merge-stderr --nproc 4096 --fsize 0 -- "$@")
+    "$HELPER" "${SHRINK_FLAGS[@]}" -- "$@")
+}
+
+# uncut -- command...: a run in workspace a with --deny-truncate, whatever the ABI is.
+uncut() {
+  shift
+  "${RUN_AS[@]}" env -i PATH=/usr/bin:/bin \
+    LANDLOCK_EXEC_ROX="$ROX" LANDLOCK_EXEC_RO=/etc LANDLOCK_EXEC_RW=/dev/null \
+    LANDLOCK_EXEC_RWX="$WS" "$HELPER" --supervise --merge-stderr --deny-truncate -- "$@"
 }
 
 # check NAME ok|fail PATTERN -- command...: the exit status must match, and the output must
@@ -257,6 +275,132 @@ check "over quota: a FIFO is denied" fail "Permission denied" -- \
   shrink_confined -- /usr/bin/mkfifo fifo
 check "over quota: a rename is denied" fail "Permission denied" -- \
   shrink_confined -- /bin/mv keep moved
+
+# The shared folder: every run reads it, and none changes it.
+DENIED="Permission denied|Operation not permitted"
+for run in confined shrink_confined; do
+  check "$run: the shared folder is readable" ok "^for-everybody$" -- \
+    "$run" -- /bin/bash -c "ls $SHARED | grep -qx folder && cat $SHARED/note"
+  check "$run: it is readable through a link to it" ok "^for-everybody$" -- \
+    "$run" -- /bin/cat "$T/shared/note"
+  check "$run: a new file in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/bash -c "echo x > $SHARED/new"
+  check "$run: a new folder in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/mkdir "$SHARED/new"
+  check "$run: overwriting a file in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/bash -c "echo x > $SHARED/note"
+  check "$run: appending to a file in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/bash -c "echo x >> $SHARED/note"
+  check "$run: truncating a file in it by path is denied" fail "$DENIED" -- \
+    "$run" -- /usr/bin/perl -e 'truncate($ARGV[0], 0) or die "$!\n"' "$SHARED/note"
+  check "$run: opening a file in it to read and truncate is denied" fail "$DENIED" -- \
+    "$run" -- /usr/bin/perl -MFcntl -e 'sysopen(F, $ARGV[0], O_RDONLY | O_TRUNC) or die "$!\n"' \
+    "$SHARED/note"
+  check "$run: deleting a file in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/rm -f "$SHARED/note"
+  check "$run: deleting a folder in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/rmdir "$SHARED/folder"
+  check "$run: renaming a file in it is denied" fail "$DENIED" -- \
+    "$run" -- /bin/mv "$SHARED/note" "$SHARED/renamed"
+done
+check "moving a file out of the shared folder is denied" fail "$DENIED" -- \
+  confined -- /bin/mv "$SHARED/note" moved
+# Through a link in its workspace, where it may write, a run would change the shared file.
+check "a hard link to a shared file is denied" fail "cross-device|$DENIED" -- \
+  confined -- /bin/ln "$SHARED/note" linked
+# btrfs makes subvolumes (14, 24) and snapshots (1, 23) through a directory that is only open for
+# reading. Any other file system answers that it does not know the call.
+for nr in 1 14 23 24; do
+  check "btrfs call $nr is refused" fail "^Operation not permitted$" -- \
+    confined -- /usr/bin/perl -e \
+    'open(D, "<", $ARGV[0]); $a = "\0" x 4096; ioctl(D, 0x50009400 | $ARGV[1], $a) or die "$!\n"' \
+    "$SHARED" "$nr"
+done
+check "cp may still share the data of files" ok "^allowed$" -- \
+  confined -- /usr/bin/perl -MErrno -e \
+  'open(D, "<", $ARGV[0]) or die; ioctl(D, 0x40049409, 0); print $!{EPERM} ? "refused\n" : "allowed\n"' \
+  "$SHARED"
+case "$(uname -m)" in x86_64) setxattr=188 ;; *) setxattr=5 ;; esac
+for number in "$setxattr" 463; do
+  check "setting an extended attribute is refused (call $number)" fail "^Operation not supported$" -- \
+    confined -- /usr/bin/perl -e \
+    '($n, $file, $name, $value) = (@ARGV, "user.x", "y");
+     syscall($n + 0, $file, $name, $value, 1, 0) == 0 or die "$!\n"' "$number" "$SHARED/note"
+done
+check "copying a file with all its attributes works" ok "^for-everybody$" -- \
+  confined -- /bin/bash -c "cp -a $SHARED/note kept && cat kept"
+check "the shared folder is as it was" ok "^folder note for-everybody$" -- \
+  /bin/bash -c "echo \$(ls $SHARED) \$(cat $SHARED/note)"
+if [ "$(id -u)" = 0 ]; then
+  check "a run cannot chmod the shared folder" fail "Operation not permitted" -- \
+    confined -- /bin/chmod 000 "$SHARED"
+fi
+
+# --deny-truncate, in a workspace where Landlock allows everything.
+echo text > "$WS/cut"
+[ "$(id -u)" = 0 ] && chown 65534:65534 "$WS/cut"
+OPEN='sysopen(F, "cut", eval($ARGV[0])) or die "$!\n"; print "opened\n"'
+check "deny-truncate: truncating by path is refused" fail "^Operation not permitted$" -- \
+  uncut -- /usr/bin/perl -e 'truncate("cut", 0) or die "$!\n"'
+for mode in O_RDONLY 3; do
+  check "deny-truncate: O_TRUNC with access mode $mode is refused" fail "^Operation not permitted$" -- \
+    uncut -- /usr/bin/perl -MFcntl -e "$OPEN" "$mode | O_TRUNC"
+done
+check "deny-truncate: the file keeps its text" ok "^text$" -- /bin/cat "$WS/cut"
+check "deny-truncate: reading works" ok "^opened$" -- \
+  uncut -- /usr/bin/perl -MFcntl -e "$OPEN" "O_RDONLY | O_NONBLOCK"
+# openat2 and io_uring_setup have these numbers on every architecture.
+for number in 437 425; do
+  check "deny-truncate: call $number does not exist" fail "^Function not implemented$" -- \
+    uncut -- /usr/bin/perl -e 'syscall($ARGV[0] + 0, 0, 0, 0, 0) >= 0 or die "$!\n"' "$number"
+done
+check "deny-truncate: a file open for writing is still truncated" ok "^3 0 0$" -- \
+  uncut -- /bin/bash -c 'size() { stat -c %s cut; }
+    perl -e "open(F, q(+<), q(cut)) && truncate(F, 3) or die" && a=$(size) &&
+    : > cut && b=$(size) && echo text > cut && truncate -s 0 cut && echo "$a $b $(size)"'
+
+# The same through the 32-bit entry, where the calls have other numbers. A kernel may have none.
+if [ "$(uname -m)" = x86_64 ]; then
+  cat > "$T/int80.c" <<'EOF'
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+static int call32(int nr, long b, long c, long d) {
+  int result;
+  __asm__ volatile("int $0x80" : "=a"(result) : "a"(nr), "b"(b), "c"(c), "d"(d), "S"(0L)
+                   : "r8", "r9", "r10", "r11", "memory", "cc");
+  return result;
+}
+static void say(const char *name, int result) {
+  printf("%s=%s ", name, result >= 0 ? "done" : result == -EPERM ? "EPERM" : "other");
+}
+int main(void) {
+  char *path = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+  if (path == MAP_FAILED) return 1;
+  strcpy(path, "cut");
+  say("truncate", call32(92, (long)path, 1, 0));
+  say("truncate64", call32(193, (long)path, 1, 0));
+  say("open", call32(5, (long)path, O_RDONLY | O_TRUNC, 0));
+  say("openat", call32(295, AT_FDCWD, (long)path, O_RDONLY | O_TRUNC));
+  say("read", call32(5, (long)path, O_RDONLY, 0));
+  say("write", call32(295, AT_FDCWD, (long)path, O_WRONLY | O_TRUNC));
+  say("subvolume", call32(54, 0, 0x5000940e, 0));
+  return 0;
+}
+EOF
+  gcc -O2 -Wall -Wextra -Werror -o "$WS/int80" "$T/int80.c" || { echo "FAIL: compile"; exit 1; }
+  chmod 755 "$WS/int80"
+  if (cd "$WS" && ./int80 >/dev/null 2>&1); then
+    check "deny-truncate: the same 32-bit calls are refused" ok \
+      "^truncate=EPERM truncate64=EPERM open=EPERM openat=EPERM read=done write=done subvolume=EPERM $" -- \
+      uncut -- ./int80
+  else
+    echo "skip deny-truncate: this kernel takes no 32-bit calls"
+  fi
+fi
 
 if [ "$ABI" -ge 4 ]; then
   check "TCP to a port outside the list is denied" fail "Permission denied" -- \

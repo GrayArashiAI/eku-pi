@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import type { Server } from 'node:net';
 import path from 'node:path';
+import type { FileFolder } from '@eku-pi/shared';
 import pino from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { listenOnLocalSocket, localSocketPath } from '../control/local-socket.js';
@@ -158,21 +159,45 @@ describe('eku api', () => {
     expect((await eku(['upload', 'sticker', '空.png'])).code).toBe(2);
   });
 
-  it('puts a file into the workspace of a chat', async () => {
-    const { entityId, eku } = await setup();
-    const first = await eku(['put', 'G_1', '新年 1.txt'], '新年快乐');
-    expect(first).toMatchObject({ code: 0, err: '' });
-    expect(first.out).toContain('文件名是 新年 1.txt\n');
-    // The same name and size again is another file.
-    const second = await eku(['put', 'G_1', '新年 1.txt'], '元旦快乐');
-    const name = /文件名是 (.+)\n/.exec(second.out)?.[1];
-    expect(name).not.toBe('新年 1.txt');
-    const contentOf = async (file: string | undefined) =>
-      (await eku(['api', 'GET', `entities/${entityId}/workspace/file?path=${file}`])).out;
-    expect(await contentOf(name)).toBe('元旦快乐');
-    await eku(['put', 'G_1', '图'], '一');
-    await eku(['put', 'G_1', '图#1'], '二');
+  it('puts a file into the shared area, for every chat', async () => {
+    const { eku } = await setup();
+    expect(await eku(['put', '新年 1.txt'], '新年快乐')).toMatchObject({
+      code: 0,
+      out: '已经放进共享区域，路径是 /shared/新年 1.txt\n',
+      err: '',
+    });
+    // The same name and size again is another file, but the very same one is not kept twice.
+    expect((await eku(['put', '新年 1.txt'], '元旦快乐')).out).toBe(
+      '已经放进共享区域，路径是 /shared/新年 1 (2).txt\n',
+    );
+    expect((await eku(['put', '新年 1.txt'], '元旦快乐')).out).toBe(
+      '共享区域里已经有同样的文件，路径是 /shared/新年 1 (2).txt\n',
+    );
+    const contentOf = async (file: string) =>
+      (await eku(['api', 'GET', `files/shared/content?path=${file}`])).out;
+    expect(await contentOf('新年 1 (2).txt')).toBe('元旦快乐');
+    await eku(['put', '图'], '一');
+    await eku(['put', '图#1'], '二');
     expect(await contentOf('图#1')).toBe('二');
+    expect((await eku(['put'], '一')).code).toBe(2);
+  });
+
+  it('puts a file into the workspace of one chat', async () => {
+    const { h, entityId, eku } = await setup();
+    const { out } = await eku(['put', 'G_1', 'a.txt'], '一');
+    expect(out).toMatch(/^已经放进「.*G_1.*」的工作区，路径是 a\.txt\n$/);
+    const namesIn = async (place: string) =>
+      (await h.json<FileFolder>(`/api/files/${place}`)).body.entries.map((entry) => entry.name);
+    expect(await namesIn(entityId)).toEqual(['a.txt']);
+    expect(await namesIn('shared')).toEqual([]);
+    expect((await eku(['put', '没有这个', 'a.txt'], '一')).err).toContain(
+      '没有「没有这个」这个对话',
+    );
+    // The name of the file was forgotten.
+    expect(await eku(['put', entityId], '一')).toMatchObject({
+      code: 2,
+      err: expect.stringContaining(`「${entityId}」是一个对话，后面还要写文件名`),
+    });
   });
 });
 

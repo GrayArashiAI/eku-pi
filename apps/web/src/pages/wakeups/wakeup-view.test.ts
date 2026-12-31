@@ -1,6 +1,12 @@
 import { formatAbsoluteTimestamp } from '@eku-pi/shared';
 import { describe, expect, it } from 'vitest';
-import { LOCAL_DATE_TIME, wakeupListUrl, wakeupPatch, wakeupStatusText } from './wakeup-view.js';
+import {
+  fileInPrompt,
+  LOCAL_DATE_TIME,
+  wakeupListUrl,
+  wakeupPatch,
+  wakeupStatusText,
+} from './wakeup-view.js';
 
 it('takes a time in the form the page shows it', () => {
   expect(LOCAL_DATE_TIME.test(formatAbsoluteTimestamp(new Date(0), 'Asia/Tokyo'))).toBe(true);
@@ -26,6 +32,11 @@ describe('wakeupStatusText', () => {
   });
 });
 
+it('names a file in the prompt where the character finds it', () => {
+  expect(fileInPrompt({ place: 'shared', path: '新年.png' })).toBe('/shared/新年.png');
+  expect(fileInPrompt({ place: 'ent_1', path: '图/a.png' })).toBe('工作区里的 图/a.png');
+});
+
 describe('wakeupPatch', () => {
   const original = { at: '2026-12-20 09:00', prompt: '提醒大家开黑' };
 
@@ -40,6 +51,13 @@ describe('wakeupPatch', () => {
 
   it('gives null when nothing changed', () => {
     expect(wakeupPatch(original, { ...original })).toBeNull();
+    expect(wakeupPatch(original, { ...original, prompt: `${original.prompt} ` })).toBeNull();
+  });
+
+  it('leaves out the space behind a file that was added last', () => {
+    expect(wakeupPatch(original, { ...original, prompt: '发 /shared/新年.png ' })).toEqual({
+      prompt: '发 /shared/新年.png',
+    });
   });
 });
 

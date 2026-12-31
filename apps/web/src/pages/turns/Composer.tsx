@@ -1,16 +1,17 @@
-import { INLINE_UPLOAD_MAX_BYTES } from '@eku-pi/shared';
+import { characterPath, INLINE_UPLOAD_MAX_BYTES, SHARED_PLACE } from '@eku-pi/shared';
 import { ArrowUp, Square, X } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef } from 'react';
-import { workspaceFileUrl } from '../../api/workspace.js';
+import { thumbUrl } from '../../api/files.js';
 import { AttachButton } from '../../components/AttachButton.js';
+import { hasThumb, isStillPicture } from '../../components/file-kinds.js';
+import { FileFace, iconOf } from '../../components/files.js';
 import { Button } from '../../components/ui/button.js';
 import { InlineBanner } from '../../components/ui/status.js';
 import { useObjectUrl } from '../../components/use-object-url.js';
-import { FileFace, isPicture, isStillPicture } from '../../components/workspace-files.js';
 import { formatBytes } from '../format.js';
 import {
+  attachExisting,
   attachFiles,
-  attachFromWorkspace,
   type DraftFile,
   detachFile,
   sendDraft,
@@ -20,40 +21,49 @@ import {
 } from './draft.js';
 import { useRefresh } from './OwnerMessages.js';
 
-function fileState({ name, byteLength, file, path, progress, failed }: DraftFile): string {
+/** How far an uploaded file has come, or where one that was chosen is from. */
+function originOf({ file, stored }: DraftFile): string | false {
+  if (file !== null) return stored !== null && '已上传';
+  return stored?.place === SHARED_PLACE ? '来自共享区域' : '来自工作区';
+}
+
+function fileState(attached: DraftFile): string {
+  const { name, byteLength, progress, failed } = attached;
   if (progress?.phase === 'retrying') return '网络不稳定，正在重试';
   if (progress) return `上传中 ${Math.floor((progress.sent / Math.max(1, progress.total)) * 100)}%`;
   if (failed) return '没有传上去';
   const isTooLarge = isStillPicture(name) && (byteLength ?? 0) > INLINE_UPLOAD_MAX_BYTES;
-  const place = file === null ? '来自工作区' : path !== null && '已上传';
-  return [byteLength !== null && formatBytes(byteLength), isTooLarge ? '太大，只能当文件发' : place]
+  return [
+    byteLength !== null && formatBytes(byteLength),
+    isTooLarge ? '太大，只能当文件发' : originOf(attached),
+  ]
     .filter((part) => part !== false)
     .join(' · ');
 }
 
 function AttachedFile({
-  entityId,
   attached,
   onRemove,
 }: {
-  entityId: string;
   attached: DraftFile;
   /** null while it cannot be taken away. */
   onRemove: (() => void) | null;
 }) {
-  const { name, file, path, failed } = attached;
+  const { name, file, stored, modifiedAt, failed } = attached;
   const local = useObjectUrl(file?.type.startsWith('image/') ? file : null);
-  const stored =
-    file === null && path !== null && isPicture(name) ? workspaceFileUrl(entityId, path) : null;
+  const chosen =
+    file === null && stored !== null && hasThumb(name)
+      ? thumbUrl(stored.place, stored.path, 96, modifiedAt)
+      : null;
   return (
     <li className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[260px] h-11 pl-1 pr-1 rounded-[14px] bg-[var(--color-inset)] animate-arrive">
       <span className="shrink-0 grid place-items-center size-9 overflow-hidden rounded-[10px] bg-[var(--color-paper)]">
-        <FileFace src={local ?? stored} />
+        <FileFace src={local ?? chosen} icon={iconOf({ name, isDirectory: false })} />
       </span>
       <span className="min-w-0 flex-1">
         <span
           className="block truncate text-[13px] leading-[18px]"
-          title={file === null && path !== null ? path : name}
+          title={file === null && stored !== null ? characterPath(stored.place, stored.path) : name}
         >
           {name}
         </span>
@@ -167,7 +177,6 @@ export function Composer({
                 {files.map((attached) => (
                   <AttachedFile
                     key={attached.id}
-                    entityId={entityId}
                     attached={attached}
                     onRemove={sending ? null : () => detachFile(entityId, attached.id)}
                   />
@@ -183,7 +192,7 @@ export function Composer({
                 title="添加附件，也可以直接拖进来或粘贴"
                 disabled={!enabled || sending}
                 onUpload={(chosen) => attachFiles(entityId, chosen)}
-                onChosen={(chosen) => attachFromWorkspace(entityId, chosen)}
+                onChosen={(chosen) => attachExisting(entityId, chosen)}
               />
               <textarea
                 ref={textRef}

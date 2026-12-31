@@ -217,6 +217,7 @@ function setupWorld(script: FakeLLMResponsePlan[]) {
   const written = new Map<string, string>();
   const sandboxClient: SandboxClient = {
     readFile: async (p) => Buffer.from(written.get(p) ?? ''),
+    findShared: async () => null,
     createReadOperations: () => ({
       readFile: async (p) => Buffer.from(written.get(p) ?? ''),
       access: async (p) => {

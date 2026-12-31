@@ -8,6 +8,7 @@ import type { FetchLike } from '../util/fetch.js';
 import { VirtualClock } from '../util/virtual-clock.js';
 import { createEntityReadTool } from './file-tools.js';
 import {
+  createPlaceFilesFactory,
   createSandboxClientFactory,
   SandboxHealthMonitor,
   SandboxRpcClient,
@@ -261,15 +262,25 @@ describe('SandboxRpcClient against the sandbox app', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  function appClient() {
+  function appFetch(): FetchLike {
     const app = createSandboxApp({
       workspacesRoot: root,
       authToken: TOKEN,
       runner: createUnavailableRunner('not Linux'),
       maxReadBytes: 1024 * 1024,
     });
-    const fetchImpl: FetchLike = async (url, init) => app.request(new URL(url).pathname, init);
-    return client(fetchImpl);
+    return async (url, init) => app.request(new URL(url).pathname, init);
+  }
+
+  function appClient() {
+    return client(appFetch());
+  }
+
+  /** The character's client, and the shared files as the owner changes them. */
+  function appWithShared() {
+    const fetchImpl = appFetch();
+    const address = { baseUrl: 'http://sandbox.test', authToken: TOKEN, fetchImpl };
+    return { c: client(fetchImpl), shared: createPlaceFilesFactory(address)('shared') };
   }
 
   it('writes, reads, edits and creates directories through the real routes', async () => {
@@ -333,6 +344,57 @@ describe('SandboxRpcClient against the sandbox app', () => {
     }
     expect(await read('notes/')).toEqual([{ type: 'text', text: 'a.md' }]);
     await expect(read('..')).rejects.toMatchObject({ code: 'EACCES' });
+  });
+
+  it('reads the shared files and changes none of them', async () => {
+    const { c, shared } = appWithShared();
+    await shared.write('图/新年.txt', Buffer.from('新年快乐'));
+    const file = '/shared/图/新年.txt';
+
+    expect((await c.readFile(file)).toString()).toBe('新年快乐');
+    const read = c.createReadOperations();
+    expect((await read.readFile('/shared')).toString()).toBe('图/');
+    expect((await read.readFile('/shared/图')).toString()).toBe('新年.txt');
+
+    // The reason is all that pi's write and edit pass on to her.
+    const readOnly = /\/shared is read-only/;
+    await expect(c.createWriteOperations().writeFile(file, 'x')).rejects.toThrow(readOnly);
+    await expect(c.createWriteOperations().mkdir('/shared/new')).rejects.toThrow(readOnly);
+    await expect(c.createEditOperations().writeFile(file, 'x')).rejects.toThrow(readOnly);
+    const refused = await c
+      .createEditOperations()
+      .access(file)
+      .catch((err: unknown) => err);
+    expect(refused).toMatchObject({ message: expect.stringMatching(readOnly) });
+    expect(refused).not.toHaveProperty('code');
+    expect((await shared.list('', 10)).entries.map((entry) => entry.name)).toEqual(['图']);
+  });
+
+  it('knows the shared file that a wrong path may mean', async () => {
+    const { c, shared } = appWithShared();
+    await shared.write('a.png', Buffer.from('1'));
+    await shared.write('图/b.png', Buffer.from('2'));
+    const cwd = `/workspaces/${ENTITY}`;
+    const meant = {
+      [`${cwd}/a.png`]: '/shared/a.png',
+      [`${cwd}/shared/a.png`]: '/shared/a.png',
+      [`${cwd}/图/b.png`]: '/shared/图/b.png',
+      [`${cwd}/notes/a.png`]: '/shared/a.png',
+      '/shared/旧/a.png': '/shared/a.png',
+      '/a.png': '/shared/a.png',
+      [`${cwd}/b.png`]: null,
+      // A folder is no file that she means.
+      [`${cwd}/图`]: null,
+    };
+    for (const [path, found] of Object.entries(meant)) {
+      expect(await c.findShared(path), path).toBe(found);
+    }
+    const { access } = c.createReadOperations();
+    await expect(access(`${cwd}/a.png`)).rejects.toMatchObject({
+      code: 'ENOENT',
+      message: `cannot read ${cwd}/a.png, but there is /shared/a.png`,
+    });
+    await expect(access(`${cwd}/b.png`)).rejects.toThrow(/b\.png$/);
   });
 
   it('says how many names a long listing leaves out', async () => {

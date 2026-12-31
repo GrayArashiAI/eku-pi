@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buffer as readAll } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
+import { characterPath, type FileAdded, SHARED_PLACE } from '@eku-pi/shared';
 import { dataDirOf } from '../config/env.js';
 import { localSocketPath } from '../control/local-socket.js';
 import type { ChatLog } from '../ops/chat-log.js';
@@ -28,7 +29,8 @@ export const USAGE = `用法：
   eku result <own_…>                     再等一次后台消息的结果
   eku approve <apv_…>                    同意角色把草稿发到聊天里
   eku reject <apv_…>                     不发这条草稿
-  eku put <对话> <文件名>                把标准输入里的文件放进工作区
+  eku put <文件名>                       把标准输入里的文件放进共享区域，所有对话都能用
+  eku put <对话> <文件名>                放进一个对话自己的工作区
   eku upload <用途> <文件名>             上传标准输入里的文件，给其他接口用
   eku api <方法> <路径> [JSON]           网页后台的任何操作
 <对话> 写 id、名字或名字的一部分。<文字> 和 [JSON] 写 - 时从标准输入读。`;
@@ -118,15 +120,22 @@ const COMMANDS: Record<string, (call: Call) => Promise<'failed' | undefined>> = 
   reject: (call) => answerDraft(call, false),
 
   put: async ({ args, io, server }) => {
-    const [chatName, name] = wanted(args, 2);
-    const chat = await findChat(server, chatName);
+    const [chatName, name] = args.length === 1 ? [null, ...wanted(args, 1)] : wanted(args, 2);
+    if (chatName === null && (await chatsOf(server)).some((chat) => isCalled(chat, name))) {
+      throw new UsageError(`「${name}」是一个对话，后面还要写文件名`);
+    }
+    const chat = chatName === null ? null : await findChat(server, chatName);
+    const place = chat?.id ?? SHARED_PLACE;
     const uploadId = await upload(server, io, 'workspace_file', name);
-    const { path: file } = await server.json<{ path: string }>(
-      'POST',
-      `entities/${chat.id}/workspace/files`,
-      { uploadId, folder: '', name, existing: 'number' },
-    );
-    io.stdout(`已经放进「${chat.name}」的工作区，文件名是 ${file}\n`);
+    const { path: file, created } = await server.json<FileAdded>('POST', `files/${place}`, {
+      uploadId,
+      folder: '',
+      name,
+      existing: 'number',
+    });
+    const where = chat ? `「${chat.name}」的工作区` : '共享区域';
+    const done = created ? `已经放进${where}` : `${where}里已经有同样的文件`;
+    io.stdout(`${done}，路径是 ${characterPath(place, file)}\n`);
     return undefined;
   },
 
@@ -234,10 +243,12 @@ async function chatsOf(server: EkuClient): Promise<OpsChat[]> {
   return (await server.json<{ chats: OpsChat[] }>('GET', 'chats')).chats;
 }
 
+const isCalled = (chat: OpsChat, name: string) => chat.id === name || chat.name === name;
+
 /** The chat with this id or name, or the only one with this in its name. */
 async function findChat(server: EkuClient, name: string): Promise<OpsChat> {
   const chats = await chatsOf(server);
-  const exact = chats.filter((chat) => chat.id === name || chat.name === name);
+  const exact = chats.filter((chat) => isCalled(chat, name));
   const found = exact.length > 0 ? exact : chats.filter((chat) => chat.name.includes(name));
   const [only, ...others] = found;
   if (only && others.length === 0) return only;

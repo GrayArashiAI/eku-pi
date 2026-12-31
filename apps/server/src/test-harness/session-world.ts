@@ -391,6 +391,7 @@ export function startManager(world: World, options: ManagerOptions = {}, scripts
   };
   const sandboxClient: SandboxClient = {
     readFile: sandboxRead.readFile,
+    findShared: async () => null,
     createReadOperations: () => sandboxRead,
     createWriteOperations: () => ({ writeFile: async () => {}, mkdir: async () => {} }),
     createEditOperations: () => ({
