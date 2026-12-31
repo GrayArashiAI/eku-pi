@@ -11,7 +11,8 @@ const LOOK_MS = 300_000;
 
 /**
  * Tells the owner once when the sandbox has little memory for its browser, as it does with the
- * compose.yaml of an earlier version. The notification counts as read when there is enough.
+ * compose.yaml of an earlier version. Its /tmp, which holds the browser's data, is small there too,
+ * so the notification names both. It counts as read when there is enough memory.
  */
 export class SandboxMemoryNotice {
   private timer: TimerHandle | null = null;
@@ -64,7 +65,7 @@ export class SandboxMemoryNotice {
       source,
       title: `沙盒的内存上限只有 ${Math.round(limit / 2 ** 20)} MB，角色用浏览器打开网页时可能失败`,
       detail: {
-        fix: '在服务器上把 compose.yaml 里 sandbox 的 mem_limit 改成 1g，再运行 docker compose up -d。',
+        fix: '在服务器上把 compose.yaml 里 sandbox 的 mem_limit 改成 1g，把 tmpfs 里 /tmp 的 size=64m 改成 size=256m，再运行 docker compose up -d。',
       },
       now,
     });

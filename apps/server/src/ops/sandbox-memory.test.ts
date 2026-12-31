@@ -48,7 +48,7 @@ describe('SandboxMemoryNotice', () => {
     expect(unread()).toEqual([TITLE]);
     const [alert] = alerts.list();
     expect(JSON.parse(alert?.detailJson ?? '')).toEqual({
-      fix: '在服务器上把 compose.yaml 里 sandbox 的 mem_limit 改成 1g，再运行 docker compose up -d。',
+      fix: '在服务器上把 compose.yaml 里 sandbox 的 mem_limit 改成 1g，把 tmpfs 里 /tmp 的 size=64m 改成 size=256m，再运行 docker compose up -d。',
     });
 
     // Read and left as it is: no reminder, not after another start either.
