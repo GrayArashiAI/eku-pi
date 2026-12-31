@@ -5,6 +5,8 @@ packages:
 overrides:
   # The pi SDK pins semver 7.8.5 exactly, which has a published advisory fixed in 7.8.6.
   'semver@>=7.0.0 <7.8.6': ^7.8.6
+  # The pi SDK pins 11.0.13 exactly; the last of its published advisories is fixed in 11.0.31.
+  'minimatch@>=11.0.0 <11.0.31': ^11.0.31
   # linkedom's HTML parser still asks for domutils 3; the advisories are fixed in 4.1.0.
   'htmlparser2@10>domutils': ^4.1.0
   # Only drizzle-kit uses it, and its esbuild 0.18 has an advisory fixed in 0.25.0.
