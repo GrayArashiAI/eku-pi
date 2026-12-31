@@ -335,7 +335,7 @@ describe('OIDC login', () => {
 
   /**
    * A provider that signs in as `claims`, or answers the token request with `tokenError`, and has
-   * the `pictures`, by address.
+   * the `pictures`, by address. A string is where the provider redirects to.
    */
   async function provider(
     claims: Record<string, unknown>,
@@ -345,7 +345,7 @@ describe('OIDC login', () => {
       ...opts
     }: Partial<ServerHarnessOptions> & {
       tokenError?: string;
-      pictures?: Record<string, Buffer | null>;
+      pictures?: Record<string, Buffer | string | null>;
     } = {},
   ) {
     const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -358,7 +358,7 @@ describe('OIDC login', () => {
         config,
         handle,
         clock,
-        async (url) => {
+        async (url, init) => {
           if (String(url).endsWith('/.well-known/openid-configuration')) {
             return Response.json({
               issuer: ISSUER,
@@ -369,6 +369,11 @@ describe('OIDC login', () => {
           }
           const picture = pictures[String(url)];
           if (picture === null) throw new TypeError('fetch failed');
+          if (typeof picture === 'string') {
+            // Otherwise fetch goes there by itself, whatever the address is.
+            expect(init?.redirect).toBe('manual');
+            return new Response(null, { status: 302, headers: { location: picture } });
+          }
           if (picture !== undefined) return new Response(new Uint8Array(picture));
           if (tokenError !== undefined) return new Response(tokenError, { status: 400 });
           const now = Math.floor(clock.now() / 1000);
@@ -495,9 +500,17 @@ describe('OIDC login', () => {
             [`${ISSUER}/avatar/u1?v=1`]: png,
             [`${ISSUER}/avatar/page`]: Buffer.from('<svg/>'),
             [`${ISSUER}/avatar/down`]: null,
+            [`${ISSUER}/avatar/large`]: Buffer.concat([png, Buffer.alloc(1_000_000)]),
+            [`${ISSUER}/avatar/moved`]: '/avatar/u1?v=1',
+            [`${ISSUER}/avatar/hosted`]: elsewhere,
+            [`${ISSUER}/avatar/inside`]: 'https://nas.example.net/a.png',
+            [`${ISSUER}/avatar/loop`]: '/avatar/loop',
           },
           hopClient,
-          hostResolver: new FakeResolver({ 'pictures.example.net': ['93.184.216.34'] }),
+          hostResolver: new FakeResolver({
+            'pictures.example.net': ['93.184.216.34'],
+            'nas.example.net': ['192.168.1.9'],
+          }),
         },
       );
       expect((await app.request('/api/me/avatar')).status).toBe(401);
@@ -518,8 +531,15 @@ describe('OIDC login', () => {
     expect(hopClient.urls).toEqual([]);
     expect(await shown(elsewhere)).toEqual([address, 200, 'image/png']);
     expect(hopClient.urls).toEqual([elsewhere]);
-    expect(await shown(`${ISSUER}/avatar/page`)).toEqual([address, 502, json]);
-    expect(await shown(`${ISSUER}/avatar/down`)).toEqual([address, 502, json]);
+    // A redirect counts as the address that it leads to.
+    expect(await shown(`${ISSUER}/avatar/moved`)).toEqual([address, 200, 'image/png']);
+    expect(hopClient.urls).toEqual([elsewhere]);
+    expect(await shown(`${ISSUER}/avatar/hosted`)).toEqual([address, 200, 'image/png']);
+    expect(hopClient.urls).toEqual([elsewhere, elsewhere]);
+    for (const failing of ['page', 'down', 'large', 'inside', 'loop']) {
+      expect(await shown(`${ISSUER}/avatar/${failing}`)).toEqual([address, 502, json]);
+    }
+    expect(hopClient.urls).toEqual([elsewhere, elsewhere]);
     for (const none of [undefined, 7, '/avatar/u1', 'data:image/png;base64,AA==']) {
       expect(await shown(none)).toEqual([null, 404, json]);
     }

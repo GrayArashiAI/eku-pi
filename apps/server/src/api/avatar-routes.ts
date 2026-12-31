@@ -89,14 +89,14 @@ export function registerAvatarRoutes<E extends Env>(
   };
 
   const downloadOwn = async (url: string): Promise<Picture> => {
-    let body: Buffer | null;
+    let found: Awaited<ReturnType<typeof auth.fetchFromProvider>>;
     try {
-      body = await auth.fetchFromProvider(url);
+      found = await auth.fetchFromProvider(url, LIMITS);
     } catch (err) {
       logger.info({ err }, 'The avatar at the login provider could not be fetched');
       throw new HttpError(502, '头像没有取到');
     }
-    return body === null ? download(url) : pictureIn(body);
+    return 'elsewhere' in found ? download(found.elsewhere) : pictureIn(found.body);
   };
 
   // One page asks for the same person under several addresses at once. Oldest first.
