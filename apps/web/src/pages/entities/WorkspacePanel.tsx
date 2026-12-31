@@ -54,7 +54,12 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
   const pickerRef = useRef<HTMLInputElement>(null);
   /** The folder that was opened, by the names on the way to it. */
   const [way, setWay] = useState<readonly string[]>([]);
-  const [replacing, setReplacing] = useState<{ files: File[]; taken: string[] } | null>(null);
+  /** What waits for a yes, with the folder it was put into: another one may be open by now. */
+  const [replacing, setReplacing] = useState<{
+    files: File[];
+    folder: readonly string[];
+    taken: string[];
+  } | null>(null);
   const [deleting, setDeleting] = useState<{ entry: WorkspaceEntry; path: string } | null>(null);
   const { uploading, upload } = useUpload();
 
@@ -69,7 +74,15 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
   const refresh = () => qc.invalidateQueries({ queryKey: ['workspace', entity.id] });
 
   const uploadMut = useMutation({
-    mutationFn: async ({ files, replace }: { files: File[]; replace: readonly string[] }) => {
+    mutationFn: async ({
+      files,
+      folder,
+      replace,
+    }: {
+      files: File[];
+      folder: readonly string[];
+      replace: readonly string[];
+    }) => {
       const large: string[] = [];
       const taken: File[] = [];
       for (const file of files) {
@@ -79,7 +92,7 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
         try {
           added = await upload<WorkspaceFileAdded>(
             toWorkspace(entity.id, file, {
-              folder: way.join('/'),
+              folder: folder.join('/'),
               existing: isAgreed ? 'replace' : 'refuse',
             }),
           );
@@ -99,8 +112,8 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
       downloadMut.reset();
       removeMut.reset();
     },
-    onSuccess: ({ taken }) => {
-      if (taken.length > 0) setReplacing({ files: taken, taken: taken.map(storedName) });
+    onSuccess: ({ taken }, { folder }) => {
+      if (taken.length > 0) setReplacing({ files: taken, folder, taken: taken.map(storedName) });
     },
   });
   const removeMut = useMutation({
@@ -123,8 +136,8 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
       folderQ.data?.entries.filter((e) => !e.isDirectory).map((e) => e.name) ?? [],
     );
     const taken = files.map(storedName).filter((name) => names.has(name));
-    if (taken.length > 0) setReplacing({ files, taken });
-    else uploadMut.mutate({ files, replace: [] });
+    if (taken.length > 0) setReplacing({ files, folder: way, taken });
+    else uploadMut.mutate({ files, folder: way, replace: [] });
   };
   const canAdd = !uploadMut.isPending && folderQ.isSuccess && !folderQ.isPlaceholderData;
   const drop = useFileDrop(canAdd ? add : null);
@@ -249,11 +262,14 @@ export function WorkspacePanel({ entity }: { entity: EntityRow }) {
             ? `替换已有的「${replacing.taken[0]}」？`
             : `替换 ${replacing?.taken.length ?? 0} 个同名文件？`
         }
-        description="原来的文件找不回来。"
+        description={`位置：${['工作区', ...(replacing?.folder ?? [])].join(' / ')}。原来的文件找不回来。`}
         confirmLabel="替换"
         onClose={() => setReplacing(null)}
         onConfirm={() => {
-          if (replacing) uploadMut.mutate({ files: replacing.files, replace: replacing.taken });
+          if (replacing) {
+            const { files, folder, taken } = replacing;
+            uploadMut.mutate({ files, folder, replace: taken });
+          }
           setReplacing(null);
         }}
       />
