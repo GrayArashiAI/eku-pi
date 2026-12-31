@@ -36,6 +36,10 @@ export function stepLabel({ provider, step }: ResolvedStep): string {
   return `${provider.id}/${step.modelId}`;
 }
 
+function modelKey({ providerId, modelId }: { providerId: string; modelId: string }): string {
+  return `${providerId}/${modelId}`;
+}
+
 export interface StepUsage {
   inputTokens?: number;
   cachedInputTokens?: number;
@@ -259,6 +263,8 @@ export class KeyPool {
     private readonly clock: Clock = new RealClock(),
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly alerts: AlertSink = new AlertRepository(handle),
+    /** Takes the models a service reports as gone; without it their rows are marked, for all. */
+    private readonly goneModels: Set<string> | null = null,
   ) {}
 
   isInCooldown(providerId: string): boolean {
@@ -297,10 +303,10 @@ export class KeyPool {
 
   /**
    * Applies the cooldown table: only COOLDOWN_CATEGORIES cool the row down (never with
-   * `cooldown: false`), a deprecation marks the model instead, and the categories the owner has
-   * to fix by hand raise an alert, once per provider and category until markSuccess. The other
-   * cooldowns share one notice per provider and day, which counts them, and a denied model has
-   * one of its own.
+   * `cooldown: false`), a deprecation marks the model instead, or adds it to `goneModels`, and
+   * the categories the owner has to fix by hand raise an alert, once per provider and category
+   * until markSuccess. The other cooldowns share one notice per provider and day, which counts
+   * them, and a denied model has one of its own.
    */
   recordFailure(
     step: { providerId: string; modelId: string },
@@ -319,25 +325,30 @@ export class KeyPool {
     };
 
     if (classified.category === 'model_deprecated') {
-      this.handle.db
-        .update(providerModels)
-        .set({ deprecatedAt: now })
-        .where(
-          and(
-            eq(providerModels.providerId, step.providerId),
-            eq(providerModels.modelId, step.modelId),
-          ),
-        )
-        .run();
+      if (this.goneModels) this.goneModels.add(modelKey(step));
+      else {
+        this.handle.db
+          .update(providerModels)
+          .set({ deprecatedAt: now })
+          .where(
+            and(
+              eq(providerModels.providerId, step.providerId),
+              eq(providerModels.modelId, step.modelId),
+            ),
+          )
+          .run();
+      }
       this.alerts.record({
         code: 'MODEL_DEPRECATED',
         severity: 'warn',
         source: `provider:${step.providerId}`,
         title: `模型可能不可用：${step.modelId}`,
-        detail: {
-          ...detail,
-          advice: '确认还能用的话，重新同步这个服务；手动添加的模型要移除后重新添加',
-        },
+        detail: this.goneModels
+          ? detail
+          : {
+              ...detail,
+              advice: '确认还能用的话，重新同步这个服务；手动添加的模型要移除后重新添加',
+            },
         now,
       });
       return;
@@ -411,6 +422,7 @@ export class KeyPool {
   resolveSteps(steps: readonly ModelFallbackStep[]): ResolvedStep[] {
     const resolved: ResolvedStep[] = [];
     for (const step of steps) {
+      if (this.goneModels?.has(modelKey(step))) continue;
       const prov = this.handle.db
         .select()
         .from(providers)

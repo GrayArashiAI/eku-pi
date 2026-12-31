@@ -279,7 +279,11 @@ export function parseReplayArgs(args: readonly string[], io: CliIo): ReplayArgs 
   };
 }
 
-/** The production decision client over `handle`: its key pool, settings and usage rows. */
+/**
+ * The production decision client over `handle`: its key pool, settings and usage rows. A model
+ * that its service reports as gone is left out for this run only: the running server decides on
+ * its own which models it still uses.
+ */
 function decisionClient(
   handle: DatabaseHandle,
   cipher: SecretCipher,
@@ -292,7 +296,7 @@ function decisionClient(
   const alerts = stderrAlerts(io);
   return new ModelGroupDecisionClient({
     handle,
-    keyPool: new KeyPool(handle, cipher, clock, io.env, alerts),
+    keyPool: new KeyPool(handle, cipher, clock, io.env, alerts, new Set()),
     settings: settings ?? new AppSettingsService(handle, clock),
     clock,
     logger,

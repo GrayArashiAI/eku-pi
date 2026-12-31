@@ -184,6 +184,7 @@ describe('runReask', () => {
       entityId: null,
       groupId: fx.view.groupId,
       modelGroupId: fx.entity().modelGroupId,
+      steps: [],
     });
     // Nothing is logged; usage rows are the decision client's business.
     expect(fx.handle.db.select().from(judgmentLogs).all()).toHaveLength(logsBefore);

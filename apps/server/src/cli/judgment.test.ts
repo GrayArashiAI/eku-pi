@@ -3,8 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
-import { alerts, modelGroups, providerModels, providers } from '../db/schema.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  alerts,
+  modelGroups,
+  modelRolePositions,
+  providerModels,
+  providers,
+} from '../db/schema.js';
 import { CLI_NOW, capturedIo } from '../test-harness/cli-io.js';
 import { noulAnswer } from '../test-harness/fake-decision.js';
 import { JudgmentFixture, shanghai } from '../test-harness/judgment-fixture.js';
@@ -23,6 +29,7 @@ const dirs: string[] = [];
 const fixtures: JudgmentFixture[] = [];
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const fx of fixtures.splice(0)) fx.close();
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -251,6 +258,63 @@ describe('runJudgmentCli', () => {
     expect(await runJudgmentCli([...reask, '--model', 'gem/decidee'], typo)).toBe(1);
     expect(typo.err.join('')).toMatch(/^告警 MODEL_STEP_UNUSABLE：模型 decidee 无法用于 decision /);
 
+    expect(fx.handle.db.select().from(alerts).all()).toEqual([]);
+  });
+
+  it('leaves the models of the running server and the one in turn as they are', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eku-cli-test-'));
+    dirs.push(dir);
+    const fx = JudgmentFixture.create({ dbPath: path.join(dir, 'eku-pi.db') });
+    fixtures.push(fx);
+    const times = { createdAt: CLI_NOW, updatedAt: CLI_NOW };
+    const secret = { secretSource: 'env', envVarName: 'GEMINI_KEY' } as const;
+    const model = { modelId: 'decide', displayName: 'decide', category: 'decision' } as const;
+    const decision = ['gemA', 'gemB'].map((id) => {
+      fx.handle.db
+        .insert(providers)
+        .values({ id, name: id, kind: 'google', ...secret, ...times })
+        .run();
+      fx.handle.db
+        .insert(providerModels)
+        .values({ id: `pm_${id}`, providerId: id, ...model })
+        .run();
+      return { providerId: id, modelId: model.modelId };
+    });
+    fx.handle.db
+      .update(modelGroups)
+      .set({
+        rolesJson: JSON.stringify({ decision }),
+        roleModesJson: JSON.stringify({ decision: 'rotate' }),
+      })
+      .where(eq(modelGroups.id, fx.entity().modelGroupId))
+      .run();
+    const member = fx.member({ nickname: '阿澄' });
+    for (const [i, time] of ['21:00', '21:01'].entries()) {
+      const row = fx.say(member, { at: shanghai(time), text: '艾可在吗' });
+      insertCraftedLog(fx, {
+        id: `jlog_${i}`,
+        createdAt: row.createdAt + 2000,
+        judged: [row],
+        questions: [{ family: 'to_self', m: `m${row.seq}` }],
+        answers: { [`to.self.m${row.seq}`]: noulAnswer(0.95) },
+      });
+    }
+    const message = 'models/decide is not found for API version v1beta';
+    const gone = vi.fn(async () =>
+      Response.json({ error: { code: 404, message } }, { status: 404 }),
+    );
+    vi.stubGlobal('fetch', gone);
+
+    const captured = capturedIo({ env: { NODE_ENV: 'test', DATA_DIR: dir, GEMINI_KEY: 'k' } });
+    const argv = ['reask', '--entity', fx.entityId, '--since', '0', '--concurrency', '1'];
+    expect(await runJudgmentCli(argv, captured)).toBe(0);
+    expect(captured.err.join('')).toMatch(/^告警 MODEL_DEPRECATED：模型可能不可用：decide /);
+    expect(captured.err.join('')).not.toContain('重新同步');
+    // One request each: the second message is not sent to models that are known to be gone.
+    expect(gone).toHaveBeenCalledTimes(2);
+    const rows = fx.handle.db.select().from(providerModels).all();
+    expect(rows.filter((m) => m.deprecatedAt !== null)).toEqual([]);
+    expect(fx.handle.db.select().from(modelRolePositions).all()).toEqual([]);
     expect(fx.handle.db.select().from(alerts).all()).toEqual([]);
   });
 

@@ -34,7 +34,9 @@ import {
   type DecisionQuestion,
   type DecisionScope,
 } from '../providers/decision/types.js';
+import { loadRoleChain } from '../providers/role-chain.js';
 import { AppSettingsService } from '../settings/app-settings.js';
+import { RealClock } from '../util/clock.js';
 import { mapConcurrent } from '../util/map-concurrent.js';
 
 /** Families whose answers are scores to compare; think is a choice and has none. */
@@ -535,7 +537,9 @@ export async function runReask(o: ReaskOptions): Promise<ReaskReport> {
     entityId: null,
     groupId: entity.groupId,
     modelGroupId: entity.modelGroupId,
-    ...(o.steps === null ? {} : { steps: o.steps }),
+    // Named even when they are the group's own, so that a role in rotate mode stays where it is.
+    steps:
+      o.steps ?? loadRoleChain(o.handle, new RealClock(), entity.modelGroupId, 'decision').steps,
   };
   if (!o.client.isConfigured(scope)) {
     throw new Error(`No usable decision step for entity ${entity.id}`);
