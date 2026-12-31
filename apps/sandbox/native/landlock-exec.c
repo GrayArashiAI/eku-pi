@@ -29,8 +29,9 @@
 // --script-fd N  read fd N to EOF into a memfd and put that at fd N, so `bash /dev/fd/N` can open
 //                it: Node's extra stdio pipes are socketpairs, and open() on /dev/fd/N of a socket
 //                fails with ENXIO; a memfd also keeps the script out of argv
-// PROGRAM also runs under a small seccomp filter that keeps it from setting the resource limits of
-// other processes: the daemon shares its uid, and Landlock does not cover prlimit(2).
+// PROGRAM also runs under a small seccomp filter that keeps it from setting the resource limits,
+// the priority, the scheduling policy or the CPUs of other processes: the daemon shares its uid,
+// and Landlock does not cover those calls.
 //
 // --nproc, --fsize, --oom-adj apply to the command only, never to the supervisor; --fsize also
 //                ignores SIGXFSZ, so a write past the limit returns EFBIG
@@ -40,6 +41,7 @@
 #include <fcntl.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
+#include <linux/ioprio.h>
 #include <linux/seccomp.h>
 #include <linux/types.h>
 #include <signal.h>
@@ -266,17 +268,22 @@ static void set_limit(int resource, const char *value, const char *what) {
   if (setrlimit(resource, &rl) != 0) die("setrlimit");
 }
 
-// A 64-bit kernel also takes the 32-bit calls of its architecture, under other numbers.
+// The calls the filter looks at: prlimit64, setpriority, ioprio_set, sched_setparam,
+// sched_setscheduler, sched_setattr and sched_setaffinity, in this order. A 64-bit kernel also
+// takes the 32-bit calls of its architecture, under other numbers.
+#define NATIVE_CALLS                                                                     \
+  SYS_prlimit64, SYS_setpriority, SYS_ioprio_set, SYS_sched_setparam, SYS_sched_setscheduler, \
+      SYS_sched_setattr, SYS_sched_setaffinity
 #if defined(__x86_64__)
 #define ARCH_NATIVE AUDIT_ARCH_X86_64
 #define ARCH_COMPAT AUDIT_ARCH_I386
-#define COMPAT_PRLIMIT64 340
+#define COMPAT_CALLS 340, 97, 289, 154, 156, 351, 241
 #elif defined(__aarch64__)
 #define ARCH_NATIVE AUDIT_ARCH_AARCH64
 #define ARCH_COMPAT AUDIT_ARCH_ARM
-#define COMPAT_PRLIMIT64 369
+#define COMPAT_CALLS 369, 97, 314, 154, 156, 380, 241
 #else
-#error "deny_foreign_limits needs this architecture's audit values and prlimit64 numbers"
+#error "deny_changing_others needs this architecture's audit values and 32-bit call numbers"
 #endif
 // Set in the number of an x32 call, which otherwise looks like an x86-64 one.
 #define X32_CALL_BIT 0x40000000U
@@ -286,31 +293,48 @@ static void set_limit(int resource, const char *value, const char *what) {
   BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, value, then_skip, else_skip)
 #define ARG_LOW(n) (offsetof(struct seccomp_data, args) + (n) * sizeof(__u64))
 #define ARG_HIGH(n) (ARG_LOW(n) + sizeof(__u32))
+#define ALLOW BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)
+#define REFUSE BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM)
 
-// prlimit(2) lets a process set the limits of any other process of its uid, the daemon and its
-// supervisors included: a CPU limit of 1 s kills the daemon, a file limit of 0 leaves it unable to
-// accept a connection. No Landlock right or scope covers that. The filter refuses a call that
-// names a pid and brings a new limit; a process still sets its own limits with setrlimit or pid 0,
-// as `ulimit` does, and still reads those of others. Needs PR_SET_NO_NEW_PRIVS.
-static void deny_foreign_limits(void) {
+// Each rule stands alone: it decides about its call, or falls through to the next rule. Ids are
+// ints, so the kernel ignores the high half of their arguments.
+#define IF_CALL(call, length)                   \
+  LOAD(offsetof(struct seccomp_data, nr)),      \
+      BPF_STMT(BPF_ALU | BPF_AND | BPF_K, ~X32_CALL_BIT), IF_EQ(call, 0, length)
+// prlimit64(pid, resource, new_limit, old_limit): new_limit is NULL when the call only reads.
+#define LIMITS_RULE(call)                                                                 \
+  IF_CALL(call, 8), LOAD(ARG_LOW(0)), IF_EQ(0, 4, 0), LOAD(ARG_LOW(2)), IF_EQ(0, 0, 3),   \
+      LOAD(ARG_HIGH(2)), IF_EQ(0, 0, 1), ALLOW, REFUSE
+// call(which, who, ...): only one process, the caller itself.
+#define WHICH_WHO_RULE(call, one_process)                                                 \
+  IF_CALL(call, 6), LOAD(ARG_LOW(0)), IF_EQ(one_process, 0, 3), LOAD(ARG_LOW(1)),         \
+      IF_EQ(0, 0, 1), ALLOW, REFUSE
+// call(pid, ...)
+#define PID_RULE(call) IF_CALL(call, 4), LOAD(ARG_LOW(0)), IF_EQ(0, 0, 1), ALLOW, REFUSE
+
+#define ARCH_RULES(audit_arch, ...)                                                     \
+  LOAD(offsetof(struct seccomp_data, arch)), IF_EQ(audit_arch, 0, RULES_LENGTH),        \
+      RULES_FOR(__VA_ARGS__)
+#define RULES_FOR(limits, priority, io_priority, param, scheduler, attr, affinity)      \
+  LIMITS_RULE(limits), WHICH_WHO_RULE(priority, PRIO_PROCESS),                          \
+      WHICH_WHO_RULE(io_priority, IOPRIO_WHO_PROCESS), PID_RULE(param),                 \
+      PID_RULE(scheduler), PID_RULE(attr), PID_RULE(affinity)
+#define RULES_LENGTH (11 + 2 * 9 + 4 * 7)
+
+// A process may change these settings of any other process of its uid, the daemon and its
+// supervisors included, and no Landlock right or scope covers that. With the wrong ones the daemon
+// is killed, accepts no connection, or gets too little CPU time to answer or to end a run at its
+// timeout. The filter refuses every such call that names a pid, a process group or a user; a
+// process still changes its own settings with pid 0, as `ulimit`, `nice` and `taskset COMMAND` do,
+// and still reads those of others. A call with the caller's own pid or thread id is refused too:
+// the filter cannot tell it from another one. Needs PR_SET_NO_NEW_PRIVS.
+static void deny_changing_others(void) {
   struct sock_filter code[] = {
-      /*  0 */ LOAD(offsetof(struct seccomp_data, arch)),
-      /*  1 */ IF_EQ(ARCH_NATIVE, 0, 3),
-      /*  2 */ LOAD(offsetof(struct seccomp_data, nr)),
-      /*  3 */ BPF_STMT(BPF_ALU | BPF_AND | BPF_K, ~X32_CALL_BIT),
-      /*  4 */ IF_EQ(SYS_prlimit64, 3, 9),
-      /*  5 */ IF_EQ(ARCH_COMPAT, 0, 9),
-      /*  6 */ LOAD(offsetof(struct seccomp_data, nr)),
-      /*  7 */ IF_EQ(COMPAT_PRLIMIT64, 0, 6),
-      /*  8 */ LOAD(ARG_LOW(0)), /* pid, an int: the kernel ignores the high half */
-      /*  9 */ IF_EQ(0, 4, 0),
-      /* 10 */ LOAD(ARG_LOW(2)), /* new_limit, NULL when the call only reads */
-      /* 11 */ IF_EQ(0, 0, 3),
-      /* 12 */ LOAD(ARG_HIGH(2)),
-      /* 13 */ IF_EQ(0, 0, 1),
-      /* 14 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
-      /* 15 */ BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+      ARCH_RULES(ARCH_NATIVE, NATIVE_CALLS),
+      ARCH_RULES(ARCH_COMPAT, COMPAT_CALLS),
+      ALLOW,
   };
+  _Static_assert(sizeof(code) / sizeof(code[0]) == 2 * (2 + RULES_LENGTH) + 1, "RULES_LENGTH");
   struct sock_fprog program = {.len = sizeof(code) / sizeof(code[0]), .filter = code};
   if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) die("PR_SET_SECCOMP");
 }
@@ -337,7 +361,7 @@ static void confine_and_exec(int ruleset, const struct options *o, char **cmdv) 
   }
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) die("PR_SET_NO_NEW_PRIVS");
   if (syscall(SYS_landlock_restrict_self, ruleset, 0) != 0) die("landlock_restrict_self");
-  deny_foreign_limits();
+  deny_changing_others();
   close(ruleset);
   if (o->merge_stderr && dup2(STDOUT_FILENO, STDERR_FILENO) < 0) die("dup2");
   execvp(cmdv[0], cmdv);

@@ -214,6 +214,25 @@ check "its limits stay as they were" ok "^same$" -- \
 check "a run still sets its own limits" ok "^64 32$" -- \
   confined -- /bin/bash -c 'ulimit -n 64 && echo "$(ulimit -n) $(prlimit --nofile=32:32 bash -c "ulimit -n")"'
 
+# The same for the settings that decide how much CPU time a process gets.
+schedule_of() { echo "$(chrt -p "$1" | awk '{ print $NF }' | xargs) $(ps -o ni= -p "$1" | xargs) $(taskset -p "$1" | awk '{ print $NF }') $(ionice -p "$1")"; }
+schedule="$(schedule_of "$OUTSIDE_PID")"
+check "setting the priority of a process outside the run is denied" fail "Operation not permitted" -- \
+  confined -- /usr/bin/renice -n 5 -p "$OUTSIDE_PID"
+check "setting the priority of every process of the uid is denied" fail "Operation not permitted" -- \
+  confined -- /bin/bash -c 'renice -n 5 -u "$(id -u)"'
+check "setting the scheduling policy of a process outside the run is denied" fail "Operation not permitted" -- \
+  confined -- /usr/bin/chrt --idle --pid 0 "$OUTSIDE_PID"
+check "setting the CPUs of a process outside the run is denied" fail "Operation not permitted" -- \
+  confined -- /usr/bin/taskset --pid 1 "$OUTSIDE_PID"
+check "setting the I/O priority of a process outside the run is denied" fail "Operation not permitted" -- \
+  confined -- /usr/bin/ionice --class 3 --pid "$OUTSIDE_PID"
+check "its schedule stays as it was" ok "^same$" -- \
+  /bin/bash -c "$(declare -f schedule_of); [ \"\$(schedule_of $OUTSIDE_PID)\" = '$schedule' ] && echo same"
+check "a run still sets its own schedule" ok "^5 idle SCHED_IDLE 1$" -- \
+  confined -- /bin/bash -c \
+  'cpu="$(taskset -cp $$ | sed "s/.*: *//; s/[,-].*//")"; echo "$(nice -n 5 nice) $(ionice -c 3 ionice) $(chrt --idle 0 chrt -p 0 | sed -n "s/.*policy: //p") $(taskset -c "$cpu" nproc)"'
+
 if [ "$(id -u)" = 0 ]; then
   # Landlock does not cover chmod; only ownership keeps a run from locking every workspace.
   check "a run cannot chmod the workspaces root" fail "Operation not permitted" -- \
