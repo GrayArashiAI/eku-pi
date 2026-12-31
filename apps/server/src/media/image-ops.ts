@@ -7,6 +7,10 @@ import { pickByFps, pickUniform, playerDelays, roundGifDelays } from './frame-se
 import { isAnimatedWebp } from './store.js';
 import type { Rgb } from './types.js';
 
+// No picture here is an SVG, and a small one can keep librsvg busy for minutes before its format
+// is known.
+sharp.block({ operation: ['VipsForeignLoadSvg'] });
+
 export interface ImageLimits {
   /** Multi-frame decodes: width × frame height × 4 × frames must stay within this. */
   decodeBudgetBytes: number;

@@ -345,6 +345,14 @@ describe('sampleFrames and contactSheet', () => {
   });
 });
 
+describe('an SVG', () => {
+  it('is refused before anything of it is drawn', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    await expect(sharp(svg).metadata()).rejects.toThrow('unsupported image format');
+    await expect(probePicture(svg, LIMITS)).rejects.toThrow(ImageProcessError);
+  });
+});
+
 describe('viewImage', () => {
   it('shrinks to the long side and never enlarges', async () => {
     const tall = await gradientPng(300, 900);
