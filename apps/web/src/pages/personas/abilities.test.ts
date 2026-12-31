@@ -23,6 +23,7 @@ describe('workspaceProblem', () => {
   const down: SandboxHealthStatus = { reachable: false, error: 'ECONNREFUSED', checkedAt: 0 };
   const open: SandboxHealthStatus = {
     reachable: true,
+    version: null,
     isolation: {
       available: false,
       reason: '内核不支持',

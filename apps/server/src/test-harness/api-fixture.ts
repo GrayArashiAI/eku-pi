@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSandboxApp, createUnavailableRunner } from '@eku-pi/sandbox';
+import { SANDBOX_VERSION_HEADER } from '@eku-pi/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect } from 'vitest';
 import { newId } from '../db/ids.js';
@@ -33,10 +34,13 @@ afterEach(async () => {
 type FixtureOptions = Omit<ServerHarnessOptions, 'dataDir' | 'sandboxFetch'> & {
   /** Nothing answers at the sandbox's address. */
   sandboxDown?: boolean;
+  /** The version the sandbox answers with, when not this one; null for none at all. */
+  sandboxVersion?: () => string | null;
 };
 
 export async function harness({
   sandboxDown = false,
+  sandboxVersion,
   ...opts
 }: FixtureOptions = {}): Promise<ServerHarness> {
   const workspacesRoot = path.join(tmpDir, 'workspaces');
@@ -51,7 +55,11 @@ export async function harness({
     dataDir: tmpDir,
     sandboxFetch: async (url, init) => {
       if (sandboxDown) throw new TypeError('fetch failed');
-      return sandbox.request(url, init);
+      const res = await sandbox.request(url, init);
+      const version = sandboxVersion?.();
+      if (version === null) res.headers.delete(SANDBOX_VERSION_HEADER);
+      else if (version !== undefined) res.headers.set(SANDBOX_VERSION_HEADER, version);
+      return res;
     },
     ...opts,
   });

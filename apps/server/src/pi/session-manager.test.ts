@@ -414,6 +414,7 @@ describe('turns and the static prompt', () => {
       capabilities: { workspace: 'commands' },
       health: {
         reachable: true,
+        version: null,
         checkedAt: 0,
         isolation: {
           available: false,

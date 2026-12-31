@@ -2,7 +2,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SandboxBashResponse, SandboxListResponse } from '@eku-pi/shared';
+import {
+  SANDBOX_VERSION_HEADER,
+  type SandboxBashResponse,
+  type SandboxListResponse,
+} from '@eku-pi/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadSandboxConfig } from './config.js';
 import { isInsideDir } from './fs-ops.js';
@@ -114,7 +118,9 @@ describe('sandbox daemon', () => {
 
   it('reports isolation on /health', async () => {
     const res = await app.request('/health');
+    // Servers up to 0.1.6 refuse a body with anything else in it.
     expect(await res.json()).toEqual({ ok: true, isolation: AVAILABLE });
+    expect(res.headers.get(SANDBOX_VERSION_HEADER)).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('reads and writes inside the entity workspace and keeps entities apart', async () => {

@@ -14,6 +14,7 @@ const SEE_LOG = '请在服务器上运行 docker compose logs updater 查看原�
 const historySchema = z.object({
   entries: z.array(
     z.object({
+      updated: z.number(),
       skipped: z.number(),
       scan_failed: z.boolean().optional(),
       containers: z.array(z.object({ name: z.string(), error: z.string().optional() })).optional(),
@@ -25,7 +26,7 @@ type Outcome = z.infer<typeof historySchema>['entries'][number];
 
 /**
  * Asks the updater container for newer images of this server and the sandbox. It works on its
- * own: a success replaces the container this code runs in, so only failures are ever seen here.
+ * own: a success replaces the container this code runs in, so mostly failures are seen here.
  */
 export class UpdateInstaller {
   private startedAt: number | null = null;
@@ -51,17 +52,17 @@ export class UpdateInstaller {
 
   async state(): Promise<{ installing: boolean; installError: string | null }> {
     if (this.startedAt !== null) {
-      const error = await this.outcome(this.startedAt);
-      if (error !== null) {
+      const ended = await this.outcome(this.startedAt);
+      if (ended) {
         this.startedAt = null;
-        this.error = error;
+        this.error = ended.error;
       }
     }
     return { installing: this.startedAt !== null, installError: this.error };
   }
 
-  /** Why the update that began at `since` ended; null while it runs. */
-  private async outcome(since: number): Promise<string | null> {
+  /** How the update that began at `since` ended; null while it runs. */
+  private async outcome(since: number): Promise<{ error: string | null } | null> {
     let entry: Outcome | undefined;
     try {
       const res = await this.request(`/v1/history?since=${new Date(since).toISOString()}`, 'GET');
@@ -70,8 +71,9 @@ export class UpdateInstaller {
     } catch {
       // Asked again the next time.
     }
-    if (entry) return failure(entry);
-    return this.opts.clock.now() - since > LIMIT_MS ? `更新没有完成，${SEE_LOG}` : null;
+    if (entry) return { error: failure(entry) };
+    const overdue = this.opts.clock.now() - since > LIMIT_MS;
+    return overdue ? { error: `更新没有完成，${SEE_LOG}` } : null;
   }
 
   private async request(path: string, method: string): Promise<Response> {
@@ -98,9 +100,11 @@ function refusal(status: number): string {
   return `更新容器返回了错误（HTTP ${status}），${SEE_LOG}`;
 }
 
-function failure(entry: Outcome): string {
+/** Null when only the sandbox was replaced, which is all there was to do. */
+function failure(entry: Outcome): string | null {
   const failed = entry.containers?.find((c) => c.error !== undefined);
   if (failed) return `更新失败，${failed.name}：${failed.error}`;
   if (entry.scan_failed || entry.skipped > 0) return `新版本下载失败，${SEE_LOG}`;
+  if (entry.updated > 0) return null;
   return '没有下载到新版本。.env 里用 EKU_VERSION 固定了版本时，要先改成新版本或去掉';
 }

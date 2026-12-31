@@ -7,6 +7,7 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import {
   SANDBOX_MIN_TIMEOUT_MS,
+  SANDBOX_VERSION_HEADER,
   type SandboxBashRequest,
   type SandboxBashResponse,
   type SandboxHealthStatus,
@@ -365,7 +366,12 @@ export class SandboxHealthMonitor implements SandboxHealth {
         return { reachable: false, error: `HTTP ${res.status}`, checkedAt: this.clock.now() };
       }
       const body = sandboxHealthResponseSchema.parse(await res.json());
-      return { reachable: true, isolation: body.isolation, checkedAt: this.clock.now() };
+      return {
+        reachable: true,
+        isolation: body.isolation,
+        version: res.headers.get(SANDBOX_VERSION_HEADER),
+        checkedAt: this.clock.now(),
+      };
     } catch (err) {
       return {
         reachable: false,
