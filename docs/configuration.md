@@ -168,7 +168,7 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 
 容器的内存、CPU 和进程数由同一处的 `mem_limit`、`cpus` 和 `pids_limit` 限制。
 
-沙盒里还有一个没有窗口的 Chrome。网页要运行脚本才显示正文，或者读取抖音的章节要点时，程序才启动它，读完就关闭。这时沙盒一共使用 350 到 420 MB 内存，所以 `mem_limit` 建议不低于 `1g`，低于它时后台会有一条通知。`SANDBOX_EGRESS_TCP_PORTS` 里没有 443，或者内核不支持 Landlock 时，不使用浏览器。
+沙盒里还有一个没有窗口的 Chrome。网页要运行脚本才显示正文，或者读取抖音的章节要点时，程序才启动它，读完就关闭。这时沙盒一共使用 350 到 420 MB 内存，所以 `mem_limit` 建议不低于 `1g`，低于它时后台会有一条通知。浏览器的数据和共享内存放在 `/tmp`，它的大小由同一处的 `tmpfs` 限制，建议不低于 `256m`；0.1.6 和更早版本的 `compose.yaml` 里是 `64m`。`SANDBOX_EGRESS_TCP_PORTS` 里没有 443，或者内核不支持 Landlock 时，不使用浏览器。
 
 下面这些由镜像和 Compose 文件设置，一般不用修改：
 
