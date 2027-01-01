@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   SANDBOX_BROWSER_HEADER,
+  SANDBOX_COMMAND_BROWSER_HEADER,
   SANDBOX_FILE_MODIFIED_HEADER,
   SANDBOX_FILE_SIZE_HEADER,
   SANDBOX_MEMORY_HEADER,
@@ -61,6 +62,7 @@ export { type WorkspaceLimits, type WorkspaceMeasure, WorkspaceUsage } from './f
 export {
   buildConfinement,
   type IsolationStatus,
+  PLAYWRIGHT_BROWSERS_PATH,
   type ProbeConfig,
   probeIsolation,
   type RunLimits,
@@ -85,6 +87,8 @@ export interface SandboxAppOptions {
   workspaceUsage?: WorkspaceUsage;
   /** Absent where no page can be opened. */
   browser?: PageBrowser;
+  /** Commands can start the browser too. */
+  commandBrowser?: boolean;
   /** Null without a limit. */
   memoryLimitBytes?: number | null;
 }
@@ -130,6 +134,7 @@ export function createSandboxApp(opts: SandboxAppOptions): Hono {
     c.json(sandboxHealthResponseSchema.parse({ ok: true, isolation: opts.runner.isolation }), 200, {
       [SANDBOX_VERSION_HEADER]: VERSION,
       ...(opts.browser && { [SANDBOX_BROWSER_HEADER]: 'ready' }),
+      ...(opts.commandBrowser && { [SANDBOX_COMMAND_BROWSER_HEADER]: 'ready' }),
       ...(opts.memoryLimitBytes && { [SANDBOX_MEMORY_HEADER]: String(opts.memoryLimitBytes) }),
     }),
   );

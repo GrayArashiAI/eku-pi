@@ -443,6 +443,7 @@ describe('SandboxHealthMonitor', () => {
       isolation: healthy.isolation,
       version: null,
       browser: false,
+      commandBrowser: false,
       memoryLimitBytes: null,
       checkedAt: clock.now(),
     });
@@ -459,6 +460,7 @@ describe('SandboxHealthMonitor', () => {
     const headers = {
       'x-eku-version': '0.1.7',
       'x-eku-browser': 'ready',
+      'x-eku-command-browser': 'ready',
       'x-eku-memory-limit': '5',
     };
     const { fetch } = fakeFetch(() => Response.json(healthy, { headers }));
@@ -466,6 +468,7 @@ describe('SandboxHealthMonitor', () => {
     expect(await monitor.get()).toMatchObject({
       version: '0.1.7',
       browser: true,
+      commandBrowser: true,
       memoryLimitBytes: 5,
     });
   });

@@ -27,6 +27,9 @@ const RUN_OOM_SCORE_ADJ = 1000;
 
 const RUN_PATH = '/usr/local/bin:/usr/bin:/bin';
 
+/** Where the image has the browser for scripts that use Playwright. */
+export const PLAYWRIGHT_BROWSERS_PATH = '/usr/local/lib/playwright/browsers';
+
 /** From this Landlock ABI on, the rules cover truncation too. */
 const TRUNCATE_ABI = 3;
 
@@ -149,8 +152,7 @@ export function buildConfinement(input: {
     TMPDIR: input.runTmpDir,
     LANG: 'C.UTF-8',
     LC_ALL: 'C.UTF-8',
-    // Where the image has the browser for scripts that use Playwright.
-    PLAYWRIGHT_BROWSERS_PATH: '/usr/local/lib/playwright/browsers',
+    PLAYWRIGHT_BROWSERS_PATH,
     ...rulesEnv({ rox: system.rox, ro, rw, rwx, shrink, egressTcpPorts: input.egressTcpPorts }),
   };
   const args = [

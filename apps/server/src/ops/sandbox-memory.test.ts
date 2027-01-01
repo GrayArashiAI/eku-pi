@@ -19,6 +19,7 @@ const up = (memoryLimitBytes: number | null, browser = true): SandboxHealthStatu
   isolation: { available: true, reason: null, landlockAbi: 6, tcpPorts: true, signalScope: true },
   version: null,
   browser,
+  commandBrowser: false,
   memoryLimitBytes,
   checkedAt: 0,
 });

@@ -29,6 +29,7 @@ const sandbox = (version: string | null): SandboxHealthStatus => ({
   isolation: { available: true, reason: null, landlockAbi: 6, tcpPorts: true, signalScope: true },
   version,
   browser: true,
+  commandBrowser: false,
   memoryLimitBytes: null,
   checkedAt: 0,
 });

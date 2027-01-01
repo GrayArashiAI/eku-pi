@@ -224,6 +224,8 @@ export const sandboxIsolationSchema = z.strictObject({
 export const SANDBOX_VERSION_HEADER = 'x-eku-version';
 /** Set to `ready` where the sandbox has a browser; a header for the same reason. */
 export const SANDBOX_BROWSER_HEADER = 'x-eku-browser';
+/** `ready` when commands can start the browser themselves, through Playwright. */
+export const SANDBOX_COMMAND_BROWSER_HEADER = 'x-eku-command-browser';
 /** The most memory in bytes the sandbox may take; absent without a limit. */
 export const SANDBOX_MEMORY_HEADER = 'x-eku-memory-limit';
 
@@ -261,6 +263,8 @@ export type SandboxHealthStatus =
       version: string | null;
       /** It has a browser that opens pages. */
       browser: boolean;
+      /** Commands can start it too. False for a sandbox up to 0.1.8, which has no Playwright. */
+      commandBrowser: boolean;
       /** Null when it has no limit, or does not say. */
       memoryLimitBytes: number | null;
       checkedAt: number;

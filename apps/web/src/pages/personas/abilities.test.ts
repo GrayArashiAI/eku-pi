@@ -25,6 +25,7 @@ describe('workspaceProblem', () => {
     reachable: true,
     version: null,
     browser: false,
+    commandBrowser: false,
     memoryLimitBytes: null,
     isolation: {
       available: false,
