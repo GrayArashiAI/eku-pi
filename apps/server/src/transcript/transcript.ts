@@ -534,7 +534,9 @@ export class TranscriptReader {
         .orderBy(desc(ownerFiles.sentAt))
         .limit(1)
         .get();
-      if (kept) files[named] = this.keptFile(kept.contentId, path.posix.basename(named));
+      if (kept?.contentId) {
+        files[named] = this.keptFile(kept.contentId, path.posix.basename(named));
+      }
     }
     return Object.keys(files).length > 0 ? files : undefined;
   }

@@ -615,7 +615,7 @@ export const ownerFiles = sqliteTable(
       .references(() => entities.id, { onDelete: 'cascade' }),
     path: text('path').notNull(), // as the character names it
     sentAt: integer('sent_at').notNull(),
-    contentId: text('content_id').notNull(),
+    contentId: text('content_id'), // null: not kept, or not yet
   },
   (t) => [primaryKey({ columns: [t.entityId, t.path, t.sentAt] })],
 );

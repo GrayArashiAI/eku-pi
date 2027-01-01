@@ -506,7 +506,7 @@ describe('what is no text', () => {
     add(picture, 'image', described);
     add(other, 'image');
     add(paper, 'file', { filePath: null });
-    const sent = (path: string, minute: number, contentId: string) => ({
+    const sent = (path: string, minute: number, contentId: string | null) => ({
       entityId: ENTITY,
       path,
       sentAt: NOW + minute * 60_000,
@@ -519,9 +519,12 @@ describe('what is no text', () => {
         // Another file by then, which came with a later message.
         sent('/shared/a.png', 9, other),
         sent('稿子/b.pdf', 1, paper),
+        // Kept for an earlier message, and not for this one.
+        sent('大.zip', 0, paper),
+        sent('大.zip', 1, null),
       ])
       .run();
-    const files = '附件，路径如下：\n/shared/a.png\n稿子/b.pdf\n没留.txt';
+    const files = '附件，路径如下：\n/shared/a.png\n稿子/b.pdf\n没留.txt\n大.zip';
     const lines = linesOf(['a1'], 2);
     (lines[0] as Line).message = { role: 'user', content: `<context />\n\n看看\n\n${files}` };
     writeSession('s.jsonl', lines);
@@ -544,13 +547,14 @@ describe('what is no text', () => {
     const message = { id: 'own_1', text: files, status: 'queued' as const, error: null };
     ownerMessages = [{ ...message, at: NOW + 10 * 60_000 }];
     const page = await pageOf({ limit: 1 });
-    expect(page.items[0]?.steps[0]).toMatchObject({ kind: 'input', files: kept });
+    const [input] = page.items[0]?.steps ?? [];
+    expect(input?.kind === 'input' && input.files).toEqual(kept);
     expect(page.ownerMessages[0]?.files).toMatchObject({
       '/shared/a.png': { contentId: other, text: null },
       '稿子/b.pdf': kept['稿子/b.pdf'],
     });
     // Before it was kept, or without files, there is nothing to say.
-    ownerMessages = [{ ...message, at: NOW }];
+    ownerMessages = [{ ...message, at: NOW - 1 }];
     expect((await pageOf({ limit: 1 })).ownerMessages).toEqual(ownerMessages);
   });
 });

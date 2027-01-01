@@ -1,5 +1,6 @@
 import { buffer as readAll } from 'node:stream/consumers';
 import { filePlace, type OwnerMessage, ownerTextParts } from '@eku-pi/shared';
+import { and, eq } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { DatabaseHandle } from '../db/database.js';
 import { ownerFiles } from '../db/schema.js';
@@ -33,15 +34,35 @@ export class OwnerFiles {
   /** Never rejects: without a kept file the transcript shows the one that is there. */
   async keep(entityId: string, { text, at }: Pick<OwnerMessage, 'text' | 'at'>): Promise<void> {
     const { handle, library, describer, logger } = this.opts;
-    for (const path of new Set(filesNamedIn(text))) {
+    const paths = [...new Set(filesNamedIn(text))];
+    if (paths.length === 0) return;
+    try {
+      // Before anything is waited for, and also for what will not be kept: what an earlier message
+      // sent by the same path may be another file.
+      handle.db
+        .insert(ownerFiles)
+        .values(paths.map((path) => ({ entityId, path, sentAt: at })))
+        .onConflictDoNothing()
+        .run();
+    } catch (err) {
+      logger.warn({ err, entityId }, 'Failed to note the files the owner sent along');
+      return;
+    }
+    for (const path of paths) {
       try {
         const bytes = await this.read(entityId, path);
         if (bytes === null) continue;
         const contentId = await library.addFile(bytes);
         handle.db
-          .insert(ownerFiles)
-          .values({ entityId, path, sentAt: at, contentId })
-          .onConflictDoNothing()
+          .update(ownerFiles)
+          .set({ contentId })
+          .where(
+            and(
+              eq(ownerFiles.entityId, entityId),
+              eq(ownerFiles.path, path),
+              eq(ownerFiles.sentAt, at),
+            ),
+          )
           .run();
         describer.noteKept({ contentId, entityId });
       } catch (err) {
