@@ -262,17 +262,26 @@ export function validateIdleCompactRatio(m: {
 
 // === Model groups ===
 
+/** The highest one the services take. */
+export const MAX_TEMPERATURE = 2;
+
 export const modelFallbackStepSchema = z.strictObject({
   providerId: z.string().min(1),
   modelId: z.string().min(1),
   thinkingLevel: thinkingLevelSchema.optional(),
   visionMode: visionModeSchema.optional(),
+  temperature: z.number().min(0).max(MAX_TEMPERATURE).optional(),
 });
 
-export const modelGroupRolesSchema = z.partialRecord(
-  modelRoleSchema,
-  z.array(modelFallbackStepSchema),
-);
+export const modelGroupRolesSchema = z
+  .partialRecord(modelRoleSchema, z.array(modelFallbackStepSchema))
+  .refine(
+    (roles) =>
+      Object.entries(roles).every(
+        ([role, steps]) => role === 'main' || steps.every((s) => s.temperature === undefined),
+      ),
+    { error: 'temperature 只能写在 main 里' },
+  );
 
 /** A role that is not listed falls back. */
 export const modelGroupRoleModesSchema = z.partialRecord(

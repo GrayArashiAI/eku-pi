@@ -94,6 +94,7 @@ import {
 } from './session-prompt.js';
 import { isolates, SessionTools, type SessionToolsOptions } from './session-tools.js';
 import { listedSkills } from './skills.js';
+import { withTemperature } from './temperature.js';
 import { refusesRequiredToolCall, requireToolCall } from './tool-choice.js';
 import { TurnClock } from './turn-clock.js';
 import { injectTurnImages, userMessageText } from './turn-images.js';
@@ -1487,12 +1488,14 @@ export class EntitySessionManager implements TurnRunner {
           turn.lastStatus = undefined;
           this.turnClock.armRequestTimer(runtime, turn);
         }
-        // She answers the owner in plain text.
-        if (turn?.input.triggerType === 'owner') return undefined;
         const active = runtime.activeStep;
         const model = runtime.modelRuntime.getModel(active.provider.id, active.step.modelId);
-        if (this.freeToolChoice.has(stepLabel(active))) return undefined;
-        return requireToolCall(event.payload, String(model?.api ?? ''));
+        const api = String(model?.api ?? '');
+        const payload = withTemperature(event.payload, api, active.step.temperature);
+        // She answers the owner in plain text.
+        if (turn?.input.triggerType === 'owner') return payload;
+        if (this.freeToolChoice.has(stepLabel(active))) return payload;
+        return requireToolCall(payload, api);
       });
       pi.on('after_provider_response', (event) => {
         const turn = currentTurn();

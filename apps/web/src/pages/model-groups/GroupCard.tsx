@@ -100,6 +100,9 @@ export function GroupCard({
                         {role.showVision && step.visionMode && (
                           <Tag>{visionLabel(step.visionMode)}</Tag>
                         )}
+                        {role.showTemperature && step.temperature !== undefined && (
+                          <Tag>temperature {step.temperature}</Tag>
+                        )}
                         {rotates && !problem && sIdx === group.currentSteps[role.key] && (
                           <StatusDot tone="success" label="正在使用" />
                         )}

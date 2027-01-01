@@ -1,9 +1,10 @@
 import type { ModelFallbackMode, ModelFallbackStep } from '@eku-pi/shared';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { ProviderRow } from '../../api/responses.js';
 import { Button } from '../../components/ui/button.js';
 import { Combobox } from '../../components/ui/combobox.js';
+import { Input } from '../../components/ui/input.js';
 import { Select, type SelectOption } from '../../components/ui/select.js';
 import { HelpTip } from '../../components/ui/tip.js';
 import { SegmentedToggle } from '../../components/ui/toggle.js';
@@ -11,10 +12,12 @@ import { VISION_OPTIONS } from '../../components/vision-modes.js';
 import {
   modelAfterProviderChange,
   nextRoleStep,
+  parseTemperature,
   roleModels,
   roleProviders,
   stepProblem,
   takesThinkingLevel,
+  withModel,
 } from './model-group-view.js';
 import { type RoleMeta, THINKING_LEVELS } from './roles.js';
 
@@ -30,6 +33,39 @@ const MODE_OPTIONS: ReadonlyArray<{ value: ModelFallbackMode; label: string }> =
 ];
 
 type Steps = readonly ModelFallbackStep[];
+
+/** Takes what is typed as far as it is a temperature; anything else keeps the form from saving. */
+function TemperatureInput({
+  value,
+  onChange,
+}: {
+  value: number | undefined;
+  onChange: (value: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(value?.toString() ?? '');
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    // The text on the way to a number, such as `1.`, stays as it was typed.
+    if (parseTemperature(draft) !== value) setDraft(value?.toString() ?? '');
+  }
+  return (
+    <Input
+      ref={(el) => {
+        el?.setCustomValidity(parseTemperature(draft) === null ? '请填 0 到 2 之间的数字' : '');
+      }}
+      aria-label="temperature"
+      inputMode="decimal"
+      placeholder="默认"
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const next = parseTemperature(e.target.value);
+        if (next !== null) onChange(next);
+      }}
+    />
+  );
+}
 
 /** The models of one role, in the order they are tried. */
 export function RoleEditor({
@@ -88,6 +124,24 @@ export function RoleEditor({
           ? rest
           : { ...rest, thinkingLevel: value as NonNullable<ModelFallbackStep['thinkingLevel']> };
       }),
+    );
+
+  const setTemperature = (idx: number, value: number | undefined) =>
+    onSteps((prev) =>
+      prev.map((step, i) => {
+        if (i !== idx) return step;
+        const { temperature: _previous, ...rest } = step;
+        return value === undefined ? rest : { ...rest, temperature: value };
+      }),
+    );
+
+  const changeModel = (
+    idx: number,
+    to: Pick<ModelFallbackStep, 'providerId' | 'modelId'>,
+    patch: Partial<ModelFallbackStep> = {},
+  ) =>
+    onSteps((prev) =>
+      prev.map((step, i) => (i === idx ? { ...withModel(step, to), ...patch } : step)),
     );
 
   const removeStep = (idx: number) => onSteps((prev) => prev.filter((_, i) => i !== idx));
@@ -165,7 +219,7 @@ export function RoleEditor({
                       onChange={(nextId) => {
                         const nextProv = provById.get(nextId);
                         if (!nextProv) return;
-                        updateStep(idx, {
+                        changeModel(idx, {
                           providerId: nextId,
                           modelId: modelAfterProviderChange(role.key, nextProv, step.modelId),
                         });
@@ -184,12 +238,13 @@ export function RoleEditor({
                       required
                       onChange={(nextModelId) => {
                         const picked = prov?.models.find((m) => m.modelId === nextModelId);
-                        updateStep(idx, {
-                          modelId: nextModelId,
-                          ...(role.showVision && picked && nextModelId !== step.modelId
+                        changeModel(
+                          idx,
+                          { providerId: step.providerId, modelId: nextModelId },
+                          role.showVision && picked && nextModelId !== step.modelId
                             ? { visionMode: picked.visionMode }
-                            : {}),
-                        });
+                            : {},
+                        );
                       }}
                     />
                   </div>
@@ -275,6 +330,20 @@ export function RoleEditor({
                         }
                       />
                     </div>
+                    {role.showTemperature && (
+                      <>
+                        <span className="inline-flex items-center gap-1 sm:ml-3 text-[12px] text-[var(--color-graphite)]">
+                          temperature
+                          <HelpTip content="0 到 2。调高后说法更多样，也更容易跑偏，建议每次只调 0.1 左右。留空用服务的默认值。有的模型会忽略它，有的只接受固定值，填了会请求失败。" />
+                        </span>
+                        <div className="w-20">
+                          <TemperatureInput
+                            value={step.temperature}
+                            onChange={(v) => setTemperature(idx, v)}
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

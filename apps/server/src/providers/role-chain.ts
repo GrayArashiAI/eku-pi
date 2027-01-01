@@ -148,5 +148,6 @@ function stepKey(step: ModelFallbackStep): string {
     step.modelId,
     step.thinkingLevel ?? null,
     step.visionMode ?? null,
+    ...(step.temperature === undefined ? [] : [step.temperature]),
   ]);
 }

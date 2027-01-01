@@ -6,11 +6,13 @@ import {
   modelAfterProviderChange,
   nextRoleStep,
   optionNotes,
+  parseTemperature,
   roleModels,
   roleProviders,
   savedRoleModes,
   stepProblem,
   takesThinkingLevel,
+  withModel,
 } from './model-group-view.js';
 
 function provider(
@@ -212,5 +214,31 @@ describe('optionNotes', () => {
     // Without a judgment model nothing chooses or raises the depth.
     const silent = { ...roles, decision: [] };
     expect(optionNotes('main', { roles: silent, options: changed })).toEqual([]);
+  });
+});
+
+describe('temperature', () => {
+  it('reads an empty box as unset and refuses what is no temperature', () => {
+    expect(['', ' ', '0', ' 1.05 ', '2'].map(parseTemperature)).toEqual([
+      undefined,
+      undefined,
+      0,
+      1.05,
+      2,
+    ]);
+    expect(['-0.1', '2.1', '高', '1,1'].map(parseTemperature)).toEqual([null, null, null, null]);
+  });
+
+  it('stays with the model when only the service changes', () => {
+    const step = { providerId: 'a', modelId: 'm', temperature: 1.1 };
+    expect(withModel(step, { providerId: 'b', modelId: 'm' })).toEqual({
+      providerId: 'b',
+      modelId: 'm',
+      temperature: 1.1,
+    });
+    expect(withModel(step, { providerId: 'a', modelId: 'n' })).toEqual({
+      providerId: 'a',
+      modelId: 'n',
+    });
   });
 });

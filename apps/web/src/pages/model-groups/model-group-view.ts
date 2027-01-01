@@ -1,5 +1,6 @@
 import {
   DEFAULT_MODEL_GROUP_OPTIONS,
+  MAX_TEMPERATURE,
   type ModelFallbackMode,
   type ModelFallbackStep,
   type ModelRole,
@@ -58,6 +59,24 @@ export function modelAfterProviderChange(
 ): string {
   const has = roleModels(role, provider).some((m) => m.modelId === modelId);
   return has ? modelId : onlyModel(role, provider);
+}
+
+/** What the temperature box says: undefined when it is empty, null when it is no temperature. */
+export function parseTemperature(text: string): number | undefined | null {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  const value = Number(trimmed);
+  return value >= 0 && value <= MAX_TEMPERATURE ? value : null;
+}
+
+/** The step on another model; the temperature was chosen for the one before. */
+export function withModel(
+  step: ModelFallbackStep,
+  to: Pick<ModelFallbackStep, 'providerId' | 'modelId'>,
+): ModelFallbackStep {
+  const { temperature, ...rest } = step;
+  const kept = to.modelId === step.modelId && temperature !== undefined;
+  return { ...rest, ...to, ...(kept ? { temperature } : {}) };
 }
 
 export interface StepProblem {

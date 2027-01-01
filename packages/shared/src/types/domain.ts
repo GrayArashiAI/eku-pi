@@ -22,6 +22,8 @@ export interface ModelFallbackStep {
   modelId: string;
   thinkingLevel?: ThinkingLevel;
   visionMode?: VisionMode;
+  /** Of the chat requests of 'main'; left out, the service's default holds. */
+  temperature?: number;
 }
 
 /**

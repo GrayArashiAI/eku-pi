@@ -152,6 +152,7 @@ eku api PATCH model-groups/mg_… '{"roles":{"main":[{"providerId":"prv_…","mo
 
 - 每个用途按顺序写模型，前面的不能用时换后面的。没有写到的用途不变，写到的整个替换，不再使用的写 `[]`。
 - 用途有 `main` 主对话、`decision` 发言判断、`media_describe` 看图、`web_search` 联网搜索、`memory_extract` 记忆整理、`memory_recall` 记忆检索、`transcribe` 语音转文字、`compaction_summary` 上下文压缩。
+- `main` 里的模型可以写 `temperature`（0 到 2），不写就用服务的默认值。有的模型会忽略它，有的只接受固定值，写了会请求失败。
 - `providerId` 和 `modelId` 照抄 `providers.json`，`modelId` 不是 `mdl_…`。写错了不会报错，用到时才会跳过这个模型并发一条通知，所以改完要对一遍。主对话的模型用 `eku say` 试一次，再看 `eku status`。
 
 ### 添加服务、换密钥

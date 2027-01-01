@@ -7,6 +7,7 @@ export interface RoleMeta {
   help: string;
   showThinking?: boolean;
   showVision?: boolean;
+  showTemperature?: boolean;
   /** 主对话 does it while the role has no steps, if its model fits the role. */
   inheritsMain?: boolean;
   secondary?: boolean;
@@ -16,9 +17,10 @@ export const ROLES: RoleMeta[] = [
   {
     key: 'main',
     label: ROLE_LABELS.main,
-    help: '对话回复的主力模型，可单独设置思考深度和看图方式。',
+    help: '对话回复的主力模型，可单独设置思考深度、看图方式和 temperature。',
     showThinking: true,
     showVision: true,
+    showTemperature: true,
   },
   {
     key: 'decision',

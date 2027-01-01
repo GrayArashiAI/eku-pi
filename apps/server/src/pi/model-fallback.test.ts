@@ -390,6 +390,24 @@ describe('thinking level', () => {
     expect(h.requests('prvA')[0]?.reasoning).toBe('high');
   });
 
+  it('asks with the temperature of the step that runs, in the chat and for the owner', async () => {
+    const h = setup({
+      providers: [
+        { id: 'prvA', script: [sendCall('一'), { text: '在的' }, { status: 401 }] },
+        { id: 'prvB', script: [sendCall('B')] },
+      ],
+      main: [{ providerId: 'prvA', temperature: 1.1 }, 'prvB'],
+    });
+    await h.manager.runTurn(h.turnInput('一'));
+    await h.manager.runTurn({ ...h.turnInput('在吗'), triggers: [], triggerType: 'owner' });
+    await h.manager.runTurn(h.turnInput('二'));
+    const sent = (id: string) => h.requests(id).map((r) => r.payload as Record<string, unknown>);
+    expect(sent('prvA').map((p) => p.temperature)).toEqual([1.1, 1.1, 1.1]);
+    expect(sent('prvA').map((p) => p.tool_choice)).toEqual(['required', undefined, 'required']);
+    expect(sent('prvB')).toHaveLength(1);
+    expect(sent('prvB')[0]).not.toHaveProperty('temperature');
+  });
+
   it('does not carry a level over to a fallback step without one', async () => {
     const h = setup({
       providers: [

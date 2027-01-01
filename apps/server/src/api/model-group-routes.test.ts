@@ -4,6 +4,16 @@ import { loadRoleChain } from '../providers/role-chain.js';
 import { loggedIn } from '../test-harness/api-fixture.js';
 
 describe('model groups', () => {
+  it('takes a temperature for the chat model only, from 0 to 2', async () => {
+    const h = await loggedIn();
+    const create = async (roles: unknown) =>
+      (await h.request('/api/model-groups', 'POST', { name: '组合', roles })).status;
+    const step = { providerId: 'prvA', modelId: 'm1' };
+    expect(await create({ main: [{ ...step, temperature: 1.05 }] })).toBe(201);
+    expect(await create({ main: [{ ...step, temperature: 2.1 }] })).toBe(400);
+    expect(await create({ memory_extract: [{ ...step, temperature: 1 }] })).toBe(400);
+  });
+
   it('keeps the mode of each role, says where a rotating one is, and starts it over on a save', async () => {
     const h = await loggedIn();
     const steps = ['prvA', 'prvB'].map((providerId) => ({ providerId, modelId: 'm1' }));
