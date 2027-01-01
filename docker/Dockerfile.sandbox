@@ -20,6 +20,10 @@ COPY apps/sandbox ./apps/sandbox
 RUN pnpm --filter @eku-pi/shared build \
  && pnpm --filter @eku-pi/sandbox build
 
+# The runtime image copies node_modules as a whole.
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
+ && pnpm install --prod --offline --frozen-lockfile --filter @eku-pi/shared --filter @eku-pi/sandbox
+
 # The Landlock helper, built against the same glibc as the runtime stage.
 FROM node:26-bookworm-slim AS native
 RUN apt-get update \

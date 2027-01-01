@@ -27,6 +27,10 @@ RUN pnpm --filter @eku-pi/shared build \
  && pnpm --filter @eku-pi/server build \
  && pnpm --filter @eku-pi/web build
 
+# The runtime image copies node_modules as a whole, and the web pages are built by now.
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
+ && pnpm install --prod --offline --frozen-lockfile --filter @eku-pi/shared --filter @eku-pi/server
+
 FROM node:26-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
