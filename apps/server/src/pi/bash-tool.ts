@@ -13,7 +13,7 @@ const DESCRIPTION = `Execute a bash command in the current working directory. Re
 
 /** The sandbox's image has Playwright and a browser for it. */
 const WEB_PAGES =
-  ' To operate a web page (click, type, take a screenshot), run a Node script that uses playwright; chromium.launch() needs no options. The browser ends with the command. On a page, never pay, never log in to an account, and never enter what people said in the chat unless asked to.';
+  ' To operate a web page (click, type, take a screenshot), run a Node script that uses playwright; chromium.launch() needs no options. The browser ends with the command. Cookies and what sites stored are there again the next time, and .browser/last-url has the last address; anything else on the page is lost. On a page, never pay, never log in to an account, and never enter what people said in the chat unless asked to.';
 
 /** pi's pointer to its copy of a long output, a file outside the workspace. */
 const FULL_OUTPUT =

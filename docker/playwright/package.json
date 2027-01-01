@@ -1,0 +1,12 @@
+{
+  "name": "playwright",
+  "private": true,
+  "main": "./index.js",
+  "exports": {
+    ".": {
+      "import": "./index.mjs",
+      "require": "./index.js"
+    },
+    "./package.json": "./package.json"
+  }
+}

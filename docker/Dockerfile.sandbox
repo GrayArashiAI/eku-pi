@@ -72,17 +72,21 @@ COPY --from=builder /app/apps/sandbox/node_modules ./apps/sandbox/node_modules
 COPY --from=builder /app/apps/sandbox/dist ./apps/sandbox/dist
 # Commands may read /usr and not /app. From /node_modules every script finds the library, and the
 # browser is where the library looks for its own, under the path that isolation.ts gives a command.
+# What they find first is docker/playwright, which keeps what sites stored for the next command.
 ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/lib/playwright/browsers
 COPY docker/sandbox-chrome.sh /usr/local/lib/playwright/chrome.sh
 COPY docker/link-chrome.cjs /node_modules/link-chrome.cjs
+COPY docker/playwright /usr/local/lib/playwright/kept
 RUN sed -i 's/\r$//' /usr/local/lib/playwright/chrome.sh \
  && chmod 0755 /usr/local/lib/playwright/chrome.sh \
  && cp -rL apps/sandbox/node_modules/playwright-core /usr/local/lib/playwright/core \
  && rm apps/sandbox/node_modules/playwright-core \
+ && chmod -R a+rX /usr/local/lib/playwright/kept \
  && ln -s /usr/local/lib/playwright/core /node_modules/playwright-core \
- && ln -s /usr/local/lib/playwright/core /node_modules/playwright \
  && node /node_modules/link-chrome.cjs \
- && rm /node_modules/link-chrome.cjs
+ && rm /node_modules/link-chrome.cjs /node_modules/playwright-core \
+ && ln -s /usr/local/lib/playwright/kept /node_modules/playwright-core \
+ && ln -s /usr/local/lib/playwright/kept /node_modules/playwright
 COPY docker/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/sandbox-entrypoint.sh && chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
 

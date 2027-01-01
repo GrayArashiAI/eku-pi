@@ -108,24 +108,28 @@ jobs:
         run: |
           docker compose exec -T sandbox curl -fsS http://127.0.0.1:4100/health | tee health.json
           jq -e '.isolation.available' health.json
-      - name: A command in the sandbox can operate a web page
+      - name: A command in the sandbox can operate a web page, and the next one finds its data
         run: |
           cat > page.mjs <<'EOF'
           import { chromium } from 'playwright';
           const browser = await chromium.launch();
           const page = await browser.newPage();
-          await page.setContent('<button onclick="document.title=1">1</button>');
+          const body = '<button onclick="document.title=1">1</button>';
+          await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body }));
+          await page.goto('https://example.com/');
+          console.log('kept', await page.evaluate(() => localStorage.a + document.cookie));
+          await page.evaluate(() => { localStorage.a = 1; document.cookie = 'b=2'; });
           await page.click('button');
           await page.screenshot({ path: 'page.png' });
           console.log('title', await page.title());
           await browser.close();
           EOF
           jq -n --rawfile script page.mjs '{entityId: "ent_0000000000000000", timeoutMs: 60000,
-            maxOutputBytes: 10000, command: ("cat > page.mjs <<\"X\"\n" + $script + "X\nnode page.mjs && test -s page.png")}' > run.json
+            maxOutputBytes: 10000, command: ("cat > page.mjs <<\"X\"\n" + $script + "X\nnode page.mjs && node page.mjs && test -s page.png")}' > run.json
           docker compose exec -T sandbox curl -sS http://127.0.0.1:4100/rpc/bash \
             -H "Authorization: Bearer $(sudo cat docker/secrets/sandbox_token)" \
             -H 'Content-Type: application/json' -d "$(cat run.json)" | tee ran.json
-          jq -e '.exitCode == 0 and (.output | contains("title 1"))' ran.json
+          jq -e '.exitCode == 0 and (.output | contains("title 1") and contains("kept 1b=2"))' ran.json
       - name: The sandbox can open a web page
         run: |
           open_page() {
