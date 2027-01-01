@@ -3,6 +3,7 @@
 // files of Chrome, the only form that has their keys and files. Chrome forgets cookies of the
 // session and writes the others and localStorage late, so these are saved as JSON every few
 // seconds: a command may be ended at any time.
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -25,6 +26,9 @@ const MAX_STATE_CHARS = 10_000_000;
 const MAX_DATABASE_BYTES = 50_000_000;
 /** Temporary files count as memory in the sandbox, and the cache is among them. */
 const ARGS = ['--disk-cache-size=20000000'];
+/** What sandbox-chrome.sh locks too. */
+const LOCK_FILE = '/usr/local/lib/headless-shell/headless-shell';
+const LOCK_WAIT_SEC = 25;
 
 const cookieKey = (c) => JSON.stringify([c.name, c.domain, c.path, c.partitionKey]);
 
@@ -264,14 +268,43 @@ async function restore(context, kept) {
   await page.close();
 }
 
+/**
+ * Waits until no other command has a browser, and returns what lets the next one have it. The lock
+ * belongs to the open file of this process, so it ends with the process too.
+ */
+async function takeTurn() {
+  const fd = fs.openSync(LOCK_FILE, 'r');
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const flock = spawn('flock', ['-w', String(LOCK_WAIT_SEC), '3'], {
+        stdio: ['ignore', 'ignore', 'ignore', fd],
+      });
+      flock.on('error', reject);
+      flock.on('close', resolve);
+    });
+    if (code !== 0) throw new Error('Another chat is using the browser. Try again in a minute.');
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
+  }
+  let held = true;
+  return () => {
+    if (held) fs.closeSync(fd);
+    held = false;
+  };
+}
+
 const launchPersistent = playwright.chromium.launchPersistentContext.bind(playwright.chromium);
 
 /**
  * Only the first context of a Chrome can have databases in files, and it gets its options when
  * Chrome starts. So Chrome is started again when the script asks for a context with options, and
- * the script has a browser that stands for whichever one is running.
+ * the script has a browser that stands for whichever one is running. Its turn lasts until it
+ * closes that browser, so no other command comes in between.
  */
 playwright.chromium.launch = async (options = {}) => {
+  const endTurn = await takeTurn();
+  const env = { ...(options.env ?? process.env), EKU_BROWSER_LOCKED: '1' };
   /** The Chrome that runs: its first context, and whether the script has that one. */
   let main;
   let kept;
@@ -285,12 +318,14 @@ playwright.chromium.launch = async (options = {}) => {
     const args = [...ARGS, ...(options.args ?? [])];
     let context;
     try {
-      context = await launchPersistent(profile, { ...options, ...contextOptions, args });
+      context = await launchPersistent(profile, { ...options, ...contextOptions, args, env });
     } catch (err) {
       fs.rmSync(profile, { recursive: true, force: true });
       throw err;
     }
     const raw = context.browser();
+    // After a crash the script may launch another one.
+    raw.on('disconnected', endTurn);
     main = { context, raw, profile, used: false, close: context.close.bind(context) };
     if (kept) return;
     // One Chrome runs at a time, so from here on no other command changes these files.
@@ -388,12 +423,21 @@ playwright.chromium.launch = async (options = {}) => {
     close: async (closeOptions) => {
       if (ended) return;
       ended = true;
-      for (const final of finals) await final();
-      if (main) await stop(closeOptions);
+      try {
+        for (const final of finals) await final();
+        if (main) await stop(closeOptions);
+      } finally {
+        endTurn();
+      }
     },
   };
 
-  await start({});
+  try {
+    await start({});
+  } catch (err) {
+    endTurn();
+    throw err;
+  }
   let last = main.raw;
   const browser = new Proxy(own, {
     get(target, key) {

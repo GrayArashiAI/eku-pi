@@ -208,21 +208,21 @@ export function GroupEditor({
             onClick={() => setShowMoreRoles((v) => !v)}
             className="w-full px-4 py-2.5 hover:bg-[var(--color-layer)] transition-colors flex items-center justify-between gap-2 text-[13px] cursor-pointer"
           >
-            <span className="flex items-center gap-1.5 text-[var(--color-ink)] font-medium">
+            <span className="flex items-center gap-1.5 text-left text-[var(--color-ink)] font-medium">
               <ChevronRight
-                className={`w-3.5 h-3.5 text-[var(--color-graphite)] transition-transform duration-150 ${
+                className={`shrink-0 w-3.5 h-3.5 text-[var(--color-graphite)] transition-transform duration-150 ${
                   showMoreRoles ? 'rotate-90' : ''
                 }`}
                 strokeWidth={1.75}
               />
-              更多用途
+              <span className="shrink-0">更多用途</span>
               <span className="text-[12px] font-normal text-[var(--color-graphite)]">
                 {secondaryConfiguredCount > 0
                   ? `已单独配置 ${secondaryConfiguredCount} 项`
                   : '记忆和上下文压缩默认沿用主对话模型'}
               </span>
             </span>
-            <span className="text-[12px] text-[var(--color-graphite)]">
+            <span className="shrink-0 text-[12px] text-[var(--color-graphite)]">
               {showMoreRoles ? '收起' : '展开'}
             </span>
           </button>
