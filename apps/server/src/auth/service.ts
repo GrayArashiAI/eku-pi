@@ -88,6 +88,18 @@ function pictureUrlOf(claim: unknown): string | null {
   return /^https?:$/.test(new URL(claim).protocol) ? claim : null;
 }
 
+async function bodyOf(res: Response, maxBytes: number): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop ends the download.
+  for await (const chunk of res.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maxBytes) throw new Error(`The OIDC provider sent more than ${maxBytes} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** What a session was granted under: when any of it changes, the stored sessions stop matching. */
 function credentialFingerprint(config: AppConfig): string {
   const { oidc } = config;
@@ -327,15 +339,28 @@ export class AuthService {
   }
 
   /**
-   * What the provider has at one of its own addresses; null for an address elsewhere. A provider
-   * in the local network can be reached like this, as for the login, and nothing else there.
+   * What the provider has at one of its own addresses, or the address elsewhere that it leads to. A
+   * provider in the local network can be reached like this, as for the login, and nothing else there.
    */
-  async fetchFromProvider(url: string): Promise<Buffer | null> {
+  async fetchFromProvider(
+    url: string,
+    limits: { maxBytes: number; maxRedirects: number },
+  ): Promise<{ body: Buffer } | { elsewhere: string }> {
     const { issuer } = this.config.oidc;
-    if (!issuer || new URL(url).origin !== new URL(issuer).origin) return null;
-    const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(OIDC_REQUEST_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`The OIDC provider answered ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
+    const signal = AbortSignal.timeout(OIDC_REQUEST_TIMEOUT_MS);
+    let at = url;
+    for (let redirects = 0; redirects <= limits.maxRedirects; redirects++) {
+      if (!issuer || new URL(at).origin !== new URL(issuer).origin) return { elsewhere: at };
+      const res = await this.fetchImpl(at, { redirect: 'manual', signal });
+      if (res.ok) return { body: await bodyOf(res, limits.maxBytes) };
+      await res.body?.cancel();
+      const location = res.headers.get('location');
+      if (res.status < 300 || res.status > 399 || location === null) {
+        throw new Error(`The OIDC provider answered ${res.status}`);
+      }
+      at = new URL(location, at).href;
+    }
+    throw new Error('The OIDC provider redirected too often');
   }
 
   /**
