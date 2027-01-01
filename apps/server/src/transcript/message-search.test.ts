@@ -210,6 +210,19 @@ describe('MessageSearch.placeOf', () => {
     expect(search.placeOf('waiting')).toEqual({ turnId: null, messageId: null });
     expect(search.placeOf('gone')).toBeUndefined();
   });
+
+  it('finds the turn that got a message after many others had ended', () => {
+    const one = chat('ent_1');
+    one.say('asked', '在吗', 1);
+    one.say('left out', '还有一句', 1);
+    // The owner's turns go first and leave the messages waiting.
+    for (let i = 1; i <= 8; i++) one.turn(`trn_${i}`, i + 1, {});
+    expect(search.placeOf('asked')).toEqual({ turnId: null, messageId: null });
+    one.turn('trn_9', 10, { range: [1, 2], shows: [shown(1, 1, '在吗')] });
+    one.turn('trn_10', 11, { range: [3, 3] });
+    expect(search.placeOf('asked')).toEqual({ turnId: 'trn_9', messageId: 'm1' });
+    expect(search.placeOf('left out')).toEqual({ turnId: 'trn_9', messageId: null });
+  });
 });
 
 describe('numberIn', () => {
