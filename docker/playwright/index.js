@@ -18,11 +18,28 @@ const MAX_STATE_CHARS = 10_000_000;
 
 const cookieKey = (c) => JSON.stringify([c.name, c.domain, c.path, c.partitionKey]);
 
+/**
+ * Playwright turns keys and files into empty objects. Only what it encodes can have them: a value
+ * of plain data is kept as it is.
+ */
+function lostSomething(encoded) {
+  if (!Array.isArray(encoded)) return false;
+  return (encoded[0] === 'o' && encoded.length === 1) || encoded.slice(1).some(lostSomething);
+}
+
+/** A site makes a database that is missing again, but would use the broken records of one. */
+function withoutBroken(origin) {
+  if (!origin.indexedDB) return origin;
+  const broken = (db) =>
+    db.stores.some((store) => store.records.some((record) => lostSomething(record.valueEncoded)));
+  return { ...origin, indexedDB: origin.indexedDB.filter((db) => !broken(db)) };
+}
+
 /** Cookies and the storage of each site, by what tells them apart. */
 function toMaps(state) {
   return {
     cookies: new Map(state.cookies.map((c) => [cookieKey(c), c])),
-    origins: new Map(state.origins.map((o) => [o.origin, o])),
+    origins: new Map(state.origins.map((o) => [o.origin, withoutBroken(o)])),
   };
 }
 

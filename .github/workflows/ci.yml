@@ -119,6 +119,17 @@ jobs:
           await page.goto('https://example.com/');
           console.log('kept', await page.evaluate(() => localStorage.a + document.cookie));
           await page.evaluate(() => { localStorage.a = 1; document.cookie = 'b=2'; });
+          console.log('databases', await page.evaluate(async () => {
+            const names = (await indexedDB.databases()).map((db) => db.name).join();
+            const store = (name, value) => new Promise((done) => {
+              const open = indexedDB.open(name);
+              open.onupgradeneeded = () => open.result.createObjectStore('s').put(value, 1);
+              open.onsuccess = () => { open.result.close(); done(); };
+            });
+            await store('plain', { list: [1], none: {} });
+            await store('files', { file: new Blob(['x']) });
+            return names;
+          }));
           await page.click('button');
           await page.screenshot({ path: 'page.png' });
           console.log('title', await page.title());
@@ -133,7 +144,7 @@ jobs:
             -H "Authorization: Bearer $(sudo cat docker/secrets/sandbox_token)" \
             -H 'Content-Type: application/json' -d "$(cat run.json)" | tee ran.json
           jq -e '.exitCode == 0 and (.output | contains("title 1") and contains("kept 1b=2")
-            and contains("tab 3") and contains("https://example.org/"))' ran.json
+            and contains("databases plain\n") and contains("tab 3") and contains("https://example.org/"))' ran.json
       - name: The sandbox can open a web page
         run: |
           open_page() {
