@@ -327,7 +327,7 @@ id 的开头表示它是什么：
 - `GET transcript/conversations`：每个对话是不是正在回复，有没有后台消息或草稿在等
 - `GET transcript`：角色每一轮收到什么、做了什么。写 `entityId` 或者 `turnId`，`limit` 最多 20。翻页时，`before` 写上次返回的 `olderCursor`，`after` 写 `newerCursor`
 - `GET transcript/message`：`entityId` 里编号是 `messageId`（例如 `m58`）的消息由哪一轮收到
-- `GET transcript/search`：搜索聊天记录。`q` 是文字，可以加 `entityId`
+- `GET transcript/search`：搜索聊天记录，新的在前，一次 30 条。`q` 是文字，可以加 `entityId`。翻页时，`before` 写上次返回的 `cursor`，它是 `null` 时后面没有了
 - `GET transcript/search/{id}`：搜到的消息（`msg_…`）由哪一轮收到
 - `GET transcript/live`：给网页实时更新用，不会结束，`eku api` 不能调用
 - `GET turns/{id}`：一轮的原始记录，有模型、用量、错误和完整的系统提示词
