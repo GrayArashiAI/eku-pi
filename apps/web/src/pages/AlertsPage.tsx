@@ -37,7 +37,7 @@ function AlertDetail({ alert }: { alert: AlertRow }) {
           <ReleaseLink version={(JSON.parse(alert.detailJson) as { version: string }).version} />
           <LinkButton href="#/settings/update">去更新</LinkButton>
         </div>
-      ) : alert.code === 'SANDBOX_MEMORY_LOW' ? (
+      ) : alert.code === 'SANDBOX_MEMORY_LOW' || alert.code === 'SANDBOX_VERSION' ? (
         <p className="text-[13px] leading-5">
           {(JSON.parse(alert.detailJson) as { fix: string }).fix}
         </p>

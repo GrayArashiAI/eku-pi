@@ -89,6 +89,7 @@ import { OpenaiTranscribeTransport } from './providers/transcribe/openai.js';
 import type { TranscribeTransport } from './providers/transcribe/types.js';
 import { AppSettingsService } from './settings/app-settings.js';
 import { SkillLibrary } from './skills/library.js';
+import { SandboxVersionCheck } from './updates/sandbox-version.js';
 import { UpdateChecker } from './updates/update-checker.js';
 import { UpdateInstaller } from './updates/update-installer.js';
 import { UploadStore } from './uploads/upload-store.js';
@@ -180,6 +181,7 @@ export interface CoreServices {
   judgment: JudgmentEngine;
   sandboxHealth: SandboxHealthMonitor;
   sandboxMemory: SandboxMemoryNotice;
+  sandboxVersion: SandboxVersionCheck;
   /** The owner's way to the files of a place. */
   openPlace: PlaceFilesFactory;
   ownerFiles: OwnerFiles;
@@ -598,6 +600,14 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
         clock,
       })
     : null;
+  const sandboxVersion = new SandboxVersionCheck({
+    health: sandboxHealth,
+    updates,
+    installer: updateInstaller,
+    alerts,
+    clock,
+    logger,
+  });
 
   // The session manager sends through the gateway's adapters, and the gateway runs turns through
   // the session manager, so one of them has to look the other up lazily.
@@ -775,6 +785,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     sweepTimer = null;
     updates.stop();
     sandboxMemory.stop();
+    sandboxVersion.stop();
     wakeups.stop();
     await memory.stop();
     await gw.stop();
@@ -875,6 +886,7 @@ export async function createCoreServices(opts: CoreServicesOptions): Promise<Cor
     judgment,
     sandboxHealth,
     sandboxMemory,
+    sandboxVersion,
     openPlace,
     ownerFiles,
     memory,

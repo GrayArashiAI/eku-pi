@@ -34,6 +34,7 @@ async function main() {
   void services.catalog.start();
   services.updates.start();
   services.sandboxMemory.start();
+  services.sandboxVersion.start();
 
   const app = createServerApp({
     config,
