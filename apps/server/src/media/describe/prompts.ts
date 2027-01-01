@@ -6,10 +6,14 @@ export const VISUAL_KIND_LABEL_LIST = Object.values(VISUAL_KIND_LABELS);
 
 const KIND_LINE = `kind: 从“${VISUAL_KIND_LABEL_LIST.join('、')}”里选最接近的一种`;
 
+/** The text has a field of its own, and a sticker told in detail draws remarks about the details. */
+const PICTURE_DESCRIPTION =
+  '用简体中文写，写在一行里：画面里有谁或有什么、长什么样、在做什么，还有背景和显眼的细节；截图和梗图写出它讲的是什么、好笑在哪。图上的文字只说大意，不复述原文，也不写界面按钮和水印。表情包写一句，连同它表达的情绪；其他图内容少的写一两句，内容多的写三四句';
+
 export const PICTURE_PROMPT = [
-  '描述这张图片。',
+  '描述这张图片，给看不到图的人看。',
   'kind：选最接近的一种。',
-  'description：用简体中文写一两句，写在一行里：画面里有什么、在做什么；表情包和梗图写出它表达的情绪或意思。',
+  `description：${PICTURE_DESCRIPTION}。`,
   'text：原样照抄图上的文字，不翻译，保留换行；没有文字时留空。',
   '只写看得清的内容，看不清的不要猜。',
 ].join('\n');
@@ -47,9 +51,9 @@ export function linesPrompt(
 ): string {
   if (form === 'image') {
     return [
-      '描述这张图片，按下面三行的格式回答，不要写别的：',
+      '描述这张图片，给看不到图的人看，按下面三行的格式回答，不要写别的：',
       KIND_LINE,
-      'description: 用简体中文写一两句，写在一行里：画面里有什么、在做什么；表情包和梗图写出它表达的情绪或意思',
+      `description: ${PICTURE_DESCRIPTION}`,
       PICTURE_TEXT_LINE,
       ONLY_WHAT_IS_CLEAR,
     ].join('\n');
