@@ -124,7 +124,9 @@ function pruneDatabases(sites) {
   }
   let total = 0;
   for (const site of [...found.values()].sort((a, b) => b.at - a.at)) {
-    if (!site.broken && Date.now() - site.at < KEEP_MS) {
+    // One that is too much by itself is not counted, or all the others would go with it.
+    const fits = site.bytes <= MAX_DATABASE_BYTES;
+    if (fits && !site.broken && Date.now() - site.at < KEEP_MS) {
       total += site.bytes;
       if (total <= MAX_DATABASE_BYTES) continue;
     }
