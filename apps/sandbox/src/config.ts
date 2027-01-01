@@ -173,11 +173,12 @@ export function loadSandboxConfig(
     logLevel: enumVar(env, 'LOG_LEVEL', LOG_LEVELS, 'info'),
     authToken: readToken(env, readFile),
     helperPath,
-    browserPath: env.SANDBOX_BROWSER_PATH ?? '/opt/headless-shell/headless-shell',
+    browserPath: env.SANDBOX_BROWSER_PATH ?? '/usr/local/lib/headless-shell/headless-shell',
     // ABI 1 denies every rename across directories, which breaks git.
     minLandlockAbi: intVar(env, 'SANDBOX_MIN_LANDLOCK_ABI', 2, 2, 1000),
     egressTcpPorts: parsePorts(env.SANDBOX_EGRESS_TCP_PORTS ?? '80,443', port),
-    procAccess: enumVar(env, 'SANDBOX_BASH_PROC', ['none', 'ro'] as const, 'none'),
+    // Chrome does not start without it.
+    procAccess: enumVar(env, 'SANDBOX_BASH_PROC', ['none', 'ro'] as const, 'ro'),
     maxConcurrentRuns: intVar(env, 'SANDBOX_MAX_CONCURRENT_RUNS', 4, 1, 1024),
     // The browser alone takes about a hundred, since threads count too.
     nproc: intVar(env, 'SANDBOX_NPROC', 320, 1, 4_194_304),

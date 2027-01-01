@@ -389,8 +389,9 @@ export class SessionTools {
 
     if (capabilities.workspace === 'commands') {
       const health = await this.opts.sandbox.health.get();
-      if (isolates(health)) {
-        tools.push(defineTool(createSandboxBashTool(cwd, sandbox().createBashOperations())));
+      if (health.reachable && isolates(health)) {
+        const operations = sandbox().createBashOperations();
+        tools.push(defineTool(createSandboxBashTool(cwd, operations, { browser: health.browser })));
       } else {
         const reason = health.reachable ? health.isolation.reason : health.error;
         this.opts.logger.warn(

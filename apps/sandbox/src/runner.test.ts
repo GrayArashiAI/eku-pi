@@ -63,6 +63,7 @@ describe('buildConfinement', () => {
       HOME: base.workspaceReal,
       TMPDIR: base.runTmpDir,
       LANG: 'C.UTF-8',
+      PLAYWRIGHT_BROWSERS_PATH: '/usr/local/lib/playwright/browsers',
     });
   });
 

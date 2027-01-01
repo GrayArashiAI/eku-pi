@@ -431,7 +431,7 @@ function toolTexts(): Visible[] {
       }),
       createEntityWriteTool(cwd, { writeFile: async () => {}, mkdir: async () => {} }),
       createEditToolDefinition(cwd),
-      createSandboxBashTool(cwd, { exec: async () => ({ exitCode: 0 }) }),
+      createSandboxBashTool(cwd, { exec: async () => ({ exitCode: 0 }) }, { browser: true }),
     ];
     return tools.flatMap(toolDefinitionTexts);
   } finally {

@@ -149,6 +149,8 @@ export function buildConfinement(input: {
     TMPDIR: input.runTmpDir,
     LANG: 'C.UTF-8',
     LC_ALL: 'C.UTF-8',
+    // Where the image has the browser for scripts that use Playwright.
+    PLAYWRIGHT_BROWSERS_PATH: '/usr/local/lib/playwright/browsers',
     ...rulesEnv({ rox: system.rox, ro, rw, rwx, shrink, egressTcpPorts: input.egressTcpPorts }),
   };
   const args = [
@@ -295,7 +297,7 @@ async function selfTest(cfg: ProbeConfig, abi: number): Promise<string | null> {
     await fsp.writeFile(path.join(other, 'secret'), secret);
     await fsp.writeFile(path.join(shared, 'note'), secret);
     const ownReal = await fsp.realpath(own);
-    // /proc is granted here, unlike a default run, so the environ check exercises Landlock's
+    // /proc is granted here whatever the setting says, so the environ check exercises Landlock's
     // ptrace rule instead of passing for lack of /proc.
     const { env, args } = buildConfinement({
       workspaceReal: ownReal,

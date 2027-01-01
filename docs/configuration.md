@@ -163,7 +163,7 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 | `SANDBOX_MAX_READ_BYTES`          | `20000000`（20 MB）   | 角色能读取的最大文件。在后台预览和下载不受它限制                                                               |
 | `SANDBOX_MAX_CONCURRENT_RUNS`     | `4`                   | 同时运行的 `bash` 命令数                                                                                       |
 | `SANDBOX_NPROC`                   | `320`                 | 沙盒用户的进程和线程数上限，同时运行的命令和浏览器合在一起计算，浏览器大约使用 100 个                          |
-| `SANDBOX_BASH_PROC`               | `none`                | `bash` 能否读取 `/proc`：`none` 或 `ro`（只读）                                                                |
+| `SANDBOX_BASH_PROC`               | `ro`                  | `bash` 能否读取 `/proc`：`ro`（只读）或 `none`。设为 `none` 时，命令启动不了 Chrome                            |
 | `SANDBOX_MIN_LANDLOCK_ABI`        | `2`                   | 内核的 Landlock ABI 低于它时拒绝执行 `bash`，不能小于 2                                                        |
 | `LOG_LEVEL`                       | `info`                | 沙盒的日志级别                                                                                                 |
 
@@ -171,16 +171,18 @@ NO_PROXY=sandbox,updater,localhost,127.0.0.1,host.docker.internal,.qq.com,.qq.co
 
 沙盒里还有一个没有窗口的 Chrome。网页要运行脚本才显示正文，或者读取抖音的章节要点时，程序才启动它，读完就关闭。这时沙盒一共使用 350 到 420 MB 内存，所以 `mem_limit` 建议不低于 `1g`，低于它时后台会有一条通知。浏览器的数据和共享内存放在 `/tmp`，它的大小由同一处的 `tmpfs` 限制，建议不低于 `256m`；0.1.6 和更早版本的 `compose.yaml` 里是 `64m`。`SANDBOX_EGRESS_TCP_PORTS` 里没有 443，或者内核不支持 Landlock 时，不使用浏览器。
 
+角色的「工作区」选了「文件和运行命令」时，角色也能写脚本用这个 Chrome 操作网页，例如点击、填写和截图。镜像里装好了 [Playwright](https://playwright.dev)，脚本不用再安装。整个沙盒同时只有一条命令能用它，其他命令最多等 25 秒。命令结束时，网页也会关闭。
+
 下面这些由镜像和 Compose 文件设置，一般不用修改：
 
-| 变量                   | 默认值                                 | 说明                                                     |
-| ---------------------- | -------------------------------------- | -------------------------------------------------------- |
-| `SANDBOX_HOST`         | `0.0.0.0`                              | 监听的地址                                               |
-| `SANDBOX_PORT`         | `4100`                                 | 监听的端口，不能同时出现在 `SANDBOX_EGRESS_TCP_PORTS` 里 |
-| `WORKSPACES_DIR`       | `/workspaces`                          | 工作区和共享区域的目录                                   |
-| `SANDBOX_HELPER_PATH`  | `/usr/local/libexec/eku/landlock-exec` | Landlock 辅助程序的路径                                  |
-| `SANDBOX_BROWSER_PATH` | `/opt/headless-shell/headless-shell`   | Chrome 的路径，文件不存在时不使用浏览器                  |
-| `SANDBOX_TOKEN_FILE`   | 由入口脚本设置                         | 和程序共用的令牌文件                                     |
+| 变量                   | 默认值                                         | 说明                                                     |
+| ---------------------- | ---------------------------------------------- | -------------------------------------------------------- |
+| `SANDBOX_HOST`         | `0.0.0.0`                                      | 监听的地址                                               |
+| `SANDBOX_PORT`         | `4100`                                         | 监听的端口，不能同时出现在 `SANDBOX_EGRESS_TCP_PORTS` 里 |
+| `WORKSPACES_DIR`       | `/workspaces`                                  | 工作区和共享区域的目录                                   |
+| `SANDBOX_HELPER_PATH`  | `/usr/local/libexec/eku/landlock-exec`         | Landlock 辅助程序的路径                                  |
+| `SANDBOX_BROWSER_PATH` | `/usr/local/lib/headless-shell/headless-shell` | Chrome 的路径，文件不存在时不使用浏览器                  |
+| `SANDBOX_TOKEN_FILE`   | 由入口脚本设置                                 | 和程序共用的令牌文件                                     |
 
 `docker/workspaces` 由沙盒容器在启动时创建并设置权限，属主是 `root:10001`。里面每个对话有一个工作区，`shared` 是共享区域，`.run-tmp` 存放命令运行时的临时文件和没有传完的文件，用完就删除。
 

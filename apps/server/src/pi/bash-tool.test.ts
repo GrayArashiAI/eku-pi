@@ -5,7 +5,7 @@ import { createSandboxBashTool } from './bash-tool.js';
 const LONG = Array.from({ length: 2500 }, (_, i) => `line ${i + 1}`).join('\n');
 
 function run(exec: BashOperations['exec']) {
-  const tool = createSandboxBashTool('/workspace', { exec });
+  const tool = createSandboxBashTool('/workspace', { exec }, { browser: false });
   // The tool reads nothing else from the context of a call.
   const ctx = { cwd: '/workspace' } as Parameters<typeof tool.execute>[4];
   return tool.execute('call', { command: 'seq 2500' }, undefined, undefined, ctx);
@@ -14,7 +14,7 @@ function run(exec: BashOperations['exec']) {
 describe('createSandboxBashTool', () => {
   it('promises neither a run without a time limit nor a file with the full output', () => {
     const operations: BashOperations = { exec: async () => ({ exitCode: 0 }) };
-    const ours = createSandboxBashTool('/workspace', operations);
+    const ours = createSandboxBashTool('/workspace', operations, { browser: false });
     const pi = createBashToolDefinition('/workspace', { operations });
     const texts = (tool: typeof pi) =>
       JSON.stringify([tool.description, tool.parameters.properties]);
@@ -25,6 +25,14 @@ describe('createSandboxBashTool', () => {
     expect(ours.description).toMatch(/\/shared has files .* none can change\.$/);
     expect(Object.keys(ours.parameters.properties)).toEqual(Object.keys(pi.parameters.properties));
     expect(ours.parameters.required).toEqual(pi.parameters.required);
+  });
+
+  it('tells how to operate web pages only where the sandbox has a browser', () => {
+    const description = (browser: boolean) =>
+      createSandboxBashTool('/workspace', { exec: async () => ({ exitCode: 0 }) }, { browser })
+        .description;
+    expect(description(true)).toMatch(/playwright/);
+    expect(description(false)).not.toMatch(/playwright|web page/);
   });
 
   it('leaves the path of the full output out of a long result', async () => {

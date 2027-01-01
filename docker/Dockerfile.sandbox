@@ -42,10 +42,11 @@ ENV SANDBOX_HELPER_PATH=/usr/local/libexec/eku/landlock-exec
 
 # A dedicated uid for the daemon and every bash run: uid 1000 is usually the host's first login
 # user, and RLIMIT_NPROC counts every process of a uid on the host. The link lets commands use the
-# same paths of shared files as the other tools.
+# same paths of shared files as the other tools. The fonts are for screenshots of web pages.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git jq iptables util-linux \
       libexpat1 libfontconfig1 libnspr4 libnss3 libuuid1 \
+      fonts-noto-color-emoji fonts-wqy-microhei \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 ekusbx \
  && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --no-create-home \
@@ -58,8 +59,8 @@ RUN apt-get update \
 # by their owner only, so those files get an explicit mode for uid 10001. COPY --chmod would also
 # apply it to a directory it creates, so the directories are made above.
 COPY --from=native --chmod=0755 /out/landlock-exec /usr/local/libexec/eku/landlock-exec
-COPY --from=browser /headless-shell /opt/headless-shell
-RUN ! ldd /opt/headless-shell/headless-shell | grep 'not found'
+COPY --from=browser /headless-shell /usr/local/lib/headless-shell
+RUN ! ldd /usr/local/lib/headless-shell/headless-shell | grep 'not found'
 COPY --chmod=0644 LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --from=builder --chmod=0644 /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder /app/node_modules ./node_modules
@@ -69,6 +70,19 @@ COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder --chmod=0644 /app/apps/sandbox/package.json ./apps/sandbox/
 COPY --from=builder /app/apps/sandbox/node_modules ./apps/sandbox/node_modules
 COPY --from=builder /app/apps/sandbox/dist ./apps/sandbox/dist
+# Commands may read /usr and not /app. From /node_modules every script finds the library, and the
+# browser is where the library looks for its own, under the path that isolation.ts gives a command.
+ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/lib/playwright/browsers
+COPY docker/sandbox-chrome.sh /usr/local/lib/playwright/chrome.sh
+COPY docker/link-chrome.cjs /node_modules/link-chrome.cjs
+RUN sed -i 's/\r$//' /usr/local/lib/playwright/chrome.sh \
+ && chmod 0755 /usr/local/lib/playwright/chrome.sh \
+ && cp -rL apps/sandbox/node_modules/playwright-core /usr/local/lib/playwright/core \
+ && rm apps/sandbox/node_modules/playwright-core \
+ && ln -s /usr/local/lib/playwright/core /node_modules/playwright-core \
+ && ln -s /usr/local/lib/playwright/core /node_modules/playwright \
+ && node /node_modules/link-chrome.cjs \
+ && rm /node_modules/link-chrome.cjs
 COPY docker/sandbox-entrypoint.sh /usr/local/bin/sandbox-entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/sandbox-entrypoint.sh && chmod 0755 /usr/local/bin/sandbox-entrypoint.sh
 
