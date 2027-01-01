@@ -389,6 +389,7 @@ export class IdentityRepository {
           .set({
             lastMessageSeq: sql`${groups.lastMessageSeq} + ${source.lastMessageSeq}`,
             ...(!target.name.trim() && source.name.trim() ? { name: source.name } : {}),
+            ...(!target.notes?.trim() && source.notes?.trim() ? { notes: source.notes } : {}),
             updatedAt: now,
           })
           .where(eq(groups.id, targetId))
