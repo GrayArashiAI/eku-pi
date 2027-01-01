@@ -114,22 +114,26 @@ jobs:
           import { chromium } from 'playwright';
           const browser = await chromium.launch();
           const page = await browser.newPage();
-          const body = '<button onclick="document.title=1">1</button>';
-          await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body }));
+          const body = '<button onclick="document.title=1">1</button><a target="_blank" href="https://example.org/">2</a>';
+          await page.context().route('**/*', (route) => route.fulfill({ contentType: 'text/html', body }));
           await page.goto('https://example.com/');
           console.log('kept', await page.evaluate(() => localStorage.a + document.cookie));
           await page.evaluate(() => { localStorage.a = 1; document.cookie = 'b=2'; });
           await page.click('button');
           await page.screenshot({ path: 'page.png' });
           console.log('title', await page.title());
+          const [tab] = await Promise.all([page.context().waitForEvent('page'), page.click('a')]);
+          console.log('tab', await tab.evaluate(() => localStorage.c));
+          await tab.evaluate(() => { localStorage.c = 3; });
           await browser.close();
           EOF
           jq -n --rawfile script page.mjs '{entityId: "ent_0000000000000000", timeoutMs: 60000,
-            maxOutputBytes: 10000, command: ("cat > page.mjs <<\"X\"\n" + $script + "X\nnode page.mjs && node page.mjs && test -s page.png")}' > run.json
+            maxOutputBytes: 10000, command: ("cat > page.mjs <<\"X\"\n" + $script + "X\nnode page.mjs && node page.mjs && test -s page.png && cat .browser/last-url")}' > run.json
           docker compose exec -T sandbox curl -sS http://127.0.0.1:4100/rpc/bash \
             -H "Authorization: Bearer $(sudo cat docker/secrets/sandbox_token)" \
             -H 'Content-Type: application/json' -d "$(cat run.json)" | tee ran.json
-          jq -e '.exitCode == 0 and (.output | contains("title 1") and contains("kept 1b=2"))' ran.json
+          jq -e '.exitCode == 0 and (.output | contains("title 1") and contains("kept 1b=2")
+            and contains("tab 3") and contains("https://example.org/"))' ran.json
       - name: The sandbox can open a web page
         run: |
           open_page() {

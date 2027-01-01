@@ -71,15 +71,18 @@ function keep(context, kept, opened) {
   let timer;
   let saving = Promise.resolve();
 
-  const watch = (page) =>
-    page.on('framenavigated', (frame) => {
-      if (frame.parentFrame() || !/^https?:/.test(frame.url())) return;
-      lastUrl = frame.url();
-      const { origin } = new URL(lastUrl);
-      opened.delete(origin);
-      opened.add(origin);
-    });
-  context.on('page', watch);
+  const visited = (frame) => {
+    if (frame.parentFrame() || !/^https?:/.test(frame.url())) return;
+    lastUrl = frame.url();
+    const { origin } = new URL(lastUrl);
+    opened.delete(origin);
+    opened.add(origin);
+  };
+  context.on('page', (page) => {
+    // A tab that a page opened is known only after it went to its first address.
+    visited(page.mainFrame());
+    page.on('framenavigated', visited);
+  });
 
   const collect = async (indexedDB) => {
     const state = await within(context.storageState({ indexedDB }), SAVE_TIMEOUT_MS);
