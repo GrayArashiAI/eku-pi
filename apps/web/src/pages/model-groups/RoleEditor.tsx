@@ -337,7 +337,9 @@ export function RoleEditor({
                           <HelpTip content="0 到 2。调高后说法更多样，也更容易跑偏，建议每次只调 0.1 左右。留空用服务的默认值。有的模型会忽略它，有的只接受固定值，填了会请求失败。" />
                         </span>
                         <div className="w-20">
+                          {/* Text that is no temperature goes with its model when the list changes. */}
                           <TemperatureInput
+                            key={`${step.providerId}/${step.modelId}`}
                             value={step.temperature}
                             onChange={(v) => setTemperature(idx, v)}
                           />
