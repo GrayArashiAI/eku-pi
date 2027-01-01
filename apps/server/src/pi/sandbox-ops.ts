@@ -8,6 +8,7 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import {
   SANDBOX_BROWSER_HEADER,
+  SANDBOX_COMMAND_BROWSER_HEADER,
   SANDBOX_FILE_MODIFIED_HEADER,
   SANDBOX_FILE_SIZE_HEADER,
   SANDBOX_MEMORY_HEADER,
@@ -502,6 +503,7 @@ export class SandboxHealthMonitor implements SandboxHealth {
         isolation: body.isolation,
         version: res.headers.get(SANDBOX_VERSION_HEADER),
         browser: res.headers.get(SANDBOX_BROWSER_HEADER) === 'ready',
+        commandBrowser: res.headers.get(SANDBOX_COMMAND_BROWSER_HEADER) === 'ready',
         memoryLimitBytes: memory === null ? null : Number(memory),
         checkedAt: this.clock.now(),
       };

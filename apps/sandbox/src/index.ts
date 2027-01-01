@@ -11,6 +11,7 @@ import {
   createSandboxApp,
   createUnavailableRunner,
   LandlockRunner,
+  PLAYWRIGHT_BROWSERS_PATH,
   probeIsolation,
   restoreModes,
   WorkspaceUsage,
@@ -88,7 +89,10 @@ if (isolation.available) {
 // Every page worth opening is on this port.
 const opensPages =
   isolation.available && config.egressTcpPorts.includes(443) && fs.existsSync(config.browserPath);
-logger.info({ opensPages }, 'browser');
+// Chrome does not start without /proc.
+const commandBrowser =
+  opensPages && config.procAccess === 'ro' && fs.existsSync(PLAYWRIGHT_BROWSERS_PATH);
+logger.info({ opensPages, commandBrowser }, 'browser');
 
 const app = createSandboxApp({
   workspacesRoot: config.workspacesRoot,
@@ -97,6 +101,7 @@ const app = createSandboxApp({
   maxReadBytes: config.maxReadBytes,
   workspaceUsage,
   memoryLimitBytes: readMemoryLimit(),
+  commandBrowser,
   ...(opensPages && {
     browser: new ChromeBrowser({
       programPath: config.browserPath,

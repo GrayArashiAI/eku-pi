@@ -418,6 +418,7 @@ describe('turns and the static prompt', () => {
         reachable: true,
         version: null,
         browser: false,
+        commandBrowser: false,
         memoryLimitBytes: null,
         checkedAt: 0,
         isolation: {
@@ -440,6 +441,35 @@ describe('turns and the static prompt', () => {
     });
     await available.manager.runTurn(available.turnInput());
     expect(available.requests('prvA')[0]?.toolNames).toContain('bash');
+  });
+
+  it('tells how to operate web pages only where a command can start the browser', async () => {
+    const described = async (commandBrowser: boolean) => {
+      const h = setup({
+        providers: [{ id: 'prvA', script: [sendCall('一')] }],
+        main: ['prvA'],
+        capabilities: { workspace: 'commands' },
+        health: {
+          reachable: true,
+          version: null,
+          browser: true,
+          commandBrowser,
+          memoryLimitBytes: null,
+          checkedAt: 0,
+          isolation: {
+            available: true,
+            reason: null,
+            landlockAbi: 6,
+            tcpPorts: true,
+            signalScope: true,
+          },
+        },
+      });
+      await h.manager.runTurn(h.turnInput());
+      return JSON.stringify(h.requests('prvA')[0]?.systemMessages);
+    };
+    expect(await described(true)).toMatch(/playwright/);
+    expect(await described(false)).not.toMatch(/playwright/);
   });
 
   it('offers bash again, in the same session, once the sandbox can isolate', async () => {

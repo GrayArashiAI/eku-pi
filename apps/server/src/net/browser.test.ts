@@ -77,6 +77,7 @@ describe('SandboxBrowser', () => {
         signalScope: true,
       },
       version: null,
+      commandBrowser: false,
       memoryLimitBytes: null,
       checkedAt: 0,
     };

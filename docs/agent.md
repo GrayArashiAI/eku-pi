@@ -282,7 +282,7 @@ id 的开头表示它是什么：
 - `GET alerts`：通知，包括已读的
 - `POST alerts/{id}/ack`：把一条通知标为已读
 - `POST alerts/ack`：把 `upTo`（毫秒时间戳）以前的通知都标为已读
-- `GET sandbox/status`：沙盒能不能用。`isolation.available` 是 `false` 时只有运行命令和浏览器不能用；`browser` 表示能不能用浏览器打开网页，`memoryLimitBytes` 是沙盒的内存上限
+- `GET sandbox/status`：沙盒能不能用。`isolation.available` 是 `false` 时只有运行命令和浏览器不能用；`browser` 表示能不能用浏览器打开网页，`commandBrowser` 表示运行命令时能不能启动这个浏览器，`memoryLimitBytes` 是沙盒的内存上限
 - `GET health`：程序有没有在运行
 
 ### 对话

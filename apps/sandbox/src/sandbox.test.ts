@@ -1126,13 +1126,18 @@ describe('sandbox daemon', () => {
 });
 
 describe('browser', () => {
-  const app = (browser?: PageBrowser, memoryLimitBytes: number | null = null) =>
+  const app = (
+    browser?: PageBrowser,
+    memoryLimitBytes: number | null = null,
+    commandBrowser = false,
+  ) =>
     createSandboxApp({
       workspacesRoot: os.tmpdir(),
       authToken: TOKEN,
       runner: createUnavailableRunner('none'),
       maxReadBytes: 1024,
       memoryLimitBytes,
+      commandBrowser,
       ...(browser && { browser }),
     });
   const post = (to: ReturnType<typeof app>, endpoint: string, body: object, token = TOKEN) =>
@@ -1178,8 +1183,13 @@ describe('browser', () => {
     const refused = await post(app(), '/rpc/page', { ...wanted, maxBytes: 100 });
     expect(refused.status).toBe(502);
     const unused = () => Promise.reject(new Error('not asked'));
-    const health = await app({ page: unused, reply: unused }, 536_870_912).request('/health');
+    const browser = { page: unused, reply: unused };
+    const pagesOnly = await app(browser).request('/health');
+    expect(pagesOnly.headers.get('x-eku-browser')).toBe('ready');
+    expect(pagesOnly.headers.get('x-eku-command-browser')).toBeNull();
+    const health = await app(browser, 536_870_912, true).request('/health');
     expect(health.headers.get('x-eku-browser')).toBe('ready');
+    expect(health.headers.get('x-eku-command-browser')).toBe('ready');
     expect(health.headers.get('x-eku-memory-limit')).toBe('536870912');
     // Servers up to 0.1.6 refuse a body with more in it.
     expect(Object.keys((await health.json()) as object)).toEqual(['ok', 'isolation']);

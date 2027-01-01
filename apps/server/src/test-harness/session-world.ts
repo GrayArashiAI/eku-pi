@@ -444,6 +444,7 @@ export function startManager(world: World, options: ManagerOptions = {}, scripts
             reachable: true,
             version: null,
             browser: false,
+            commandBrowser: false,
             memoryLimitBytes: null,
             checkedAt: clock.now(),
             isolation: {
