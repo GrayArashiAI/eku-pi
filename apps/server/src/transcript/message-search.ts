@@ -8,7 +8,7 @@ import {
   type TranscriptHitPlace,
   type TranscriptSearchPage,
 } from '@eku-pi/shared';
-import { and, eq, gte, isNotNull } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, type SQL } from 'drizzle-orm';
 import type { DatabaseHandle } from '../db/database.js';
 import { EntityRepository } from '../db/entities.js';
 import { MessageRepository, type MessageRow } from '../db/messages.js';
@@ -17,7 +17,7 @@ import { formatMessageId, type MessageViewBuilder } from '../messages/message-vi
 import { stepsOf } from './session-steps.js';
 import { REACHED_SEQ, SELF } from './transcript.js';
 
-/** A message is in one of the first turns that end after it came in, or in none. */
+/** A message is in one of the first turns that end after it came in, unless it had to wait. */
 const TURNS_TO_READ = 5;
 /** The start of a message tells it from the others of a turn, and long ones are cut there. */
 const COMPARED_CHARS = 40;
@@ -113,25 +113,29 @@ export class MessageSearch {
     if (!row?.accountId) return undefined;
     const entity = this.entityRepo.findByView(row.accountId, row.groupId);
     if (!entity) return undefined;
-    const turns = db
-      .select({
-        id: turnSnapshots.id,
-        reached: REACHED_SEQ,
-        entriesJson: turnSnapshots.turnEntriesJson,
-      })
-      .from(turnSnapshots)
-      .where(
-        and(eq(turnSnapshots.entityId, entity.id), gte(turnSnapshots.createdAt, row.createdAt)),
-      )
-      .orderBy(turnSnapshots.createdAt)
-      .limit(TURNS_TO_READ)
-      .all();
+    const turnsAfter = (limit: number, reached?: SQL) =>
+      db
+        .select({ id: turnSnapshots.id, entriesJson: turnSnapshots.turnEntriesJson })
+        .from(turnSnapshots)
+        .where(
+          and(
+            eq(turnSnapshots.entityId, entity.id),
+            gte(turnSnapshots.createdAt, row.createdAt),
+            reached,
+          ),
+        )
+        .orderBy(turnSnapshots.createdAt)
+        .limit(limit)
+        .all();
+    const turns = turnsAfter(TURNS_TO_READ);
+    // The chat went past it with this one, or has it waiting at its end. The owner's turns go
+    // first, so any number of turns can end before it.
+    const [passed] = turnsAfter(1, gte(REACHED_SEQ, row.seq));
+    if (passed && !turns.some((turn) => turn.id === passed.id)) turns.push(passed);
     for (const turn of turns) {
       const shownAs = this.shownIn(turn.entriesJson, row);
       if (shownAs !== null) return { turnId: turn.id, messageId: shownAs };
     }
-    // The chat went past it, or has it waiting at its end.
-    const passed = turns.find((turn) => turn.reached >= row.seq);
     return { turnId: passed?.id ?? null, messageId: null };
   }
 
