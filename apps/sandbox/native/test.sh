@@ -375,7 +375,8 @@ static int call32(int nr, long b, long c, long d) {
   return result;
 }
 static void say(const char *name, int result) {
-  printf("%s=%s ", name, result >= 0 ? "done" : result == -EPERM ? "EPERM" : "other");
+  printf("%s=%s ", name, result >= 0 ? "done" : result == -EPERM ? "EPERM"
+         : result == -EPROTONOSUPPORT ? "EPROTONOSUPPORT" : result == -ENOSYS ? "ENOSYS" : "other");
 }
 int main(void) {
   char *path = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
@@ -388,17 +389,20 @@ int main(void) {
   say("read", call32(5, (long)path, O_RDONLY, 0));
   say("write", call32(295, AT_FDCWD, (long)path, O_WRONLY | O_TRUNC));
   say("subvolume", call32(54, 0, 0x5000940e, 0));
+  say("tcp", call32(359, 2, 1, 6));
+  say("mptcp", call32(359, 2, 1, 262));
+  say("socketcall", call32(102, 1, 0, 0));
   return 0;
 }
 EOF
   gcc -O2 -Wall -Wextra -Werror -o "$WS/int80" "$T/int80.c" || { echo "FAIL: compile"; exit 1; }
   chmod 755 "$WS/int80"
   if (cd "$WS" && ./int80 >/dev/null 2>&1); then
-    check "deny-truncate: the same 32-bit calls are refused" ok \
-      "^truncate=EPERM truncate64=EPERM open=EPERM openat=EPERM read=done write=done subvolume=EPERM $" -- \
+    check "the same 32-bit calls are refused" ok \
+      "^truncate=EPERM truncate64=EPERM open=EPERM openat=EPERM read=done write=done subvolume=EPERM tcp=done mptcp=EPROTONOSUPPORT socketcall=ENOSYS $" -- \
       uncut -- ./int80
   else
-    echo "skip deny-truncate: this kernel takes no 32-bit calls"
+    echo "skip the 32-bit calls: this kernel takes none"
   fi
 fi
 
@@ -413,6 +417,23 @@ if [ "$ABI" -ge 4 ]; then
     echo "ok   TCP to a listed port is allowed"
   fi
 fi
+# What the port rules do not look at. SMC and MPTCP by family 43 and protocols 256 and 262.
+for socket in "43 0" "2 256" "2 262" "10 262"; do
+  check "a socket of family and protocol $socket is refused" fail "^Protocol not supported$" -- \
+    confined -- /usr/bin/perl -e 'socket(S, $ARGV[0], 1, $ARGV[1]) or die "$!\n"' $socket
+done
+check "a send that connects is refused" fail "^Operation not supported$" -- \
+  confined -- /usr/bin/perl -MSocket -e 'socket(S, AF_INET, SOCK_STREAM, 0) or die;
+    defined send(S, "x", 0x20000000, sockaddr_in(443, INADDR_LOOPBACK)) or die "$!\n"'
+check "changing the protocol of a TCP socket is refused" fail "^No such file or directory$" -- \
+  confined -- /usr/bin/perl -MSocket -e 'socket(S, AF_INET, SOCK_STREAM, 0) or die;
+    setsockopt(S, 6, 31, "smc") or die "$!\n"'
+check "io_uring does not exist" fail "^Function not implemented$" -- \
+  confined -- /usr/bin/perl -e 'syscall(425, 0, 0) >= 0 or die "$!\n"'
+check "sockets and their options work otherwise" ok "^sent$" -- \
+  confined -- /usr/bin/perl -MSocket -e 'socketpair(A, B, AF_UNIX, SOCK_STREAM, 0) or die;
+    socket(S, AF_INET, SOCK_STREAM, 6) && setsockopt(S, 6, 1, 1) or die;
+    send(A, "sent\n", 0) && sysread(B, $line, 9) or die; print $line'
 if [ "$ABI" -ge 6 ]; then
   check "signalling a process outside the run is denied" fail "" -- \
     confined -- /bin/bash -c "kill -0 $OUTSIDE_PID"

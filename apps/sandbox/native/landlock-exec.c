@@ -39,7 +39,8 @@
 // from setting the resource limits, the priority, the scheduling policy or the CPUs of other
 // processes, as the daemon shares its uid. The other keeps it from making btrfs subvolumes and
 // snapshots, which would put new files into a directory it may only read, and from setting extended
-// attributes, among them the ACLs that new files inherit.
+// attributes, among them the ACLs that new files inherit. The third keeps every TCP connection one
+// that the port rules see.
 //
 // --nproc, --fsize, --oom-adj apply to the command only, never to the supervisor; --fsize also
 //                ignores SIGXFSZ, so a write past the limit returns EFBIG
@@ -52,6 +53,8 @@
 #include <linux/ioprio.h>
 #include <linux/seccomp.h>
 #include <linux/types.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -61,6 +64,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -410,6 +414,60 @@ static void deny_unseen_changes(void) {
   add_filter(code, sizeof(code) / sizeof(code[0]));
 }
 
+// socket, setsockopt, sendto, sendmsg and sendmmsg, then what setsockopt, sendmsg and sendmmsg are in
+// x32, then socketcall, through which i386 makes all of them.
+#if defined(__x86_64__)
+#define NATIVE_SOCKET_CALLS \
+  SYS_socket, SYS_setsockopt, SYS_sendto, SYS_sendmsg, SYS_sendmmsg, 541, 518, 538, NO_CALL
+#define COMPAT_SOCKET_CALLS 359, 366, 369, 370, 345, NO_CALL, NO_CALL, NO_CALL, 102
+#else
+#define NATIVE_SOCKET_CALLS                                                                \
+  SYS_socket, SYS_setsockopt, SYS_sendto, SYS_sendmsg, SYS_sendmmsg, NO_CALL, NO_CALL, NO_CALL, \
+      NO_CALL
+#define COMPAT_SOCKET_CALLS 281, 294, 290, 296, 374, NO_CALL, NO_CALL, NO_CALL, NO_CALL
+#endif
+// Older libc headers lack these.
+#define FAMILY_SMC 43
+#define PROTOCOL_SMC 256
+#define PROTOCOL_MPTCP 262
+
+#define REFUSE_WITH(error) BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (error))
+// socket(family, type, protocol). The error is the one of a kernel without the protocol, where
+// programs go on with plain TCP.
+#define SOCKET_RULE(call)                                                                  \
+  IF_CALL(call, 7), LOAD(ARG_LOW(0)), IF_EQ(FAMILY_SMC, 3, 0), LOAD(ARG_LOW(2)),           \
+      IF_EQ(PROTOCOL_MPTCP, 1, 0), IF_EQ(PROTOCOL_SMC, 0, 1), REFUSE_WITH(EPROTONOSUPPORT), ALLOW
+// setsockopt(fd, level, option, ...): TCP_ULP can turn a TCP socket into one of SMC. The filter
+// cannot read which protocol is named; the error is the one for a protocol the kernel lacks.
+#define OPTION_RULE(call)                                                                  \
+  IF_CALL(call, 6), LOAD(ARG_LOW(1)), IF_EQ(IPPROTO_TCP, 0, 3), LOAD(ARG_LOW(2)),          \
+      IF_EQ(TCP_ULP, 0, 1), REFUSE_WITH(ENOENT), ALLOW
+// The error is the one of a kernel with TCP Fast Open switched off.
+#define SEND_RULE(call, flags_arg)                                                         \
+  IF_CALL(call, 4), LOAD(ARG_LOW(flags_arg)),                                              \
+      BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, MSG_FASTOPEN, 0, 1), REFUSE_WITH(EOPNOTSUPP), ALLOW
+#define SOCKET_RULES_FOR(socket, setsockopt, sendto, sendmsg, sendmmsg, x32_setsockopt,    \
+                         x32_sendmsg, x32_sendmmsg, socketcall)                            \
+  SOCKET_RULE(socket), OPTION_RULE(setsockopt), OPTION_RULE(x32_setsockopt),               \
+      SEND_RULE(sendto, 3), SEND_RULE(sendmsg, 2), SEND_RULE(x32_sendmsg, 2),              \
+      SEND_RULE(sendmmsg, 3), SEND_RULE(x32_sendmmsg, 3), REFUSE_RULE(socketcall, ENOSYS), \
+      REFUSE_RULE(SYS_io_uring_setup, ENOSYS)
+#define SOCKET_RULES_LENGTH (10 + 2 * 9 + 5 * 7 + 2 * 4)
+
+// The port rules of Landlock look at connect() on a plain TCP socket. MPTCP and SMC reach a TCP
+// port through sockets of their own, and in kernels from before July 2026 a send with MSG_FASTOPEN
+// connects without being looked at. io_uring makes the same calls where no filter sees them.
+static void deny_unseen_connections(void) {
+  struct sock_filter code[] = {
+      ARCH_RULES(ARCH_NATIVE, SOCKET_RULES_LENGTH, SOCKET_RULES_FOR, NATIVE_SOCKET_CALLS),
+      ARCH_RULES(ARCH_COMPAT, SOCKET_RULES_LENGTH, SOCKET_RULES_FOR, COMPAT_SOCKET_CALLS),
+      ALLOW,
+  };
+  _Static_assert(sizeof(code) / sizeof(code[0]) == 2 * (2 + SOCKET_RULES_LENGTH) + 1,
+                 "SOCKET_RULES_LENGTH");
+  add_filter(code, sizeof(code) / sizeof(code[0]));
+}
+
 // See --deny-truncate. A filter of its own, as the kernel takes the strictest answer of all.
 static void deny_truncate(void) {
   struct sock_filter code[] = {
@@ -446,6 +504,7 @@ static void confine_and_exec(int ruleset, const struct options *o, char **cmdv) 
   if (syscall(SYS_landlock_restrict_self, ruleset, 0) != 0) die("landlock_restrict_self");
   deny_changing_others();
   deny_unseen_changes();
+  deny_unseen_connections();
   if (o->deny_truncate) deny_truncate();
   close(ruleset);
   if (o->merge_stderr && dup2(STDOUT_FILENO, STDERR_FILENO) < 0) die("dup2");
