@@ -372,6 +372,8 @@ describe('compaction', () => {
       ],
       main: ['prvA'],
       compaction: ['prvC', 'prvD'],
+      // Memory would take answers of the main script.
+      capabilities: { memoryEnabled: false },
     });
     await h.manager.runTurn(h.turnInput(big('第一轮')));
     await h.manager.runTurn(h.turnInput(big('第二轮')));
@@ -402,6 +404,8 @@ describe('compaction', () => {
       ],
       main: ['prvA'],
       compaction: ['prvC', 'prvD'],
+      // Memory would take answers of the main script.
+      capabilities: { memoryEnabled: false },
     });
     await h.manager.runTurn(h.turnInput(big('第一轮')));
     await h.clock.advanceBy(1000);

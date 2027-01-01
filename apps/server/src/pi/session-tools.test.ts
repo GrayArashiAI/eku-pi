@@ -750,14 +750,10 @@ describe('Bilibili tools', () => {
 describe('memory tools', () => {
   const RECALL_LINE = '【记忆】列出你有长期记忆的人';
 
-  it('registers recall_memory with a memory_recall step', async () => {
+  it('registers both, without a model of their own in the group', async () => {
     const h = setup({
-      providers: [
-        { id: 'prvA', script: [sendCall('一')] },
-        { id: 'prvR', script: [] },
-      ],
+      providers: [{ id: 'prvA', script: [sendCall('一')] }],
       main: ['prvA'],
-      recall: ['prvR'],
     });
     await h.manager.runTurn(h.turnInput());
     const [req] = h.requests('prvA');
@@ -765,20 +761,6 @@ describe('memory tools', () => {
     expect(req?.systemPrompt).toContain('## 长期记忆\n- <memories> 里的旧记忆');
     expect(req?.systemPrompt).toContain(RECALL_LINE);
     expect(h.alertCodes()).toEqual([]);
-  });
-
-  it('leaves recall_memory and its prompt line out without a memory_recall step', async () => {
-    const h = setup({
-      providers: [{ id: 'prvA', script: [sendCall('一')] }],
-      main: ['prvA'],
-    });
-    await h.manager.runTurn(h.turnInput());
-    const [req] = h.requests('prvA');
-    expect(req?.toolNames).toContain('remember');
-    expect(req?.toolNames).not.toContain('recall_memory');
-    expect(req?.systemPrompt).toContain('## 长期记忆\n- <memories> 里的旧记忆');
-    expect(req?.systemPrompt).not.toContain(RECALL_LINE);
-    expect(h.alertCodes()).toEqual(['MEMORY_RECALL_UNCONFIGURED']);
   });
 
   it('has neither tool nor the prompt section with memory off', async () => {

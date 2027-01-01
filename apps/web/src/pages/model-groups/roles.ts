@@ -42,15 +42,17 @@ export const ROLES: RoleMeta[] = [
   {
     key: 'memory_extract',
     label: ROLE_LABELS.memory_extract,
-    help: '从聊天里整理记忆。要选能稳定按格式逐行回答的模型，思考深度用 medium 或 high。留空则不整理记忆。',
+    help: '从聊天里整理记忆。要选能稳定按格式逐行回答的模型，思考深度用 medium 或 high。整理在后台进行，会多花一些费用，建议选便宜的模型。留空则沿用主对话模型。',
     showThinking: true,
+    inheritsMain: true,
     secondary: true,
   },
   {
     key: 'memory_recall',
     label: ROLE_LABELS.memory_recall,
-    help: '角色用回忆工具时从记忆本里挑出相关的条目。选响应快的模型，整次回忆最多等 30 秒。留空则不提供回忆工具。',
+    help: '角色用回忆工具时从记忆本里挑出相关的条目。选响应快的模型，整次回忆最多等 30 秒。留空则沿用主对话模型。',
     showThinking: true,
+    inheritsMain: true,
     secondary: true,
   },
   {

@@ -209,9 +209,7 @@ describe('OneShotLlm', () => {
     const position = (role: 'main' | 'memory_recall') =>
       currentStepIndex(h.handle, readRoleSteps(h.handle, h.modelGroupId, role));
 
-    const summary = await h.oneShot.call(
-      h.request({ role: 'compaction_summary', fallbackRole: 'main' }),
-    );
+    const summary = await h.oneShot.call(h.request({ role: 'compaction_summary' }));
     expect(summary.providerId).toBe('prvB');
     expect(position('main')).toBe(0);
 
@@ -334,27 +332,24 @@ describe('OneShotLlm', () => {
     expect(h.ledger()).toEqual([]);
   });
 
-  it('falls back to the main steps for a summary when its own role has no usable step', async () => {
+  it('falls back to the main steps when its own role has no usable step', async () => {
     const h = setup({
       providers: [
-        { id: 'prvM', script: [{ text: '摘要' }] },
+        { id: 'prvM', script: [{ text: '摘要' }, { text: '记忆' }] },
         { id: 'prvS', script: [], category: 'search' },
       ],
       roles: { main: ['prvM'], compaction_summary: ['prvS'] },
     });
-    const result = await h.oneShot.call(
-      h.request({ role: 'compaction_summary', fallbackRole: 'main' }),
-    );
+    const result = await h.oneShot.call(h.request({ role: 'compaction_summary' }));
     expect(result.providerId).toBe('prvM');
-    expect(h.ledger()).toEqual([
-      { role: 'compaction_summary', providerId: 'prvM', inputTokens: 100 },
-    ]);
     expect(h.alertCodes()).toEqual(['MODEL_STEP_UNUSABLE']);
 
-    // Memory roles never borrow the main model.
-    const err = await failure(h.oneShot.call(h.request({ role: 'memory_extract' })));
-    expect(err.attempts).toEqual([]);
-    expect(h.fake('prvM').capturedRequests).toHaveLength(1);
+    const memory = await h.oneShot.call(h.request({ role: 'memory_extract' }));
+    expect(memory.providerId).toBe('prvM');
+    expect(h.ledger()).toEqual([
+      { role: 'compaction_summary', providerId: 'prvM', inputTokens: 100 },
+      { role: 'memory_extract', providerId: 'prvM', inputTokens: 100 },
+    ]);
   });
 
   it("ends with the caller's abort, blaming no step", async () => {
@@ -374,17 +369,22 @@ describe('OneShotLlm', () => {
     expect(h.keyPool.isInCooldown('prvA')).toBe(false);
   });
 
-  it('is configured only with a usable chat model step for the role', () => {
+  it('is configured with a usable chat model step for the role or for main', () => {
     const h = setup({
       providers: [
         { id: 'prvM', script: [] },
         { id: 'prvS', script: [], category: 'search' },
       ],
-      roles: { main: ['prvM'], memory_extract: ['prvM'], memory_recall: ['prvS'] },
+      roles: { memory_extract: ['prvM'], memory_recall: ['prvS'] },
     });
     expect(h.oneShot.isConfigured(h.modelGroupId, 'memory_extract')).toBe(true);
     expect(h.oneShot.isConfigured(h.modelGroupId, 'memory_recall')).toBe(false);
     expect(h.oneShot.isConfigured(h.modelGroupId, 'compaction_summary')).toBe(false);
+    h.handle.db
+      .update(modelGroups)
+      .set({ rolesJson: JSON.stringify({ main: [{ providerId: 'prvM', modelId: 'm1' }] }) })
+      .run();
+    expect(h.oneShot.isConfigured(h.modelGroupId, 'memory_recall')).toBe(true);
     expect(() => h.oneShot.isConfigured('mg_missing', 'memory_extract')).toThrow(
       'Model group mg_missing not found',
     );

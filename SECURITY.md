@@ -73,5 +73,6 @@ Please report vulnerabilities privately through the link above, not in a public 
 ## 部署时注意
 
 - 默认只有主机自己能打开后台。不要把 3000 端口直接开放到公网，请使用 HTTPS 反向代理，见[部署](./docs/deploy.md#https-反向代理)。
+- 推荐用 OIDC 单点登录代替密码，后台能从公网访问时更应该这样做。能登录的人就是管理员，用密码登录时只有这一个密码保护；改用 OIDC 后，可以用上身份提供方的两步验证或通行密钥，别人也没有密码可以猜。设置方法见[用 OIDC 登录](./docs/deploy.md#用-oidc-登录)。
 - [在后台更新](./docs/operations.md#在后台更新)要多运行一个能控制主机 Docker 的容器 `updater`，默认不启动。它运行固定版本的 Watchtower，只在 Compose 的内部网络里监听。`app` 容器被攻破时，可以让它把 `app` 和 `sandbox` 更新到仓库里的最新版本，不能让它运行别的容器。
 - 使用 OIDC 时要设置允许的角色或账号，否则程序不会启动。设 `OIDC_ALLOW_ANY_ACCOUNT=true` 可以跳过这个限制，但这样提供方的所有账号都是管理员。

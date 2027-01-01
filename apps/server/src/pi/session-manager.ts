@@ -1868,7 +1868,6 @@ export class EntitySessionManager implements TurnRunner {
     return async ({ systemPrompt, userText, signal }) => {
       const { text } = await this.opts.oneShot.call({
         role: 'compaction_summary',
-        fallbackRole: 'main',
         modelGroupId: runtime.deps.modelGroupId,
         entityId: runtime.entityId,
         groupId: runtime.scope.groupId,

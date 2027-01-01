@@ -133,12 +133,11 @@ interface MemoryRoles {
   /** Options of the model group. */
   modelOptions?: Partial<ModelGroupOptions>;
   memory?: boolean;
-  recallStep?: boolean;
 }
 
 /**
  * Provider, persona and model group rows the fake LLM answers for; with `memory`, the fake model
- * also takes the memory_extract role and, unless `recallStep` is false, memory_recall.
+ * also takes the memory roles.
  */
 async function seedBot(
   h: ServerHarness,
@@ -169,15 +168,15 @@ async function seedBot(
     .run();
   const persona = await h.json<{ id: string }>('/api/personas', 'POST', {
     name: '小助手',
-    capabilities: { workspace: 'off', ...capabilities },
+    // Memory would take answers of the chat's script, so the tests that want it turn it on.
+    capabilities: { workspace: 'off', memoryEnabled: false, ...capabilities },
   });
   const step = { providerId: FAKE_PROVIDER, modelId: 'm1' };
   const modelGroup = await h.json<{ id: string }>('/api/model-groups', 'POST', {
     name: '默认',
     roles: {
       main: [step],
-      ...(options.memory ? { memory_extract: [step] } : {}),
-      ...(options.memory && options.recallStep !== false ? { memory_recall: [step] } : {}),
+      ...(options.memory ? { memory_extract: [step], memory_recall: [step] } : {}),
     },
     options: options.modelOptions ?? {},
   });
@@ -1641,7 +1640,7 @@ describe('long-term memory', () => {
    * recalls, and a chat-wide one only recall_memory finds. `main` answers the chat model's
    * requests in order; a recall request picks the chat-wide entry.
    */
-  async function memoryChat(main: FakeLLMResponsePlan[], roles: { recallStep?: boolean } = {}) {
+  async function memoryChat(main: FakeLLMResponsePlan[]) {
     // One script for every caller: a recall request carries the recall model's system prompt.
     const route = (req: CapturedLLMRequest): FakeLLMResponsePlan => {
       if (req.systemPrompt.startsWith(RECALL_PROMPT_START)) {
@@ -1665,7 +1664,7 @@ describe('long-term memory', () => {
       ],
     });
     const h = await harness({ fakes: [fake.registration], decisionClient: decision.client, clock });
-    const chat = await groupChat(h, { memoryEnabled: true }, { memory: true, ...roles });
+    const chat = await groupChat(h, { memoryEnabled: true }, { memory: true });
     const xiaohong = h.handle.db
       .select({ userId: messages.userId })
       .from(messages)
@@ -1804,21 +1803,6 @@ describe('long-term memory', () => {
     expect(memoryLines(first?.turnNote)).toEqual([KNOWN]);
     expect(second?.turnEntriesJson).not.toContain('小红住在大阪');
     expect(memoryLines(second?.turnNote)).toEqual([KNOWN]);
-  });
-
-  it('recalls without pointing to recall_memory when the model group has no memory_recall step', async () => {
-    const m = await memoryChat([sendCall('记得呀')], { recallStep: false });
-    m.chat.say('小助手还记得我吗', { at: true });
-    await m.chat.runTurn();
-    expect(m.chat.adapter.outbound.map((o) => o.request.text)).toEqual(['记得呀']);
-    const [opening, ...rest] = m.mainRequests();
-    expect(rest).toEqual([]);
-    expect(opening?.toolNames).toContain('remember');
-    expect(opening?.toolNames).not.toContain('recall_memory');
-    expect(memoryLines(userTexts(opening).at(-1))).toEqual(RECALLED);
-    expect(m.snapshots().map((s) => JSON.parse(s.recalledMemoryIdsJson))).toEqual([
-      [m.entries.osaka.id, m.entries.cat.id],
-    ]);
   });
 
   it('keeps the memory line of the note on a steer into the turn, which recalls nothing', async () => {

@@ -128,6 +128,7 @@ describe('turns and the static prompt', () => {
         'inspect_media',
         'read',
         'read_chat',
+        'recall_memory',
         'remember',
         'schedule_wakeup',
         'send_message',
@@ -156,10 +157,17 @@ describe('turns and the static prompt', () => {
       await h.manager.runTurn(h.turnInput());
       return h.requests('prvA')[0]?.toolNames.sort();
     };
-    expect(await withoutFs({})).toEqual(['read_chat', 'remember', 'send_message', 'stay_silent']);
+    expect(await withoutFs({})).toEqual([
+      'read_chat',
+      'recall_memory',
+      'remember',
+      'send_message',
+      'stay_silent',
+    ]);
     expect(await withoutFs({ skills: [PDF_SKILL] })).toEqual([
       'read',
       'read_chat',
+      'recall_memory',
       'remember',
       'send_message',
       'stay_silent',
@@ -1000,6 +1008,7 @@ describe('stored session with a changed prompt', () => {
         'unsend_message',
         'inspect_media',
         'group_info',
+        'recall_memory',
         'remember',
         'fetch_url',
         'x_post',
@@ -1440,7 +1449,7 @@ describe('memory spans of a view', () => {
   }
 
   function requestRunSpy() {
-    const spy = vi.spyOn(MemoryService.prototype, 'requestRun');
+    const spy = vi.spyOn(MemoryService.prototype, 'requestRun').mockReturnValue(undefined);
     cleanups.push(() => spy.mockRestore());
     return spy;
   }

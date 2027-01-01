@@ -669,7 +669,7 @@ describe('idle and disabled books', () => {
       );
     }
     expect(r.alerts.list().map((x) => [x.code, x.title])).toEqual([
-      ['MEMORY_EXTRACT_UNCONFIGURED', '记忆整理模型未配置，记忆不会更新'],
+      ['MEMORY_EXTRACT_UNCONFIGURED', '没有可用的记忆整理模型，记忆不会更新'],
     ]);
   });
 

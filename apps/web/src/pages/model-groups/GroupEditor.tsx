@@ -219,7 +219,7 @@ export function GroupEditor({
               <span className="text-[12px] font-normal text-[var(--color-graphite)]">
                 {secondaryConfiguredCount > 0
                   ? `已单独配置 ${secondaryConfiguredCount} 项`
-                  : '上下文压缩默认沿用主对话，记忆整理和检索要单独选'}
+                  : '记忆和上下文压缩默认沿用主对话模型'}
               </span>
             </span>
             <span className="text-[12px] text-[var(--color-graphite)]">

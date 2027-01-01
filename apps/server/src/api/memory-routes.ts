@@ -138,7 +138,7 @@ const peopleQuerySchema = z.strictObject({ groupId: z.string().min(1) });
 
 const RUN_REFUSALS: Readonly<Record<ManualRunRefusal, string>> = {
   disabled: '记忆已关闭',
-  unconfigured: '记忆整理模型未配置',
+  unconfigured: '没有可用的记忆整理模型',
   nothing: '这个记忆本没有可整理的消息',
 };
 

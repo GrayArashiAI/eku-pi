@@ -99,7 +99,7 @@ export interface WorldOptions {
   providers: ProviderSpec[];
   main: StepSpec[];
   compaction?: StepSpec[];
-  /** The memory_recall role; without it recall_memory is not registered. */
+  /** The memory_recall role; without it the main steps are used. */
   recall?: StepSpec[];
   /** The web_search role; only its provider ids matter, the search client is a fake. */
   webSearch?: StepSpec[];

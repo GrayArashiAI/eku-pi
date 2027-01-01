@@ -129,7 +129,8 @@ export async function seedChat(h: ServerHarness) {
   });
   const persona = await h.json<{ id: string }>('/api/personas', 'POST', {
     name: '小助手',
-    capabilities: { workspace: 'off' },
+    // Memory would take answers of the chat's script.
+    capabilities: { workspace: 'off', memoryEnabled: false },
   });
   const modelGroup = await h.json<{ id: string }>('/api/model-groups', 'POST', {
     name: '默认',

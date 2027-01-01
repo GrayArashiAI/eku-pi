@@ -460,7 +460,10 @@ describe('立即整理', () => {
     const run = (personaId: string) =>
       h.json<{ error: string }>(`/api/memory/books/${fx.view.groupId}/${personaId}/run`, 'POST');
 
-    expect(await run(fx.personaId)).toEqual({ status: 409, body: { error: '记忆整理模型未配置' } });
+    expect(await run(fx.personaId)).toEqual({
+      status: 409,
+      body: { error: '没有可用的记忆整理模型' },
+    });
     expect(await run(lonely)).toEqual({
       status: 409,
       body: { error: '这个记忆本没有可整理的消息' },

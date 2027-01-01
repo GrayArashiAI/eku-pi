@@ -298,12 +298,12 @@ export interface MemoryBookDto {
    */
   account: { id: string; name: string } | null;
   /**
-   * A usable memory_extract step on an entity that extracts the book: the group's entities that
+   * A usable memory_extract or main step on an entity that extracts the book: the group's entities that
    * use the persona and the entity of each listed span's view, which extracts a closed span
    * whatever persona it uses now. False when there is none.
    */
   extractConfigured: boolean;
-  /** A usable memory_recall step on an entity of the group that uses the persona. */
+  /** A usable memory_recall or main step on an entity of the group that uses the persona. */
   recallConfigured: boolean;
   /** Open spans and closed spans with rows left; finished closed spans are omitted. */
   spans: MemorySpanDto[];

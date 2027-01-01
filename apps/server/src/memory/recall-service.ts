@@ -79,8 +79,6 @@ export type RememberToolResult =
 
 /** What the recall_memory and remember tools ask of the memory service. */
 export interface MemoryToolsPort {
-  /** The entity's model group has a usable memory_recall step. DB only. */
-  isRecallConfigured(entity: EntityRow): boolean;
   recall(
     input: { entity: EntityRow; turnId: string; seenToSeq: number; query: string },
     signal: AbortSignal,
@@ -209,6 +207,7 @@ export class RecallService implements RecallCandidateSource, MemoryToolsPort {
     };
   }
 
+  /** The entity's model group has a usable memory_recall or main step. DB only. */
   isRecallConfigured(entity: EntityRow): boolean {
     return this.opts.oneShot.isConfigured(entity.modelGroupId, 'memory_recall');
   }

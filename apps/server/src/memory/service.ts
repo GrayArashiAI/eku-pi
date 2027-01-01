@@ -45,9 +45,9 @@ export interface BookState {
   entities: EntityRow[];
   /** Open spans, and closed spans with rows left. */
   spans: SpanState[];
-  /** A usable memory_extract step on an entity that extracts the book. */
+  /** A usable memory_extract or main step on an entity that extracts the book. */
   extractConfigured: boolean;
-  /** A usable memory_recall step on an entity that uses the persona. */
+  /** A usable memory_recall or main step on an entity that uses the persona. */
   recallConfigured: boolean;
   activeCount: number;
   keptCount: number;

@@ -215,7 +215,7 @@ export class MemoryExtractor {
   private readonly repo: MemoryRepository;
   private readonly messages: MessageRepository;
   private readonly entities: EntityRepository;
-  /** Model groups whose missing memory_extract step is already alerted. */
+  /** Model groups already alerted for having no model to extract with. */
   private readonly unconfiguredAlerted = new Set<string>();
   /** Books whose last merge request failed; the extractor lives as long as the process. */
   private readonly compactFailing = new Set<string>();
@@ -862,7 +862,7 @@ export class MemoryExtractor {
       code: 'MEMORY_EXTRACT_UNCONFIGURED',
       severity: 'warn',
       source: `entity:${entity.id}`,
-      title: '记忆整理模型未配置，记忆不会更新',
+      title: '没有可用的记忆整理模型，记忆不会更新',
       detail: { entityId: entity.id, modelGroupId: entity.modelGroupId },
       now: this.opts.clock.now(),
     });

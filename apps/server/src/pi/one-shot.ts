@@ -38,8 +38,6 @@ export interface OneShotRequest {
    * still running then fails with a timeout and no further step is tried. Unset: no such limit.
    */
   deadlineAt?: number;
-  /** Used only when `role` has no usable step. */
-  fallbackRole?: 'main';
   /** Runs inside the attempt; a throw moves to the next step without cooling the provider down. */
   accept?: (text: string, stopReason: AssistantMessage['stopReason']) => void;
   signal: AbortSignal;
@@ -100,7 +98,7 @@ export function assistantText(message: AssistantMessage): string {
 
 /**
  * One text request outside any chat session, on a model group role with fallback across its
- * steps. Each call builds its own pi model runtime for exactly the steps it may use, so provider
+ * steps; a role without a usable step uses those of the main model. Each call builds its own pi model runtime for exactly the steps it may use, so provider
  * and group changes need no invalidation.
  */
 export class OneShotLlm {
@@ -109,7 +107,7 @@ export class OneShotLlm {
 
   constructor(private readonly opts: OneShotLlmOptions) {}
 
-  /** At least one usable chat model step for the role. DB only. */
+  /** At least one usable chat model step, of the role or of main. DB only. */
   isConfigured(modelGroupId: string, role: OneShotRole): boolean {
     return this.groupChain(modelGroupId, role).usable.length > 0;
   }
@@ -117,7 +115,7 @@ export class OneShotLlm {
   async call(req: OneShotRequest): Promise<OneShotResult> {
     const { clock, keyPool } = this.opts;
     req.signal.throwIfAborted();
-    const { usable, rotation } = this.groupChain(req.modelGroupId, req.role, req.fallbackRole);
+    const { usable, rotation } = this.groupChain(req.modelGroupId, req.role);
     if (usable.length === 0) {
       throw new OneShotFailedError(`No usable step for role "${req.role}"`, []);
     }
@@ -363,20 +361,19 @@ export class OneShotLlm {
   }
 
   /**
-   * The role's usable steps, else the fallback role's. A borrowed list is used in the order its
+   * The role's usable steps, else the main model's. A borrowed list is used in the order its
    * own role would, but how this call goes does not move that role to another step.
    */
   private groupChain(
     modelGroupId: string,
     role: OneShotRole,
-    fallbackRole?: 'main',
   ): { usable: UsableStep[]; rotation: RoleRotation | null } {
     const { handle, clock } = this.opts;
     const own = loadRoleChain(handle, clock, modelGroupId, role);
     const usable = this.usable(role, own.steps);
-    if (usable.length > 0 || fallbackRole === undefined) return { usable, rotation: own.rotation };
-    const borrowed = loadRoleChain(handle, clock, modelGroupId, fallbackRole);
-    return { usable: this.usable(fallbackRole, borrowed.steps), rotation: null };
+    if (usable.length > 0) return { usable, rotation: own.rotation };
+    const borrowed = loadRoleChain(handle, clock, modelGroupId, 'main');
+    return { usable: this.usable('main', borrowed.steps), rotation: null };
   }
 
   private usable(role: ModelRole, steps: readonly ModelFallbackStep[]): UsableStep[] {

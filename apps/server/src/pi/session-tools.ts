@@ -504,10 +504,7 @@ export class SessionTools {
     return tools;
   }
 
-  /**
-   * remember, and recall_memory when the entity's model group has a memory_recall step: without
-   * one the tool is left out (with an alert), so the prompt and the note never point to it.
-   */
+  /** The tools of a persona with memory on: recall_memory and remember. */
   private memoryTools(
     entity: EntityRow,
     turnFor: (toolName: string) => TurnState,
@@ -525,32 +522,18 @@ export class SessionTools {
         },
       };
     };
-    const tools: ToolDefinition[] = [];
-    if (memory.isRecallConfigured(entity)) {
-      tools.push(
-        defineTool(
-          createRecallMemoryTool({
-            entity,
-            memory,
-            maxChars,
-            getTurn: () => turnPort(RECALL_MEMORY_TOOL),
-          }),
-        ),
-      );
-    } else {
-      this.recordAlert(
-        'MEMORY_RECALL_UNCONFIGURED',
-        'info',
-        entity.id,
-        '记忆检索模型未配置，recall_memory 工具未启用',
-        { modelGroupId: entity.modelGroupId },
-      );
-    }
-    tools.push(
+    return [
+      defineTool(
+        createRecallMemoryTool({
+          entity,
+          memory,
+          maxChars,
+          getTurn: () => turnPort(RECALL_MEMORY_TOOL),
+        }),
+      ),
       defineTool(
         createRememberTool({ entity, memory, maxChars, getTurn: () => turnPort(REMEMBER_TOOL) }),
       ),
-    );
-    return tools;
+    ];
   }
 }
