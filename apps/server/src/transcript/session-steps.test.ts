@@ -2,6 +2,7 @@ import { CURRENT_SESSION_VERSION, type SessionEntry } from '@earendil-works/pi-c
 import { describe, expect, it } from 'vitest';
 import {
   branchEntries,
+  outputSpeedOf,
   type RunSettings,
   settingsAfter,
   stepsOf,
@@ -58,6 +59,22 @@ describe('branchEntries', () => {
 
   it('ends on entries that point at each other', () => {
     expect(branchEntries([line('a', 'b'), line('b', 'a')].join('\n'))).toHaveLength(2);
+  });
+});
+
+describe('outputSpeedOf', () => {
+  const wrote = (id: string, output: number, durationMs: number, stopReason = 'toolUse') =>
+    assistant(id, [], { usage: { output }, durationMs, stopReason });
+
+  it('goes by the time of the requests, not of the tools between them', () => {
+    const slowTool = result('r', 'c', '好', { durationMs: 60_000 });
+    expect(outputSpeedOf([wrote('a', 100, 1000), slowTool, wrote('b', 50, 2000)])).toBe(50);
+  });
+
+  it('leaves out failed requests, and is unknown without a time', () => {
+    const failed = wrote('f', 5, 30_000, 'error');
+    expect(outputSpeedOf([failed, wrote('a', 100, 1000)])).toBe(100);
+    expect(outputSpeedOf([failed, assistant('old', []), user('u', '一')])).toBeNull();
   });
 });
 

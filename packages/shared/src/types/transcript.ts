@@ -117,6 +117,8 @@ export interface TranscriptTurn {
   inputTokens: number;
   cachedInputTokens: number;
   outputTokens: number;
+  /** Over the time the requests took, the wait for their first token included; null if unknown. */
+  outputTokensPerSecond: number | null;
   estimatedCostUsd: number;
   durationMs: number;
 }

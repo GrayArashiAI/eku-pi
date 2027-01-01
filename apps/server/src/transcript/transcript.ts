@@ -42,6 +42,7 @@ import type { LiveSession } from '../pi/session-manager.js';
 import {
   branchEntries,
   type DraftStep,
+  outputSpeedOf,
   type RunSettings,
   settingsAfter,
   stepsOf,
@@ -99,6 +100,7 @@ interface DraftItem {
   index: number;
   at: number;
   snapshot: Snapshot | null;
+  outputSpeed: number | null;
   steps: DraftStep[];
 }
 
@@ -410,6 +412,7 @@ export class TranscriptReader {
         sessionId: session.id,
         at: first ? Date.parse(first.timestamp) : (snapshot?.createdAt ?? 0),
         snapshot,
+        outputSpeed: outputSpeedOf(part),
         steps: notes ? withNotes(steps, notes) : steps,
       });
     };
@@ -464,7 +467,7 @@ export class TranscriptReader {
         key: `${d.sessionId}~${d.index}`,
         sessionStart: d.index === 0,
         at: d.at,
-        turn: d.snapshot === null ? null : turnOf(d.snapshot),
+        turn: d.snapshot === null ? null : turnOf(d.snapshot, d.outputSpeed),
         steps: this.resolved(entity, d.steps),
       }),
     );
@@ -716,7 +719,7 @@ export function inputsOf(items: readonly TranscriptItem[]): string[] {
   return items.flatMap((i) => i.steps.flatMap((s) => (s.kind === 'input' ? [s.text] : [])));
 }
 
-function turnOf(row: Snapshot): TranscriptTurn {
+function turnOf(row: Snapshot, outputSpeed: number | null): TranscriptTurn {
   return {
     id: row.id,
     // Written by the gateway.
@@ -727,6 +730,7 @@ function turnOf(row: Snapshot): TranscriptTurn {
     inputTokens: row.inputTokens,
     cachedInputTokens: row.cachedInputTokens,
     outputTokens: row.outputTokens,
+    outputTokensPerSecond: outputSpeed,
     estimatedCostUsd: row.estimatedCostUsd,
     durationMs: row.durationMs,
   };

@@ -79,6 +79,22 @@ export function settingsAfter(entries: readonly SessionEntry[]): RunSettings {
   return settings;
 }
 
+/** How fast the model wrote: tools do not count, nor do requests that failed. */
+export function outputSpeedOf(entries: readonly SessionEntry[]): number | null {
+  let tokens = 0;
+  let ms = 0;
+  for (const entry of entries) {
+    if (entry.type !== 'message' || entry.message.role !== 'assistant') continue;
+    const { usage, durationMs, stopReason } = entry.message;
+    if (stopReason === 'error' || stopReason === 'aborted') continue;
+    // An answer of an old session may have neither.
+    if (!durationMs || !usage?.output) continue;
+    tokens += usage.output;
+    ms += durationMs;
+  }
+  return ms === 0 ? null : (tokens / ms) * 1000;
+}
+
 /**
  * The steps of one turn, or of the entries between two turns. `settings` is what held before them;
  * it moves along with the entries.

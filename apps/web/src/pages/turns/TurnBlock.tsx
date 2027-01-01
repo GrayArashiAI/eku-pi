@@ -6,7 +6,7 @@ import { apiFetch } from '../../api/client.js';
 import type { TurnDetailResponse } from '../../api/responses.js';
 import { Button } from '../../components/ui/button.js';
 import { InlineBanner, StatusDot } from '../../components/ui/status.js';
-import { formatCost, formatDuration, formatRatio } from '../format.js';
+import { formatCost, formatDuration, formatRatio, formatSpeed } from '../format.js';
 import { outcomeMeta, triggerLabel } from '../turn-outcome.js';
 import { InputBlock } from './InputBlock.js';
 import { useRevealIn } from './jump.js';
@@ -52,7 +52,7 @@ function TurnFooter({ turn }: { turn: TranscriptTurn }) {
   const facts = [
     `用时 ${formatDuration(turn.durationMs)}`,
     `输入 ${turn.inputTokens.toLocaleString()}（缓存 ${formatRatio(turn.cachedInputTokens, turn.inputTokens)}）`,
-    `输出 ${turn.outputTokens.toLocaleString()}`,
+    `输出 ${turn.outputTokens.toLocaleString()}${formatSpeed(turn.outputTokensPerSecond)}`,
     ...(turn.estimatedCostUsd > 0 ? [formatCost(turn.estimatedCostUsd)] : []),
   ];
   return (

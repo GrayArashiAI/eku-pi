@@ -5,7 +5,14 @@ import {
   formatDuration,
   formatListTime,
   formatShortDateTime,
+  formatSpeed,
 } from './format.js';
+
+it('puts the speed behind the tokens, and nothing where it is unknown', () => {
+  expect(formatSpeed(58.4)).toBe('（58 tok/s）');
+  expect(formatSpeed(4.26)).toBe('（4.3 tok/s）');
+  expect(formatSpeed(null)).toBe('');
+});
 
 it('writes a duration in the unit that suits it', () => {
   expect(formatDuration(7)).toBe('7 毫秒');

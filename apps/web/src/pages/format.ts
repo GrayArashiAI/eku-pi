@@ -22,6 +22,13 @@ export function formatRatio(part: number, whole: number): string {
   return whole > 0 ? `${((part / whole) * 100).toFixed(0)}%` : '—';
 }
 
+/** Goes behind the tokens it is about. */
+export function formatSpeed(tokensPerSecond: number | null): string {
+  if (tokensPerSecond === null) return '';
+  const digits = tokensPerSecond < 10 ? 1 : 0;
+  return `（${tokensPerSecond.toFixed(digits)} tok/s）`;
+}
+
 const shortDateTime = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit',
   day: '2-digit',
