@@ -233,6 +233,28 @@ describe('member short ids and merges', () => {
     ).toHaveLength(2);
   });
 
+  it("keeps the owner's note on the source group unless the target has one", () => {
+    const acc1 = addAccount();
+    const acc2 = addAccount();
+    const acc3 = addAccount();
+    const target = addGroup(acc1, 'target');
+    const setNotes = (id: string, notes: string) =>
+      handle.db.update(groups).set({ notes }).where(eq(groups.id, id)).run();
+    const notesOfTarget = () =>
+      handle.db.select({ notes: groups.notes }).from(groups).where(eq(groups.id, target)).get()
+        ?.notes;
+
+    const first = addGroup(acc2, 'first');
+    setNotes(first, '猫咪茶会的新号');
+    identity.mergeGroups(first, target, NOW + 5);
+    expect(notesOfTarget()).toBe('猫咪茶会的新号');
+
+    const second = addGroup(acc3, 'second');
+    setNotes(second, '另一条备注');
+    identity.mergeGroups(second, target, NOW + 6);
+    expect(notesOfTarget()).toBe('猫咪茶会的新号');
+  });
+
   it('shifts the delivered ranges of the source turn snapshots with their messages', () => {
     const acc1 = addAccount();
     const acc2 = addAccount();
