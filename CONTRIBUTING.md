@@ -53,7 +53,8 @@ pnpm dev:server
 ## 提交前
 
 ```bash
-pnpm check       # 格式和 lint，用 pnpm check:fix 自动修正
+pnpm check         # 格式和 lint，用 pnpm check:fix 自动修正
+pnpm check:design  # 网页样式里常见的设计问题
 pnpm build
 pnpm typecheck
 pnpm test
@@ -75,6 +76,7 @@ pnpm test
 - 沙盒容器里不能有密钥，也不能访问数据库。放宽隔离的改动要在 PR 里说明，并补充 `native/test.sh` 或对应的测试。
 - 升级 pnpm 时，同时修改 `package.json`、`docker/Dockerfile.app` 和 `docker/Dockerfile.sandbox`，再运行 `pnpm install` 更新锁文件。
 - 界面面向谁、每个页面的用途在 [apps/web/PRODUCT.md](./apps/web/PRODUCT.md)，样式和组件约定在 [apps/web/DESIGN.md](./apps/web/DESIGN.md)。
+- 用 AI 修改网页时，先用 `npx impeccable install` 安装 [impeccable](https://github.com/pbakaus/impeccable) 的 skill，让它按上面两个文件来设计。
 
 ## 代码里的用词
 
