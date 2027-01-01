@@ -25,7 +25,7 @@ export interface TurnSummary {
   refusal: string | null;
 }
 
-/** The newest turns that ended in the range, and those with the ids, oldest first. */
+/** The newest `limit` turns that ended in the range, and all those with the ids, oldest first. */
 export function readTurns(
   { db }: DatabaseHandle,
   q: {
@@ -38,6 +38,18 @@ export function readTurns(
   timeZone: string,
 ): TurnSummary[] {
   const { id, createdAt, entityId } = turnSnapshots;
+  const newest = db
+    .select({ id })
+    .from(turnSnapshots)
+    .where(
+      and(
+        q.entityId === undefined ? undefined : eq(entityId, q.entityId),
+        q.fromTime === undefined ? undefined : gte(createdAt, q.fromTime),
+        q.toTime === undefined ? undefined : lte(createdAt, q.toTime),
+      ),
+    )
+    .orderBy(desc(createdAt))
+    .limit(q.limit);
   const rows = db
     .select({
       id,
@@ -50,20 +62,9 @@ export function readTurns(
       sentMessageIdsJson: turnSnapshots.sentMessageIdsJson,
     })
     .from(turnSnapshots)
-    .where(
-      or(
-        and(
-          q.entityId === undefined ? undefined : eq(entityId, q.entityId),
-          q.fromTime === undefined ? undefined : gte(createdAt, q.fromTime),
-          q.toTime === undefined ? undefined : lte(createdAt, q.toTime),
-        ),
-        q.ids === undefined ? undefined : inArray(id, [...q.ids]),
-      ),
-    )
-    .orderBy(desc(createdAt))
-    .limit(q.limit)
+    .where(or(inArray(id, newest), q.ids === undefined ? undefined : inArray(id, [...q.ids])))
+    .orderBy(createdAt)
     .all()
-    .reverse()
     .map(({ sentMessageIdsJson, ...row }) => ({
       ...row,
       sent: messageIdsSchema.parse(JSON.parse(sentMessageIdsJson)).length,
