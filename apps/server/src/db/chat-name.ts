@@ -1,5 +1,5 @@
 import { type ChatType, resolveGroupDisplayName, resolveMemberDisplayName } from '@eku-pi/shared';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { DatabaseHandle } from './database.js';
 import { groupMappings, groupMemberProfiles, groups, userMappings, users } from './schema.js';
 
@@ -99,6 +99,24 @@ export function keepNamesOfAccount(db: Db, accountId: string, now: number): void
     db.update(groups).set({ name, updatedAt: now }).where(eq(groups.id, group.id)).run();
   }
 
+  // Read at once: no index finds the profiles of one user, so a query for each would read the
+  // whole table every time.
+  const profilesOf = Map.groupBy(
+    db
+      .select()
+      .from(groupMemberProfiles)
+      .where(
+        inArray(
+          groupMemberProfiles.userId,
+          db
+            .select({ userId: userMappings.userId })
+            .from(userMappings)
+            .where(eq(userMappings.accountId, accountId)),
+        ),
+      )
+      .all(),
+    (p) => p.userId,
+  );
   const ownUsers = db
     .select()
     .from(userMappings)
@@ -116,11 +134,7 @@ export function keepNamesOfAccount(db: Db, accountId: string, now: number): void
       .get();
     if (elsewhere) continue;
     // A nickname in a group goes before the username, which goes before nothing.
-    const profiles = db
-      .select()
-      .from(groupMemberProfiles)
-      .where(eq(groupMemberProfiles.userId, mapping.userId))
-      .all();
+    const profiles = profilesOf.get(mapping.userId) ?? [];
     if (profiles.some((p) => p.nickname?.trim())) {
       for (const { groupId } of profiles.filter((p) => !p.nickname?.trim())) {
         db.update(groupMemberProfiles)
