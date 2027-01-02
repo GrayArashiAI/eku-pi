@@ -1,3 +1,5 @@
+import type { z } from 'zod';
+import type { ownerMessageStatusSchema } from '../schemas/api.js';
 import type { AttachmentKind, TriggerType } from './domain.js';
 import type { MessageJudgment } from './judgment.js';
 
@@ -71,8 +73,8 @@ export interface OwnerMessage {
   id: string;
   text: string;
   at: number;
-  status: 'queued' | 'running' | 'failed';
-  /** Why no turn took it. */
+  status: z.infer<typeof ownerMessageStatusSchema>;
+  /** Why no turn took it, or that a restart cut its turn short. */
   error: string | null;
   files?: SentFiles;
 }

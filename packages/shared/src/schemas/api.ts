@@ -44,6 +44,7 @@ export const providerKindSchema = z.enum([
   'searxng',
 ]);
 export const secretSourceSchema = z.enum(['inline', 'env', 'none']);
+export const ownerMessageStatusSchema = z.enum(['queued', 'running', 'failed']);
 export const modelCategorySchema = z.enum(['llm', 'decision', 'transcribe', 'search', 'other']);
 export const visionModeSchema = z.enum(['disabled', 'on_demand', 'auto_current_turn']);
 export const thinkingLevelSchema = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh']);

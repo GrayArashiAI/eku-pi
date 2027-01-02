@@ -1,36 +1,51 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  addAccount,
+  addEntity,
+  addGroup,
+  addModelGroup,
+  addPersona,
+  handle,
+} from '../test-harness/db-fixture.js';
 import { OwnerInbox } from './owner-inbox.js';
 
 describe('OwnerInbox.find', () => {
+  let entityId: string;
+
+  beforeEach(() => {
+    const accountId = addAccount();
+    entityId = addEntity(accountId, addGroup(accountId, 'G1'), addPersona(), addModelGroup());
+  });
+
   it('follows a message from its queue to its turn', () => {
-    const inbox = new OwnerInbox();
-    const { id } = inbox.add('ent_1', '在吗', 0);
-    expect(inbox.find(id)).toEqual({ entityId: 'ent_1', status: 'queued', error: null });
-    const taken = inbox.take('ent_1');
+    const inbox = new OwnerInbox(handle);
+    const { id } = inbox.add(entityId, '在吗', 0);
+    expect(inbox.find(id)).toEqual({ entityId, status: 'queued', error: null });
+    const taken = inbox.take(entityId);
     expect(inbox.find(id)).toMatchObject({ status: 'running' });
-    inbox.settle('ent_1', taken, 'trn_1');
+    inbox.settle(taken, 'trn_1');
     expect(inbox.find(id)).toEqual({ status: 'done', turnId: 'trn_1' });
-    expect(inbox.list('ent_1')).toEqual([]);
+    expect(inbox.list(entityId)).toEqual([]);
   });
 
   it('says why no turn began, and forgets a message that was taken back', () => {
-    const inbox = new OwnerInbox();
-    const { id } = inbox.add('ent_1', '在吗', 0);
-    inbox.fail('ent_1', inbox.take('ent_1'), '没有可用的模型');
+    const inbox = new OwnerInbox(handle);
+    const { id } = inbox.add(entityId, '在吗', 0);
+    inbox.fail(inbox.take(entityId), '没有可用的模型');
     expect(inbox.find(id)).toEqual({
-      entityId: 'ent_1',
+      entityId,
       status: 'failed',
       error: '没有可用的模型',
     });
-    expect(inbox.remove('ent_1', id)).toBe(true);
+    expect(inbox.remove(entityId, id)).toBe(true);
     expect(inbox.find(id)).toBeUndefined();
   });
 
   it('remembers the 200 newest messages that were answered', () => {
-    const inbox = new OwnerInbox();
+    const inbox = new OwnerInbox(handle);
     const ids = Array.from({ length: 201 }, (_, n) => {
-      const { id } = inbox.add('ent_1', `第${n}条`, n);
-      inbox.settle('ent_1', inbox.take('ent_1'), `trn_${n}`);
+      const { id } = inbox.add(entityId, `第${n}条`, n);
+      inbox.settle(inbox.take(entityId), `trn_${n}`);
       return id;
     });
     expect(inbox.find(ids[0] ?? '')).toBeUndefined();

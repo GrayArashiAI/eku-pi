@@ -569,6 +569,39 @@ describe('Gateway owner messages', () => {
     expect(env.runner.calls).toHaveLength(1);
   });
 
+  it('shows what a restart cut short as failed, and answers none of it by itself', async () => {
+    setup();
+    env.runner.holdTurns = true;
+    env.gateway.sendOwnerMessage(env.entityId, '甲');
+    env.gateway.sendOwnerMessage(env.entityId, '乙');
+    await flush();
+    restart().recoverOnStart();
+    await advance(120 * SEC);
+    expect(env.gateway.ownerMessages(env.entityId)).toMatchObject([
+      { text: '甲', status: 'failed', error: '处理时程序重启了，可能已经做了一部分' },
+      { text: '乙', status: 'failed', error: '程序重启了，请重新发送' },
+    ]);
+    expect(env.runner.calls).toHaveLength(1);
+  });
+
+  it('keeps what waits at a clean stop, and the reason of an earlier failure', async () => {
+    setup();
+    env.runner.outcomes = ['not_started'];
+    env.gateway.sendOwnerMessage(env.entityId, '早先');
+    await flush();
+    const earlier = env.gateway.ownerMessages(env.entityId)[0]?.error;
+    env.runner.holdTurns = true;
+    env.gateway.sendOwnerMessage(env.entityId, '甲');
+    env.gateway.sendOwnerMessage(env.entityId, '乙');
+    await flush();
+    await env.gateway.stop();
+    restart().recoverOnStart();
+    expect(env.gateway.ownerMessages(env.entityId)).toMatchObject([
+      { text: '早先', status: 'failed', error: earlier },
+      { text: '乙', status: 'failed', error: '程序重启了，请重新发送' },
+    ]);
+  });
+
   it('does not stay queued when the wait before it ends without a turn', async () => {
     setup();
     env.gateway.ingest(at('一'));

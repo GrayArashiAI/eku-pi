@@ -624,6 +624,27 @@ export const ownerFiles = sqliteTable(
   (t) => [primaryKey({ columns: [t.entityId, t.path, t.sentAt] })],
 );
 
+// What the owner wrote to her outside the chat, until its turn has ended.
+export const ownerMessages = sqliteTable(
+  'owner_messages',
+  {
+    // In the order they were written.
+    no: integer('no').primaryKey({ autoIncrement: true }),
+    id: text('id').notNull(),
+    entityId: text('entity_id')
+      .notNull()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    sentAt: integer('sent_at').notNull(),
+    status: text('status').notNull(), // OwnerMessage['status']
+    error: text('error'), // why no turn took it
+  },
+  (t) => [
+    uniqueIndex('uq_owner_messages_id').on(t.id),
+    index('idx_owner_messages_entity').on(t.entityId, t.no),
+  ],
+);
+
 export const stickerPacks = sqliteTable('sticker_packs', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),

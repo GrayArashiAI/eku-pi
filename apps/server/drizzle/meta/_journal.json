@@ -43,6 +43,13 @@
       "when": 1798883950192,
       "tag": "0005_group_chat_type",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798891098070,
+      "tag": "0006_owner_messages",
+      "breakpoints": true
     }
   ]
 }

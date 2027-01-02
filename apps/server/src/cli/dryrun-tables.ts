@@ -47,6 +47,7 @@ export const DRYRUN_PLAN: ClonePlan = {
     schema.mediaDescribeLogs,
     schema.mediaPendingUpdates,
     schema.ownerFiles,
+    schema.ownerMessages,
     schema.personaStickerPacks,
     schema.skills,
     schema.personaSkills,

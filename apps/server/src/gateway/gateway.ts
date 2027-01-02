@@ -55,7 +55,7 @@ import { FiredWakeups } from './fired-wakeups.js';
 import { IdleCompactions } from './idle-compaction.js';
 import { InboundStore, type IngestTxResult } from './ingest.js';
 import { EntityJudgmentQueue, type QueuedMessage } from './judgment-queue.js';
-import { OwnerInbox, type OwnerMessageState } from './owner-inbox.js';
+import { OwnerInbox, type OwnerMessageState, RESTARTED } from './owner-inbox.js';
 import { ReceiveScopeTracker } from './receive-scope.js';
 import { type PendingSend, SendApprovals } from './send-approvals.js';
 import {
@@ -217,7 +217,7 @@ export class Gateway {
   /** Entity id -> persona id and updated_at whose invalid judgment config was reported. */
   private readonly configAlerts = new Map<string, string>();
   private readonly firedWakeups: FiredWakeups;
-  private readonly ownerInbox = new OwnerInbox();
+  private readonly ownerInbox: OwnerInbox;
   private readonly sendApprovals: SendApprovals;
   /** Judgment requests and turn segments in progress; see settled(). */
   private inFlight = 0;
@@ -286,6 +286,7 @@ export class Gateway {
       capabilitiesOf: (personaId) => this.personaCapabilities(personaId),
       alert: (...args) => this.alert(...args),
     });
+    this.ownerInbox = new OwnerInbox(opts.handle);
     this.sendApprovals = new SendApprovals({
       clock: this.clock,
       waitMs: () => opts.settings.get().gateway.sendApprovalWaitSec * 1000,
@@ -457,6 +458,7 @@ export class Gateway {
    * that were never judged. Runs before any adapter starts.
    */
   recoverOnStart(): void {
+    this.ownerInbox.failInterrupted();
     const now = this.clock.now();
     const interrupted = this.logs.markInterruptedChimes(now);
     if (interrupted > 0) this.logger.info({ interrupted }, 'Marked interrupted chime waits');
@@ -1592,8 +1594,8 @@ export class Gateway {
       );
       if (run.owner) {
         const error = notStartedReason(started);
-        if (error === null) this.ownerInbox.settle(entityId, run.owner, run.turnId);
-        else this.ownerInbox.fail(entityId, run.owner, error);
+        if (error === null) this.ownerInbox.settle(run.owner, run.turnId);
+        else this.ownerInbox.fail(run.owner, error);
       }
     }
     if (!started) {
@@ -2644,7 +2646,10 @@ export class Gateway {
     // Started before the state is looked at and awaited on every path: an idle compaction
     // outlives the entity's state, which is released once the entity is idle.
     const compaction = this.idleCompactions.end(entityId);
-    this.ownerInbox.failQueued(entityId, '这个聊天刚刚被清空上下文、停用或修改，请重新发送');
+    this.ownerInbox.failQueued(
+      entityId,
+      this.stopped ? RESTARTED : '这个聊天刚刚被清空上下文、停用或修改，请重新发送',
+    );
     const state = this.states.get(entityId);
     if (!state) {
       await compaction;
