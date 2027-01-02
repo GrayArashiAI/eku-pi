@@ -287,7 +287,7 @@ export function EntitiesPage({
         description={
           asking?.kind === 'reset'
             ? RESET_CONFIRM_TEXT
-            : '角色将不再响应该对话。历史记录和工作区文件仍会保留在主机上。'
+            : '角色将不再响应该对话，它的定时唤醒会一起删除。聊天消息和工作区文件仍会保留在主机上，但以后重新接入时是一个新的对话，没有原来的定时唤醒、对话记录和工作区文件。只想让角色安静时，关掉「启用」就可以。'
         }
         confirmLabel={asking?.kind === 'reset' ? '清空上下文' : '移除接入'}
         tone={asking?.kind === 'reset' ? 'primary' : 'destructive'}
