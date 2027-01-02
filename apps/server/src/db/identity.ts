@@ -174,7 +174,13 @@ export class IdentityRepository {
         // groups.name is an optional manual override; defaults to empty so
         // API-fetched platform_group_name displays automatically.
         tx.insert(groups)
-          .values({ id: groupId, name: manualName, createdAt: now, updatedAt: now })
+          .values({
+            id: groupId,
+            name: manualName,
+            chatType: isDmPlatformGroupId(input.platformGroupId) ? 'dm' : 'group',
+            createdAt: now,
+            updatedAt: now,
+          })
           .run();
         tx.insert(groupMappings)
           .values({
@@ -460,9 +466,7 @@ export class IdentityRepository {
     const sourceEntities = db.select().from(entities).where(eq(entities.groupId, sourceId)).all();
     const targetEntities = db.select().from(entities).where(eq(entities.groupId, targetId)).all();
 
-    const merged = [...sourceMappings, ...targetMappings];
-    const hasDm = merged.some((m) => isDmPlatformGroupId(m.platformGroupId));
-    if (hasDm && merged.some((m) => !isDmPlatformGroupId(m.platformGroupId))) {
+    if (source.chatType !== target.chatType) {
       throw new MergeConflictError('dm_with_group', 'A DM chat cannot be merged with a group chat');
     }
     // An entity sees (group, account) and sends to that account's mapping of the group, so one

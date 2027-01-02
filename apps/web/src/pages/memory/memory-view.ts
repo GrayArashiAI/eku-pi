@@ -164,7 +164,7 @@ export const BOOK_PROBLEM_TEXT: Readonly<Record<BookProblem, { title: string; de
   no_entity: {
     title: '没有对话接入',
     detail:
-      '这个聊天里没有对话接入用到这个记忆本的账号或角色，不会整理新消息，角色也用不了回忆工具。已有的记忆保留。',
+      '这个聊天里没有对话接入用到这个记忆本的账号或角色，现在不整理新消息，角色也用不了回忆工具。已有的记忆保留。如果是移除了接入，重新接入后会补上中间的消息，最多补接入前 30 天的。',
   },
   no_extract_model: {
     title: '没有可用的整理模型',

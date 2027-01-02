@@ -193,6 +193,50 @@ describe('migrations', () => {
     });
   });
 
+  it('tells private chats from groups by their mappings', () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eku-pi-migrations-'));
+    const dbPath = path.join(tmpDir, 'eku-pi.db');
+    const before = createOlderDatabase(dbPath, '0005_group_chat_type');
+    const run = (sql: string) => before.sqlite.prepare(sql).run();
+    run(
+      `INSERT INTO accounts (id, platform, name, credentials_enc, created_at, updated_at)
+       VALUES ('a', 'mock', 'a', 'x', 1, 1), ('b', 'mock', 'b', 'x', 1, 1)`,
+    );
+    run(
+      `INSERT INTO groups (id, name, notes, last_message_seq, last_user_short_id, created_at, updated_at)
+       VALUES ('group', '群', '备注', 7, 3, 1, 2), ('dm', '', NULL, 0, 0, 1, 1),
+         ('dm_twice', '', NULL, 0, 0, 1, 1), ('mixed', '', NULL, 0, 0, 1, 1),
+         ('left', '', NULL, 0, 0, 1, 1)`,
+    );
+    run(
+      `INSERT INTO group_mappings (id, group_id, account_id, platform_group_id, last_seen_at)
+       VALUES ('1', 'group', 'a', 'dmx', 1), ('2', 'dm', 'a', 'dm:1', 1),
+         ('3', 'dm_twice', 'a', 'dm:2', 1), ('4', 'dm_twice', 'b', 'dm:2', 1),
+         ('5', 'mixed', 'a', 'dm:3', 1), ('6', 'mixed', 'b', 'G', 1)`,
+    );
+    before.close();
+
+    handle = openDatabase(dbPath);
+    const rows = handle.db.select().from(groups).all();
+    expect(Object.fromEntries(rows.map((g) => [g.id, g.chatType]))).toEqual({
+      group: 'group',
+      dm: 'dm',
+      dm_twice: 'dm',
+      mixed: 'group',
+      left: 'group',
+    });
+    expect(rows.find((g) => g.id === 'group')).toEqual({
+      id: 'group',
+      name: '群',
+      chatType: 'group',
+      notes: '备注',
+      lastMessageSeq: 7,
+      lastUserShortId: 3,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+  });
+
   it('never rebuilds messages, which would drop the triggers of the FTS index', () => {
     const journal = JSON.parse(
       fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),

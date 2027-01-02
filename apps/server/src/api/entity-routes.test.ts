@@ -400,6 +400,8 @@ describe('users, groups and entities', () => {
     const kept = h.handle.db.select().from(messages).where(eq(messages.groupId, groupId)).all();
     expect(kept).toHaveLength(2);
     expect(kept.every((m) => m.accountId === null)).toBe(true);
+    const list = await h.json<{ groups: unknown[] }>('/api/groups', 'GET');
+    expect(list.body.groups).toMatchObject([{ id: groupId, resolvedName: '群 G_1', mappings: [] }]);
     expect((await h.request(`/api/entities/${entityId}`, 'DELETE')).status).toBe(404);
   });
 });

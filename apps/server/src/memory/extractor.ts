@@ -437,8 +437,9 @@ export class MemoryExtractor {
 
   /**
    * Moves the cursor past the old history of a chat that was just connected in one step, up to
-   * just below the first row new enough. A row's age counts from when the span opened: whatever
-   * was said since then is read, however long the chat was quiet or the model failed.
+   * just below the first row new enough. A row's age counts from when the span opened, or from
+   * when the chat was connected again after that: whatever was said since then is read, however
+   * long the chat was quiet or the model failed.
    */
   private skipOldRows(
     key: MemoryBookKey,
@@ -454,7 +455,7 @@ export class MemoryExtractor {
     const firstNew = this.messages.firstCreatedSinceInView(view, {
       afterSeq: cursor,
       toSeq: target,
-      sinceCreatedAt: span.createdAt - maxAgeDays * MS_PER_DAY,
+      sinceCreatedAt: Math.max(span.createdAt, entity.createdAt) - maxAgeDays * MS_PER_DAY,
     });
     const to = firstNew ? firstNew.seq - 1 : target;
     if (to <= cursor) return null;

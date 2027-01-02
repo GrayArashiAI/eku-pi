@@ -621,6 +621,21 @@ describe('age skip', () => {
     expect(r.logs('age_skipped')).toEqual([]);
   });
 
+  it('counts the age from when the chat was connected again', async () => {
+    const r = rig();
+    const a = r.fx.member({ nickname: '甲' });
+    r.repo.ensureOpenSpan(r.fx.view, r.fx.personaId, r.clock.now());
+    r.chat([a], 3, r.clock.now());
+    r.clock.setNow(r.clock.now() + 100 * MS_PER_DAY);
+    r.chat([a], 2, r.clock.now() - 10 * MS_PER_DAY);
+    r.handle.db.update(entities).set({ createdAt: r.clock.now() }).run();
+    r.release(5);
+    expect((await r.run()).batches.map((b) => [b.fromSeq, b.toSeq, b.status])).toEqual([
+      [1, 3, 'age_skipped'],
+      [4, 5, 'nothing'],
+    ]);
+  });
+
   it('reads rows that waited longer than extractMaxAgeDays for a failing model', async () => {
     const r = rig();
     const a = r.fx.member({ nickname: '甲' });

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { PlatformAdapter } from '../adapters/platform.js';
-import { groupNamesOf, isDmGroup } from '../db/chat-name.js';
+import { groupNamesOf } from '../db/chat-name.js';
 import type { DatabaseHandle } from '../db/database.js';
 import { IdentityRepository } from '../db/identity.js';
 import {
@@ -45,7 +45,7 @@ export function registerPeopleRoutes(app: Hono, deps: PeopleRouteDeps): void {
       const gMaps = gMapRows
         .filter((m) => m.groupId === g.id)
         .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
-      if (isDmGroup(gMaps)) dmGroupIds.add(g.id);
+      if (g.chatType === 'dm') dmGroupIds.add(g.id);
       else grpNameById.set(g.id, groupNamesOf(g, gMaps).resolvedName);
     }
 
@@ -128,7 +128,7 @@ export function registerPeopleRoutes(app: Hono, deps: PeopleRouteDeps): void {
           .filter((m) => m.groupId === g.id)
           .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
         // Hide synthetic DM containers from the Groups list
-        if (isDmGroup(mappings)) return null;
+        if (g.chatType === 'dm') return null;
         return { ...g, ...groupNamesOf(g, mappings), mappings };
       })
       .filter((g): g is NonNullable<typeof g> => g !== null);

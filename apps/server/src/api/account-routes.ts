@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { AccountCredentialsError, readAccountCredentials } from '../adapters/qq/credentials.js';
 import type { SecretCipher } from '../config/crypto.js';
+import { keepNamesOfAccount } from '../db/chat-name.js';
 import type { DatabaseHandle } from '../db/database.js';
 import { newId } from '../db/ids.js';
 import { accounts, entities } from '../db/schema.js';
@@ -168,7 +169,13 @@ export function registerAccountRoutes(app: Hono, deps: AccountRouteDeps): void {
       .all()) {
       await retireEntity(deps, entity.id);
     }
-    deps.handle.db.delete(accounts).where(eq(accounts.id, id)).run();
+    deps.handle.db.transaction(
+      (tx) => {
+        keepNamesOfAccount(tx, id, clock.now());
+        tx.delete(accounts).where(eq(accounts.id, id)).run();
+      },
+      { behavior: 'immediate' },
+    );
     return c.json({ ok: true });
   });
 }

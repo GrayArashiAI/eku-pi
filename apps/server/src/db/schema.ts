@@ -213,7 +213,11 @@ export const userMappings = sqliteTable(
 
 export const groups = sqliteTable('groups', {
   id: text('id').primaryKey(),
+  // What the owner calls it, or the last known name once its account was deleted; for a private
+  // chat that is the name of the peer.
   name: text('name').notNull().default(''),
+  // Kept here because the mappings, which also tell, go with their account.
+  chatType: text('chat_type').$type<'group' | 'dm'>().notNull().default('group'),
   notes: text('notes'),
   // Counters instead of MAX()+1, so a number is never handed out twice after a delete.
   lastMessageSeq: integer('last_message_seq').notNull().default(0),

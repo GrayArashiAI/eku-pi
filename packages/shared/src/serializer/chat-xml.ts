@@ -113,7 +113,7 @@ export function resolveGroupDisplayName(input: {
   const platformName = input.platformGroupName?.trim();
   if (platformName) return platformName;
   const rawId = input.platformGroupId?.replace(/^dm:/, '').trim();
-  return rawId ? `群 ${rawId.slice(0, 8)}` : '未命名群';
+  return rawId ? `群 ${rawId.slice(0, 8)}` : '已删除账号的聊天';
 }
 
 export type ChatRootTag = 'chat' | 'context' | 'history' | 'before' | 'batch' | 'after' | 'recent';
